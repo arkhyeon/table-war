@@ -9,7 +9,7 @@ const interactive = (el) => el.matches('button, a, input, select, textarea, labe
 export default function TouchTips() {
   const [tip, setTip] = useState(null);
   useEffect(() => {
-    let timer = 0, start = null, suppress = 0;
+    let timer = 0, start = null, suppress = -1e9;
     const show = (el) => {
       const text = el.getAttribute('title') || el.dataset.tip;
       if (!text) return;
@@ -33,7 +33,7 @@ export default function TouchTips() {
       start = null;
     };
     // 꾹 눌러 설명을 본 버튼은 손을 떼도 눌리지 않게
-    const click = (e) => { if (performance.now() - suppress < 700) { e.preventDefault(); e.stopPropagation(); suppress = 0; } };
+    const click = (e) => { if (performance.now() - suppress < 700) { e.preventDefault(); e.stopPropagation(); suppress = -1e9; } };
     const menu = (e) => { if (performance.now() - suppress < 700) e.preventDefault(); };
     const hide = () => setTip(null);
     window.addEventListener('pointerdown', down, true);

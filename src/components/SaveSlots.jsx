@@ -1,7 +1,7 @@
 import { uiConfirm, uiAlert } from '../dialog.js';
 import { useEffect, useState } from 'react';
 import { SLOT_COUNT, loadSlot, writeSlot, deleteSlot } from '../storage.js';
-import { cloudList, cloudLoad, cloudSave, cloudDelete } from '../cloud.js';
+import { cloud, cloudList, cloudLoad, cloudSave, cloudDelete } from '../cloud.js';
 import { getScenario } from '../game/scenarios.js';
 import { fmtYear, yearOf } from '../game/weather.js';
 import { dateOf } from '../game/hex14.js';
@@ -55,11 +55,11 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
                 className="sm"
                 onClick={async () => {
                   if (has && !(await uiConfirm(`슬롯 ${k}에 덮어쓸까요?`))) return;
-                  const ok = writeSlot(k, current);
+                  const ok = await writeSlot(k, current);
                   cloudSave(k, current, describe({ ...current, savedAt: Date.now() }));
                   bump((v) => v + 1);
                   setTimeout(refresh, 1500);
-                  onSaved?.(ok ? `슬롯 ${k}에 저장했습니다.` : '이 기기 저장 공간이 부족해 클라우드에만 저장합니다.', !ok);
+                  onSaved?.(ok ? `슬롯 ${k}에 저장했습니다.` : (await cloud()) ? '이 기기 저장 공간이 부족해 클라우드에만 저장합니다.' : '저장 공간이 부족해 저장하지 못했습니다. 폰의 남은 공간을 확인해 주세요.', !ok);
                 }}
               >
                 저장

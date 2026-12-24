@@ -1,48 +1,128 @@
+// 게임 저장: 폰 안의 큰 저장 공간(IndexedDB)에 둠 — 인터넷이 없어도 되고, localStorage(약 5MB)보다 훨씬 넉넉함
+// 켤 때 한 번 모두 읽어 두고(initStorage) 그 뒤로는 읽어 둔 것을 바로 돌려줌
+// localStorage는 옛 저장 옮기기, IndexedDB를 못 쓰는 곳, 앱이 꺼지는 순간의 예비 저장에만 씀 (켤 때 더 최근 것을 고름)
+import { toast } from './toast.js';
+
 const SAVE = 'tablewar-save';
 const HIST = 'tablewar-history';
+export const SLOT_COUNT = 3; // 수동 저장 슬롯 (자동 저장과 별개)
+const keyOf = (k) => (k === 0 ? SAVE : `tablewar-slot-${k}`);
+const KEYS = Array.from({ length: SLOT_COUNT + 1 }, (_, k) => keyOf(k));
 
-export function loadSave() {
-  try {
-    const raw = localStorage.getItem(SAVE);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
+const mem = new Map(); // key → { raw, savedAt }
+const pending = new Map(); // 아직 다 못 쓴 저장: key → 그 저장
+const ls = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } },
+  del: (k) => { try { localStorage.removeItem(k); } catch { /* 무시 */ } },
+};
+const parse = (raw) => { try { return JSON.parse(raw); } catch { return null; } };
+
+// ── IndexedDB ──
+const limit = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('timeout')), ms); })]).finally(() => clearTimeout(t)); };
+let dbp = null;
+function open() {
+  if (!dbp) {
+    const p = limit(new Promise((ok, no) => {
+      const r = indexedDB.open('table-war', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('saves');
+      r.onsuccess = () => { r.result.onclose = () => { if (dbp === p) dbp = null; }; ok(r.result); };
+      r.onerror = () => no(r.error);
+    }), 4000);
+    dbp = p;
   }
+  return dbp;
+}
+// 아이폰은 뒤에 있던 앱의 연결을 끊기도 하므로, 안 되면 새로 열어 한 번 더
+async function tx(mode, fn) {
+  for (let i = 0; ; i++) {
+    try {
+      const db = await open();
+      return await limit(new Promise((ok, no) => {
+        const t = db.transaction('saves', mode);
+        const r = fn(t.objectStore('saves'));
+        t.oncomplete = () => ok(r?.result);
+        t.onabort = t.onerror = () => no(t.error || r?.error || new Error('abort'));
+      }), 10000);
+    } catch (e) {
+      dbp = null;
+      if (i || e?.name === 'QuotaExceededError') throw e;
+    }
+  }
+}
+let chain = Promise.resolve(); // 쓰기는 차례대로 (늦게 끝난 옛 저장이 새 저장을 덮지 않게)
+const queue = (job) => { const p = chain.then(job); chain = p.catch(() => {}); return p; };
+
+// 다른 탭에서 저장하거나 지우면 이 탭이 읽어 둔 것도 맞춤
+let bc = null;
+try { bc = new BroadcastChannel('table-war-saves'); } catch { /* 없으면 이 탭만 */ }
+if (bc) bc.onmessage = async ({ data: key }) => {
+  try {
+    const v = await tx('readonly', (s) => s.get(key));
+    if (pending.has(key)) return;
+    if (v) mem.set(key, v); else mem.delete(key);
+  } catch { /* 무시 */ }
+};
+
+async function put(key, v) {
+  mem.set(key, v);
+  pending.set(key, v);
+  let ok = true;
+  try {
+    await queue(() => tx('readwrite', (s) => s.put(v, key)));
+    if (mem.get(key) === v) ls.del(key); // 예비 저장은 이제 필요 없음
+    bc?.postMessage(key);
+  } catch {
+    ok = mem.get(key) !== v || ls.set(key, v.raw); // 그사이 새 저장이 생겼으면 그쪽 결과를 따름
+  }
+  if (pending.get(key) === v) pending.delete(key);
+  return ok;
 }
 
-export function writeSave(data) {
-  try {
-    localStorage.setItem(SAVE, JSON.stringify({ ...data, savedAt: Date.now() }));
-  } catch {
-    /* 저장 실패는 무시 */
-  }
+// 게임을 그리기 전에 한 번 부름
+export async function initStorage() {
+  let failed = false;
+  await Promise.all(KEYS.map(async (key) => {
+    let v = null, bad = false;
+    try { v = await tx('readonly', (s) => s.get(key)); } catch { failed = bad = true; }
+    if (v) mem.set(key, v);
+    const raw = ls.get(key), old = raw && parse(raw);
+    if (!old) return;
+    const savedAt = old.savedAt || 0;
+    if (bad) mem.set(key, { raw, savedAt }); // 못 읽었을 뿐 더 최근 저장이 있을 수 있어 덮지 않음
+    else if (!v || savedAt > v.savedAt) put(key, { raw, savedAt }); // 옛 저장·예비 저장 옮기기 (다 옮긴 뒤에만 지움)
+    else ls.del(key);
+  }));
+  if (failed && typeof indexedDB !== 'undefined' && mem.size === 0) toast('⚠️ 저장을 읽지 못했어요. 하던 판이 안 보이면 앱을 완전히 닫았다가 다시 열어 주세요', 9000);
 }
 
-// 수동 저장 슬롯 (자동 저장과 별개)
-export const SLOT_COUNT = 3;
-const slotKey = (k) => `tablewar-slot-${k}`;
-export function loadSlot(k) {
-  try {
-    const raw = localStorage.getItem(k === 0 ? SAVE : slotKey(k));
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+const read = (key) => { const v = mem.get(key); return v ? parse(v.raw) : null; };
+const write = (key, data) => {
+  const savedAt = Date.now();
+  return put(key, { raw: JSON.stringify({ ...data, savedAt }), savedAt });
+};
+
+export const loadSave = () => read(SAVE);
+export const hasSave = () => mem.size > 0;
+let warned = false;
+export async function writeSave(data) {
+  const ok = await write(SAVE, data);
+  if (!ok && !warned) toast('⚠️ 저장 공간이 부족해 자동 저장을 못 했어요. 폰의 남은 공간을 확인해 주세요', 9000);
+  warned = !ok;
 }
-export function writeSlot(k, data) {
-  try {
-    localStorage.setItem(slotKey(k), JSON.stringify({ ...data, savedAt: Date.now() }));
-    return true;
-  } catch {
-    return false; // 용량 부족 등
-  }
+// 앱이 뒤로 가거나 닫힐 때: 아직 다 못 쓴 저장을 바로 써지는 localStorage에도 남김
+export function backupPending() {
+  for (const [key, v] of pending) ls.set(key, v.raw);
 }
+
+export const loadSlot = (k) => read(keyOf(k));
+export const writeSlot = (k, data) => write(keyOf(k), data); // 다 저장되면 true, 용량 부족 등은 false
 export function deleteSlot(k) {
-  try {
-    localStorage.removeItem(slotKey(k));
-  } catch {
-    /* 무시 */
-  }
+  const key = keyOf(k);
+  mem.delete(key);
+  pending.delete(key);
+  ls.del(key);
+  return queue(() => tx('readwrite', (s) => s.delete(key))).then(() => bc?.postMessage(key)).catch(() => {});
 }
 
 // 장수 출현 기록: 판을 넘어 누적되어 자주 나온 장수의 재출현 확률을 낮춤

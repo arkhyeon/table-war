@@ -6,7 +6,7 @@ import { generateWorld } from './game/mapgen.js';
 import { normalizeHex14 } from './game/hex14.js';
 import { getScenario } from './game/scenarios.js';
 import { buildGrid } from './game/hex14.js';
-import { loadSave, writeSave, writeHistory, loadSlot, SLOT_COUNT } from './storage.js';
+import { loadSave, writeSave, writeHistory, hasSave, backupPending } from './storage.js';
 import { cloudSave } from './cloud.js';
 import { describe } from './components/SaveSlots.jsx';
 
@@ -21,8 +21,6 @@ const shouldAutoResume = () => {
   return n <= 2;
 };
 
-const hasSlots = () => Array.from({ length: SLOT_COUNT }, (_, i) => loadSlot(i + 1)).some(Boolean);
-
 export default function App() {
   const [session, setSession] = useState(null); // { world, scn }
   const [game, setGame] = useState(null);
@@ -32,7 +30,7 @@ export default function App() {
   // 자동 저장: 순이 바뀌면 바로, 순 중간(하루 진행·명령)에는 손이 멈추고 1.5초 뒤에 한 번만 (순을 재생하는 동안 날마다 큰 상태를 저장하느라 끊기지 않게). 창을 닫을 때도 저장
   const saveT = useRef(null), latest = useRef(null);
   useEffect(() => {
-    const flush = () => { if (latest.current) { writeSave(latest.current); latest.current = null; } };
+    const flush = () => { if (latest.current) { writeSave(latest.current); latest.current = null; } backupPending(); };
     // 폰: 다른 앱으로 넘어가면(화면이 가려지면) 바로 저장 — 폰은 뒤로 간 앱을 창 닫기 신호 없이 꺼 버리는 일이 많음
     const hide = () => { if (document.visibilityState === 'hidden') flush(); };
     window.addEventListener('beforeunload', flush);
@@ -83,6 +81,6 @@ export default function App() {
     return () => clearTimeout(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (resuming) return <div className="boot-loading"><div className="spinner" /><b>하던 게임으로 돌아가는 중…</b><small className="muted">화면이 다시 열려서 마지막 자동 저장을 불러오고 있어요</small></div>;
-  if (!session || !game) return <><Setup onStart={start} onResume={resume} hasSave={!!loadSave() || hasSlots()} /><TouchTips /></>;
+  if (!session || !game) return <><Setup onStart={start} onResume={resume} hasSave={hasSave()} /><TouchTips /></>;
   return <><Hex14 key={gen} world={session.world} game={game} setGame={setGame} onExit={() => { ss.del(PLAYING); setSession(null); setGame(null); }} /><TouchTips /></>;
 }

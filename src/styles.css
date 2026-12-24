@@ -862,5 +862,5 @@ b.hl, .hl { color: var(--accent, #ffb347); }
 .touch-tip { position: fixed; z-index: 100; transform: translateX(-50%); max-width: min(300px, calc(100vw - 24px)); padding: 8px 12px; border-radius: 10px; background: rgba(18,21,28,.97); border: 1px solid var(--line2, #3d4458); color: #eef; font-size: 13px; line-height: 1.45; box-shadow: 0 8px 22px #000a; white-space: pre-line; animation: txtIn .15s ease-out; }
 @media (hover: none) { button, [role="button"], .pill { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }
 
-/* 오프라인 준비 끝 알림 */
-.offline-ok { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 9999; padding: 10px 16px; border-radius: 12px; background: #1b1d22; color: #fff; border: 1px solid #4a4f5a; font-size: 14px; white-space: nowrap; pointer-events: none; }
+/* 잠깐 뜨는 알림 (오프라인 준비 끝, 저장 실패) */
+.app-toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 9999; padding: 10px 16px; border-radius: 12px; background: #1b1d22; color: #fff; border: 1px solid #4a4f5a; font-size: 14px; line-height: 1.45; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; pointer-events: none; }
