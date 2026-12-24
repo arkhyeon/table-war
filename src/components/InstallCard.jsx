@@ -25,7 +25,7 @@ export default function InstallCard() {
         {help && (
           <small className="install-help">
             {away ? <>여기(미리보기)에선 설치가 안 돼요. 크롬·사파리로 <a href={HOME} target="_blank" rel="noreferrer">{HOME.replace('https://', '')}</a> 를 열고 설치하세요.</>
-              : isIOS() ? <>사파리 아래쪽 <b>공유 버튼(□↑)</b> → <b>홈 화면에 추가</b>를 누르세요.</>
+              : isIOS() ? <>사파리 아래쪽 <b>공유 버튼(□↑)</b> → <b>홈 화면에 추가</b>를 누르세요. 그다음 인터넷이 될 때 <b>홈 화면 아이콘으로 한 번 열어</b> 「인터넷 없이도 열려요」가 뜨면 끝이에요.</>
               : <>크롬 오른쪽 위 <b>⋮ 메뉴</b> → <b>홈 화면에 추가</b>(PC는 <b>앱 설치</b>)를 누르세요.</>}
             {!isIOS() && <><br />안드로이드는 <a href={APK}>앱 파일(APK) 받기</a> — 받아서 설치하면 인터넷 없이 실행돼요 (처음 한 번 「출처를 알 수 없는 앱」 허용).</>}
           </small>
