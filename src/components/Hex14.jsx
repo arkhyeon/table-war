@@ -553,12 +553,15 @@ function repaintOwners(grid, s, cv, sc, changed) {
 
 // 일기토 장면: 소개 → 합마다 두 장수가 달려들어 부딪치고(피해 숫자·회심의 일격) → 승부 — 화면을 누르면 결과로 건너뜀
 export const DUEL_T = { intro: 1500, round: 1250, end: 2600 };
-export const duelMs = (d) => DUEL_T.intro + d.rounds.length * DUEL_T.round + DUEL_T.end;
+export const DUEL_Q = { intro: 700, round: 1100, end: 1600 }; // 같은 순의 두 번째부터: 마지막 합과 승부만 짧게
+export const duelMs = (d) => (d.quick ? DUEL_Q.intro + DUEL_Q.round + DUEL_Q.end : DUEL_T.intro + d.rounds.length * DUEL_T.round + DUEL_T.end);
 function DuelView({ d, game, pid, onSkip }) {
   const [step, setStep] = useState(0); // 0 = 소개, 1..n = n합째, n+1 = 승부
   const n = d.rounds.length;
   useEffect(() => {
     holdSfx(duelMs(d) / 1000);
+    setStep(0);
+    if (d.quick) { const q = [setTimeout(() => setStep(n), DUEL_Q.intro), setTimeout(() => setStep(n + 1), DUEL_Q.intro + DUEL_Q.round)]; return () => q.forEach(clearTimeout); }
     const ts = [setTimeout(() => setStep(1), DUEL_T.intro)];
     for (let r = 2; r <= n + 1; r++) ts.push(setTimeout(() => setStep(r), DUEL_T.intro + (r - 1) * DUEL_T.round));
     return () => ts.forEach(clearTimeout);
@@ -599,7 +602,7 @@ function DuelView({ d, game, pid, onSkip }) {
         <div className={`duel-vs${fighting ? ' clash' : ''}`} key={`vs-${step}`}>{done ? (d.winner ? '🏆' : '🤝') : fighting ? '💥' : 'VS'}</div>
         {side(d.b, d.bn, cur[1], false, dmgB)}
       </div>
-      <div className="duel-msg" key={`m-${step}`}>{done ? (d.winner ? `${d.winner}의 승리!${d.fate || ''}` : `무승부!${d.fate || ''}`) : crit ? `회심의 일격! ${dmgA > dmgB ? d.b : d.a}의 큰 한 방!` : fighting ? (dmgA === dmgB ? '팽팽하게 맞섭니다!' : `${dmgA > dmgB ? d.b : d.a}이(가) 몰아붙입니다!`) : `${d.a} 대 ${d.b}`}</div>
+      <div className="duel-msg" key={`m-${step}`}>{fixJosa(done ? (d.winner ? `${d.winner}의 승리!${d.fate || ''}` : `무승부!${d.fate || ''}`) : crit ? `회심의 일격! ${dmgA > dmgB ? d.b : d.a}의 큰 한 방!` : fighting ? (dmgA === dmgB ? '팽팽하게 맞섭니다!' : `${dmgA > dmgB ? d.b : d.a}이(가) 몰아붙입니다!`) : `${d.a} 대 ${d.b}`)}</div>
       </div>
       <small className="duel-skip">화면을 누르면 건너뜁니다</small>
     </div>
@@ -646,7 +649,7 @@ export function battleRows(s, pid, turn) {
     }
     const foeN = s.nations[mine ? e.dn : e.an]?.name || '';
     const title = e.siege
-      ? (mine ? `${e.al} 부대 → ${e.cn} 공성` : `${foeN} ${e.al} 부대가 ${e.cn}을(를) 공격`)
+      ? (mine ? `${e.al} 부대 → ${e.cn} 공성` : fixJosa(`${foeN} ${e.al} 부대가 ${e.cn}을(를) 공격`))
       : (mine ? `${e.al} → ${foeN} ${e.dl}` : `${foeN} ${e.al} → 아군 ${e.dl}`);
     // 내 쪽 피해 / 적 피해
     const myLoss = mine ? e.back : e.dmg, foeLoss = mine ? e.dmg : e.back;
@@ -763,6 +766,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   // 처음 누를 때 소리를 켬 (브라우저 규칙)
   useEffect(() => { const on = () => unlockAudio(); window.addEventListener('pointerdown', on, { once: true }); return () => window.removeEventListener('pointerdown', on); }, []);
   const [speed, setSpeed] = useState(420);
+  const duelTurn = useRef(-1); // 마지막으로 일기토 장면을 본 순
   const [toastMsg, setToast] = useState(null);
   const [sheet, setSheet] = useState(false);
   const [tab, setTab] = useState('home');
@@ -1310,7 +1314,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = sz * 0.08; ctx.beginPath(); ctx.moveTo(cx - sz * 1.6, cy + sz * 0.6); ctx.quadraticCurveTo(cx, cy + sz * 0.9, cx + sz * 1.6, cy + sz * 0.6); ctx.stroke();
       }
       // 대장 초상 (장수마다 다른 얼굴)
-      const pr = sz * 1.05;
+      const pr = Math.max(sz * 1.12, Math.min(11 * px, sz * 1.5)); // 멀리서 봐도 얼굴이 보일 만큼은 크게
       if (g) ctx.drawImage(portraitCanvas(g, n.color), cx - pr, cy - sz * 0.55 - pr, pr * 2, pr * 2);
       if (u.transfer) { // 옮기는 중 배지: 초상 오른쪽 위 파란 동그라미에 화살표
         const r = sz * 0.55, bx = cx + pr * 0.95, by = cy - sz * 0.55 - pr * 0.8;
@@ -1393,6 +1397,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     }
     // 떠오르는 글자 (피해·전법·함락)
     fx.current = fx.current.filter((e) => now - e.t0 < e.life);
+    const put = []; // 떠오르는 글자끼리 겹치지 않게 위로 비켜 쌓음 (처음 나올 때 한 번 자리를 정함)
     for (const e of fx.current) {
       const p = (now - e.t0) / e.life;
       if (!vis(e.x, e.y)) continue;
@@ -1403,7 +1408,9 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       ctx.lineWidth = size * 0.2;
       ctx.strokeStyle = 'rgba(0,0,0,0.85)';
       ctx.fillStyle = e.color;
-      const y = e.y - p * sz * e.rise;
+      const y0 = e.y - p * sz * e.rise, hw = [...e.text].reduce((a, c) => a + (c > '\u1100' ? 1 : 0.58), 0) * size * 0.5;
+      if (e.up == null) { e.up = 0; for (let k = 0; k < 3; k++) { const o = put.find((b) => Math.abs(b.x - e.x) < b.hw + hw && Math.abs(b.y - (y0 - e.up)) < (b.size + size) * 0.56); if (!o) break; e.up = y0 - o.y + (o.size + size) * 0.58; } }
+      const y = y0 - e.up; put.push({ x: e.x, y, hw, size });
       ctx.strokeText(e.text, e.x, y);
       ctx.fillText(e.text, e.x, y);
       ctx.globalAlpha = 1;
@@ -1530,7 +1537,10 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const spawnFx = (s) => {
     const now = performance.now();
     const fogS = fogOn(s) ? sightOf(s, grid) : null;
-    for (const e of s.fx || []) {
+    // 같은 칸이 하루에 여러 번 맞으면 피해를 하나로 합쳐 띄움
+    const list = [], hits = new Map();
+    for (const e of s.fx || []) { if (e.type !== 'hit') { list.push(e); continue; } const k = `${e.tile}|${e.wall ? 1 : 0}`, h = hits.get(k); if (h) h.amt += e.amt; else { const q = { ...e }; hits.set(k, q); list.push(q); } }
+    for (const e of list) {
       if (e.type === 'clash') continue;
       if (fogS && !fogS[e.tile] && e.nation !== pid) continue; // 안개 속 싸움은 글자도 안 띄움
       const [x, y] = grid.center(e.tile);
@@ -1859,6 +1869,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       // 순 끝까지 넘기는 중에 내 부대가 도착해 할 일이 없어지면 그날 멈춤 (모르고 며칠을 흘려보내지 않게)
       const idleNow = s.spectator ? [] : s.units.filter((u) => u.nation === pid && !u.corps && movingBefore.has(u.id) && !u.path.length && !u.queue?.length);
       // 효과음: 내 부대·성이 낀 일만
+      let live = s.spectator || (s.duels || []).some((x) => x.an === pid || x.bn === pid), wary = false; // live 내 싸움 · wary 적이 근처를 지나감
       {
         const mineT = new Set([...s.units.filter((u) => u.nation === pid).map((u) => u.tile), ...s.castles.filter((c) => c.owner === pid).map((c) => c.tile)]);
         const near = (e) => mineT.has(e.tile) || mineT.has(e.a) || mineT.has(e.b) || mineT.has(e.to);
@@ -1873,26 +1884,29 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         // 분위기: 내 부대가 적과 3칸 안이면 전투, 적 부대가 내 성 6칸 안에 오면 긴장, 그 밖엔 평상시
         const fighting = s.units.some((u) => u.nation === pid && s.units.some((v) => enemy(s, pid, v.nation) && grid.dist(u.tile, v.tile) <= 3));
         const tense = !fighting && s.castles.some((c) => c.owner === pid && s.units.some((v) => enemy(s, pid, v.nation) && grid.dist(c.tile, v.tile) <= 6));
+        live = live || fighting || gained || lost || fx.some(near); wary = tense;
         setMood(fighting ? 'battle' : tense ? 'tension' : 'calm');
       }
       // 내 장수가 낀 일기토는 장면으로 보여 주고 잠시 멈춤, 고유 전법은 컷인
-      const dl = (s.duels || []).find((x) => x.an === pid || x.bn === pid);
+      const dl0 = (s.duels || []).find((x) => x.an === pid || x.bn === pid), dl = dl0 && { ...dl0, quick: duelTurn.current === s.turn };
       const ui = (s.fx || []).find((e) => e.type === 'tactic' && e.unique && (e.nation === pid || s.units.some((u) => u.nation === pid && u.tile === e.to)));
       const scenes = game.opts?.showBattles !== false; // 게임 옵션 「일기토·전법 장면」
       if (ui && scenes) { setCutin(ui); sfx('cutin'); holdSfx(1.5); setTimeout(() => setCutin(null), 1500); }
-      if (dl && scenes) setDuel(dl);
+      if (dl && scenes) { setDuel(dl); duelTurn.current = s.turn; }
       const wait = dl && scenes ? duelMs(dl) : 0;
       // 일기토 장면을 누르면 바로 다음으로 (기다리던 타이머를 당겨 실행), 하루씩 진행 중 다시 누르면 남은 움직임 건너뜀
       const later = (fn, ms) => { let fired = false; const run = () => { if (fired) return; fired = true; skipDuel.current = null; skipWait.current = null; fn(); }; const id = setTimeout(run, ms); if (dl && scenes) skipDuel.current = () => { clearTimeout(id); run(); }; skipWait.current = () => { clearTimeout(id); run(); }; };
       const snap = clone(s);
+      // 여러 날을 넘길 때의 빠르기: 내 싸움이 있으면 그대로, 행군하거나 적이 근처를 지나면 조금 빠르게, 아무 일 없는 날은 휙 넘김
+      const pace = !toEnd || !spd || live ? spd : wary ? spd * 0.6 : movingBefore.size && s.units.some((u) => u.nation === pid && movingBefore.has(u.id)) ? spd * 0.6 : Math.min(spd, 110);
       // 움직임은 계산이 끝난 뒤부터 셈 (계산하느라 걸린 시간만큼 앞부분이 잘려 순간이동하지 않게).
       // 순 끝까지는 하루 내내 같은 빠르기로 쭉 움직이고 바로 다음 날로 이어짐 (예전엔 날마다 천천히 멈췄다 다시 출발해 뚝뚝 끊겨 보였음)
-      anim.current = { prev: prevTiles, t0: performance.now(), dur: spd === 0 ? 1 : toEnd ? spd : spd * 0.9, linear: toEnd };
+      anim.current = { prev: prevTiles, t0: performance.now(), dur: spd === 0 ? 1 : toEnd ? pace : spd * 0.9, linear: toEnd };
       setGame(snap);
       const endOfTurn = s.day >= DAYS || s.over;
       left -= 1;
       if (stopIdle && toEnd && !endOfTurn && idleNow.length) {
-        later(() => { setDuel(null); done(snap); toast(`⚑ ${idleNow.map((u) => gensOf(s, u.gens)[0]?.name).join('·')} 부대가 도착해 멈췄습니다. 다음 명령을 내리세요 (${DAYS - s.day}일 남음)`); }, Math.max(spd * 0.9, wait));
+        later(() => { setDuel(null); done(snap); toast(`⚑ ${idleNow.map((u) => gensOf(s, u.gens)[0]?.name).join('·')} 부대가 도착해 멈췄습니다. 다음 명령을 내리세요 (${DAYS - s.day}일 남음)`); }, Math.max(pace * 0.9, wait));
         return;
       }
       // n일 진행이 순을 넘어가면: 정산(보고서)하고 새 순 첫날부터 이어서 (사신이 왔거나 게임이 끝나면 멈춤)
@@ -1905,14 +1919,14 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           setGame(clone(ns));
           thinkT0.current = performance.now();
           stepComputeAsync(s, true, onThink).then((D) => (D ? tick(D) : done(s)));
-        }, Math.max(spd * 0.9, wait));
+        }, Math.max(pace * 0.9, wait));
         return;
       }
       if (endOfTurn || left <= 0) {
-        later(() => { setDuel(null); done(endOfTurn ? finish(clone(s)) : snap); }, Math.max(spd * 0.9, wait));
+        later(() => { setDuel(null); done(endOfTurn ? finish(clone(s)) : snap); }, Math.max(pace * 0.9, wait));
         return;
       }
-      later(() => { setDuel(null); thinkT0.current = performance.now(); stepComputeAsync(s, false, onThink).then(tick); }, spd + wait);
+      later(() => { setDuel(null); thinkT0.current = performance.now(); stepComputeAsync(s, false, onThink).then(tick); }, pace + wait);
     };
     // 첫날: 미리 계산이 끝났으면 바로 움직이고, 덜 끝났으면 그 계산을 이어서 기다림 (그동안 「생각 중」 표시)
     if (job.D) tick(job.D);
@@ -2167,6 +2181,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     return out.slice(0, 6);
   };
   const pushNews = (list) => {
+    list = list.map((x) => (typeof x?.text === 'string' ? { ...x, text: fixJosa(x.text) } : x));
     if (!list.length) return;
     if (list.some((n) => n.icon === '⚠️')) buzz(BUZZ.threat); // 적이 새로 내 성을 노림
     const now = performance.now();
@@ -2914,13 +2929,13 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
             <button className="panel-toggle" title={`${panelOff ? '오른쪽 패널 펴기' : '오른쪽 패널 접기 (지도 넓게)'} — 단축키 P`} onClick={() => setPanelOff(!panelOff)}>{panelOff ? '⇤' : '⇥'}</button>
             {!game.spectator && <button className={'todo-btn' + (todoOpen ? ' on' : '') + (todoPing && !todoOpen ? ' ping' : '')} title="할 일 목록" aria-label={`할 일 ${todos.length}개`} onClick={() => setTodoOpen((v) => !v)}>✅{todos.length ? <span className={'todo-badge' + (todos.some((t) => t.sev === 'danger') ? ' danger' : '')}>{todos.length > 99 ? '99+' : todos.length}</span> : null}</button>}
           </div>
-          {placeFort && <div className="map-hint">{FORTS[placeFort.kind].icon} {game.castles[placeFort.cid]?.name}에서 4칸 안, 내 땅을 누르면 {FORTS[placeFort.kind].name}을(를) 짓습니다 <button className="hint-clear" onClick={() => setPlaceFort(null)}>✕ 취소</button></div>}
-          {sendFrom !== null && <div className="map-hint">🚚 {game.castles[sendFrom]?.name}의 병력 {fmtTroops(sendAmt)}을(를) 받을 내 성을 누르세요 <button className="hint-clear" onClick={() => setSendFrom(null)}>✕ 취소</button></div>}
-          {sendGen && <div className="map-hint">➡️ {game.generals[sendGen]?.name}을(를) 보낼 내 성을 누르세요 (병력 {fmtTroops(callAmt)}) <button className="hint-clear" onClick={() => setSendGen(null)}>✕ 취소</button></div>}
+          {placeFort && <div className="map-hint">{FORTS[placeFort.kind].icon} {game.castles[placeFort.cid]?.name}에서 4칸 안, 내 땅을 누르면 {fixJosa(`${FORTS[placeFort.kind].name}을(를) 짓습니다`)} <button className="hint-clear" onClick={() => setPlaceFort(null)}>✕ 취소</button></div>}
+          {sendFrom !== null && <div className="map-hint">🚚 {game.castles[sendFrom]?.name}의 병력 {fmtTroops(sendAmt)} — 받을 내 성을 누르세요 <button className="hint-clear" onClick={() => setSendFrom(null)}>✕ 취소</button></div>}
+          {sendGen && <div className="map-hint">➡️ {fixJosa(`${game.generals[sendGen]?.name}을(를)`)} 보낼 내 성을 누르세요 (병력 {fmtTroops(callAmt)}) <button className="hint-clear" onClick={() => setSendGen(null)}>✕ 취소</button></div>}
           {founding && <div className="map-hint">🏗️ 초록 칸 중 새 도시 자리를 누르세요 ({spots?.length || 0}곳) <button className="sm" onClick={() => setFounding(false)}>취소</button></div>}
           {selUnit && selUnit.nation === pid && !playing && (
             <div className="map-hint unit-hint">
-              <span className="uh-tx"><b>⚑ {gensOf(game, selUnit.gens)[0]?.name} {fmtTroops(selUnit.troops)}</b> <span className="muted">{chain ? '누르는 곳이 차례로 경유지' : '지도를 눌러 이동·공격'}{selUnit.queue?.length ? ` · 경유 ${selUnit.queue.length}` : ''}</span></span>
+              <span className="uh-tx"><b>⚑ {gensOf(game, selUnit.gens)[0]?.name}</b> <b className="uh-n">{fmtTroops(selUnit.troops)}</b> <span className="muted">{chain ? '누르는 곳이 차례로 경유지' : '지도를 눌러 이동·공격'}{selUnit.queue?.length ? ` · 경유 ${selUnit.queue.length}` : ''}</span></span>
               <span className="uh-btns">
                 <button className={'xs' + (chain ? ' primary' : '')} title="켜면 누른 곳들을 차례대로 이어서 감 (망루 부수고 → 성 치고 → 이동). PC는 Shift+클릭, 폰은 꾹 누르기로도 경유지 추가" onClick={() => setChain((v) => !v)}>➕ 이어서{chain ? ' 켬' : ''}</button>
                 {selUnit.queue?.length ? <button className="xs" title="마지막 경유지 하나 취소 (모두 지우려면 길게)" onClick={() => act((s) => { const su = s.units.find((x) => x.id === selUnit.id); su.queue = su.queue.slice(0, -1); return { ok: true, msg: `경유지 하나 취소 (${su.queue.length}개 남음)` }; })}>↩️</button> : null}

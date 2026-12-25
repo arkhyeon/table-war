@@ -670,7 +670,7 @@ details.sub-card > summary small { margin-left: auto; overflow: hidden; text-ove
 .tip-more { margin-top: 6px; font-size: 12px; }
 .tip-more > summary { cursor: pointer; color: var(--muted); }
 .tip-more > div { margin-top: 4px; font-size: 11.5px; line-height: 1.5; }
-@media (max-width: 760px) { .unit-hint .uh-tx .muted { display: none; } }
+@media (max-width: 760px) { .unit-hint .uh-tx .muted { display: none; } .unit-hint .uh-tx b { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; font-size: 13.5px; } .unit-hint .uh-tx .uh-n { color: var(--accent); } }
 /* ── 가이드 투어 ── */
 .tour { position: fixed; inset: 0; z-index: 900; pointer-events: none; }
 .tour-dim { position: fixed; inset: 0; background: rgba(5, 8, 12, 0.62); pointer-events: auto; }
@@ -973,7 +973,7 @@ button { touch-action: manipulation; }
 .rg-pill .bad { color: #ff9d7a; }
 .rg-card { background: #b98cff; color: #1b1226; font-weight: 700; animation: rgp 1.6s ease-in-out infinite; }
 @keyframes rgp { 50% { box-shadow: 0 0 0 5px #b98cff44; } }
-.h14-map:has(.rg-hud) .h14-left { top: 58px; }
+.h14-map:has(.rg-hud) .h14-left, .h14-map:has(.rg-hud) .map-hint { top: 58px; }
 .h14-map:has(.h14-over) .rg-hud, .h14-map:has(.h14-todo) .rg-hud { display: none; }
 .rg-line { font-size: 14px; margin: 4px 0 8px; line-height: 1.5; }
 .rg-cr { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; font-size: 14.5px; }

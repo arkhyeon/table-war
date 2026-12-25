@@ -1,6 +1,7 @@
 // ───────── 난세 도전: 48순짜리 짧은 판 — 6순마다 천명 카드, 10순마다 고비 ─────────
 // 이기는 길: 48순이 끝날 때 목표만큼 성을 갖고 있으면 승리. 모자라면 '버팀', 나라를 잃으면 '멸망'
 // 카드 효과는 s.rogue.m, 고비 효과는 s.rogue.cm 에 모아 두고 rm(s, 나라, 이름)으로 읽음
+import { fixJosa } from './josa.js';
 import { makeRng } from './rng.js';
 import { log, order } from './hex14.js';
 import { powerOf, pactOf, makePact, bordering } from './hex14gov.js';
@@ -189,6 +190,7 @@ function startCrisis(s, grid, id) {
   }
   if (id === 'betray') {
     const t = traitors(s); for (const g of t) { const u = s.units.find((x) => x.id === g.unit); if (u && u.gens.length === 1) { g.loyal = 40; continue; } if (u) u.gens = u.gens.filter((x) => x !== g.id); const at = g.castle ?? mine(s)[0]?.id; Object.assign(g, { status: 'free', nation: null, unit: null, castle: at }); }
+    cur.left = t.length;
     text = t.length ? `${t.map((g) => g.name).join('·')}이(가) 마음을 돌렸습니다. 재야에 있으니 다시 부를 수는 있습니다.` : '모두가 자리를 지켰습니다. 배신자는 없었습니다!';
   }
   if (id === 'last') {
@@ -213,8 +215,9 @@ export function rogueTurn(s, grid) {
     const lost = r.cur.had.filter((id) => s.castles[id].owner !== pid);
     const C = CRISES[r.cur.id];
     r.clear += 1; r.cm = null;
-    if (!lost.length) offer(s, `${C.name}을(를) 완벽히 넘김`);
-    log(s, `✅ 고비 「${C.name}」을(를) 넘겼습니다.${lost.length ? '' : ' 성을 하나도 잃지 않아 카드를 한 장 더 받습니다!'}`, 'info', [pid]);
+    const clean = !lost.length && !r.cur.left; // 성도 장수도 잃지 않아야 완벽히 넘긴 것
+    if (clean) offer(s, fixJosa(`${C.name}을(를) 완벽히 넘김`));
+    log(s, `✅ 고비 「${C.name}」을(를) 넘겼습니다.${clean ? ` ${r.cur.id === 'betray' ? '아무도 떠나지 않아' : '성을 하나도 잃지 않아'} 카드를 한 장 더 받습니다!` : ''}`, 'info', [pid]);
     r.cur = null;
   }
   if (r.ci < CRISIS_AT.length && s.turn === CRISIS_AT[r.ci]) startCrisis(s, grid, r.plan[r.ci]);

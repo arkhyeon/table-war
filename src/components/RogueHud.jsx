@@ -19,7 +19,7 @@ export function RogueHud({ game, Modal, onCards, onReward, onFocus }) {
       </div>
       <Modal open={open} title={`🎲 난세 ${r.lv}단계 · ${Math.min(RUN, game.turn)}/${RUN}순`} onClose={() => setOpen(false)}>
         <div className="rg-line">🏯 {RUN}순이 끝날 때 성 <b>{r.goal}곳</b>이면 승리 <span className={n >= r.goal ? 'ok' : 'muted'}>(지금 {n}곳)</span></div>
-        {cur && <div className="rg-cr now"><b>{cur.icon} 지금: {cur.name}</b><small>{r.cur.until - game.turn}순 남음 · 성을 하나도 안 잃고 넘기면 카드 한 장 더</small></div>}
+        {cur && <div className="rg-cr now"><b>{cur.icon} 지금: {cur.name}</b><small>{r.cur.until - game.turn}순 남음 · {r.cur.left ? '떠난 장수는 재야에서 다시 부를 수 있음' : r.cur.id === 'betray' ? '아무도 떠나지 않아 카드 한 장 더' : '성을 하나도 안 잃고 넘기면 카드 한 장 더'}</small></div>}
         {raids.length > 0 && <div className="rg-raids">{raids.map((u) => <button key={u.id} className="sm" onClick={() => { setOpen(false); onFocus(u.tile); }}>📍 {game.generals[u.gens[0]]?.name} {fmtTroops(u.troops)}</button>)}</div>}
         {nx && <div className={'rg-cr' + (near ? ' now' : '')}><b>{nx.icon} {nx.in}순 뒤: {nx.name}</b><small>{nx.desc(game)}</small>{nx.id === 'betray' && <button className="sm" onClick={() => { setOpen(false); onReward(); }}>🎁 장수 모두 포상</button>}</div>}
         <div className="rg-h">내 카드 <small className="muted">다음 카드까지 {CARD_EVERY - ((game.turn - 1) % CARD_EVERY)}순</small></div>

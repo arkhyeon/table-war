@@ -46,7 +46,7 @@ input[type="checkbox"] { vertical-align: middle; }
 @keyframes stamp { 0% { opacity: 0; transform: scale(3.2) rotate(-24deg); } 70% { opacity: 1; transform: scale(0.92) rotate(-5deg); } 100% { opacity: 1; transform: rotate(-4deg); } }
 .res-grade { animation: stamp 0.5s 1.4s ease-out both; }
 @keyframes rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
-.res { animation: rise 0.45s 1s ease-out both; }
+.res { animation: rise 0.45s 2s ease-out both; }
 .event-card { animation: pop 0.22s ease-out; }
 .gfx { display: flex; flex-direction: column; gap: 8px; }
 .gfx .seg button { min-height: 42px; font-size: 15px; }
