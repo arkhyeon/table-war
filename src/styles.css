@@ -400,7 +400,7 @@ tr.clickable:hover, tr.sel { background: var(--panel3); }
 /* 성 정보: 장수 목록은 한 줄씩 (이름·능력치 왼쪽, 충성·담당 오른쪽, 줄바꿈 없이) */
 .kv > * { min-width: 0; }
 .gen-list { display: grid; gap: 4px; min-width: 0; }
-.gen-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: 6px; padding: 3px 6px 3px 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.gen-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto auto; align-items: center; gap: 6px; padding: 3px 6px 3px 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .gen-row img { margin: 0 !important; }
 .gen-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; }
 .gen-main b { white-space: nowrap; }
@@ -432,7 +432,7 @@ button.ord-row:hover:not(:disabled) { background: var(--panel2); }
 .help-search { width: 100%; margin-bottom: 8px; font-size: 14px; padding: 8px 10px; }
 .help-none { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
 .help-hit { color: var(--text); }
-.gen-row { grid-template-columns: 24px minmax(0, 1fr) auto; }
+.gen-row { grid-template-columns: 34px minmax(0, 1fr) auto; }
 .gen-main { display: grid; gap: 0; }
 .gen-top { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
 .gen-top b { overflow: hidden; text-overflow: ellipsis; }
@@ -659,7 +659,7 @@ details.sub-card > summary small { margin-left: auto; overflow: hidden; text-ove
   .tb-stats .pill { font-size: 12px; }
 }
 /* 출진 장수 고르기: 카드 줄 */
-.pick-row { display: grid; grid-template-columns: auto 26px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 8px; margin: 4px 0; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: var(--panel); }
+.pick-row { display: grid; grid-template-columns: auto 38px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 8px; margin: 4px 0; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: var(--panel); }
 .pick-row.on { border-color: var(--accent, #ffb347); background: color-mix(in srgb, var(--accent, #ffb347) 10%, var(--panel)); }
 .pick-row input { margin: 0; }
 /* 지도 위 부대 안내: 한 줄 */
@@ -812,7 +812,7 @@ body:has(.cmodal-bg) .modal-bg:not(.cmodal-bg) { z-index: 90; } /* 작업 창 �
 .job-none { margin-left: auto; color: var(--danger, #e5483a); font-size: 12px; font-weight: 600; }
 .job-eff1 { display: block; font-size: 11.5px; margin: 2px 0 4px; }
 .job-cands { display: grid; gap: 3px; }
-.job-cand { display: grid; grid-template-columns: 22px minmax(0, auto) auto minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 8px; background: #ffffff08; font-size: 12.5px; }
+.job-cand { display: grid; grid-template-columns: 30px minmax(0, auto) auto minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 8px; background: #ffffff08; font-size: 12.5px; }
 .job-cand img { margin: 0 !important; }
 .jc-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .jc-stat { font-variant-numeric: tabular-nums; white-space: nowrap; }

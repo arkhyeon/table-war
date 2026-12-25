@@ -6,6 +6,9 @@ import { view, color, len } from './css.js';
 import { boxes } from './layout.js';
 import { fontOf, fnt, gw, graphemes } from './text.js';
 import { drawFx, fxActive, shake } from './fx.js';
+import { onPortrait, portraitImage } from '../game/portrait.js';
+
+onPortrait(() => { SELF.dirtyPaint = true; SELF.onDirty(); });
 
 export const mul = (A, B) => [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1], A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3], A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]];
 const tr = (M, x, y) => [M[0], M[1], M[2], M[3], M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5]];
@@ -121,7 +124,7 @@ export function text(M, x, y, g, xs, f, col, al, C, gray, tsh, tn) {
 }
 export const line = (M, s, x, y, fs, fw, col, al, o = {}) => { const f = fontOf(fs, fw, false, o.ff), g = graphemes(s), xs = []; let w = 0; for (const q of g) { xs.push(w); w += gw(f, q) + (o.sp || 0); } text(M, o.mid ? x - w / 2 : x, y, g, xs, f, col, al, o.C || null, 0, o.sh); return w; };
 const imgs = new Map();
-function img(src) { let e = imgs.get(src); if (!e) { e = { im: new Image(), ok: false }; e.im.onload = () => { e.ok = true; SELF.dirtyPaint = true; SELF.onDirty(); }; e.im.src = src; if (imgs.size > 600) imgs.clear(); imgs.set(src, e); } return e.ok ? e.im : null; }
+function img(src) { if (src.startsWith('face:')) return portraitImage(src); let e = imgs.get(src); if (!e) { e = { im: new Image(), ok: false }; e.im.onload = () => { e.ok = true; SELF.dirtyPaint = true; SELF.onDirty(); }; e.im.src = src; if (imgs.size > 600) imgs.clear(); imgs.set(src, e); } return e.ok ? e.im : null; }
 function svg(x, w, h, n) {
   const vb = (n.attrs.viewBox || `0 0 ${n.w} ${n.h}`).split(/[\s,]+/).map(Number), st = n.attrs.preserveAspectRatio === 'none', kx = w / vb[2], ky = h / vb[3], k = Math.min(kx, ky);
   if (st) x.setTransform(kx, 0, 0, ky, -vb[0] * kx, -vb[1] * ky); else x.setTransform(k, 0, 0, k, (w - vb[2] * k) / 2 - vb[0] * k, (h - vb[3] * k) / 2 - vb[1] * k);

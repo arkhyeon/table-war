@@ -26,7 +26,7 @@ import { getScenario } from '../game/scenarios.js';
 import { fmtTroops, fmtGold } from '../game/format.js';
 import Slider from './Slider.jsx';
 import { fixJosa } from '../game/josa.js';
-import { portraitCanvas, portraitURL } from '../game/portrait.js';
+import { onPortrait, portraitCanvas, portraitURL } from '../game/portrait.js';
 import { citySprite } from '../game/citysprite.js';
 import { weatherText, weatherAt, weatherShare, warmWeather, uniqueOf } from '../game/hex14extra.js';
 import { BUILDINGS, canBuild, startBuild, cancelBuild, lv, slotsOf, usedSlots, foundCity, foundCheck, foundSpots, FOUND_COST, FOUND_TURNS, buildCost, FORTS, fortCheck, startFort, castleFortCheck } from '../game/hex14build.js';
@@ -580,7 +580,7 @@ function DuelView({ d, game, pid, onSkip }) {
     return (
       <div key={`${name}-${step}`} className={`duel-side ${left ? 'L' : 'R'}${step === 0 ? ' intro' : ''}${fighting ? ' charge' : ''}${lost ? ' lose' : ''}${won ? ' win' : ''}${done && !d.winner ? ' draw' : ''}`}>
         <div className="duel-face" style={{ borderColor: game.nations[nat]?.color || '#fff' }}>
-          <img src={portraitURL(gg, game.nations[nat]?.color || '#fff')} alt="" width={120} height={120} />
+          <img src={portraitURL(gg, game.nations[nat]?.color || '#fff', true)} alt="" width={120} height={120} />
           {fighting && dmg > 0 && <span className={`duel-dmg${dmg >= 30 ? ' big' : ''}`}>−{dmg}</span>}
         </div>
         <b className="duel-name">{name}</b>
@@ -1453,6 +1453,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   // 화면(React)이 다시 그려질 때마다 지도를 통째로 다시 그리지 않고, 다음 프레임에 한 번만 (생각 중 표시처럼 자주 바뀌는 것 때문에 큰 지도를 수십 번 그리던 것 막음)
   const drawQ = useRef(0);
   useEffect(() => { if (drawQ.current) return; drawQ.current = requestAnimationFrame(() => { drawQ.current = 0; draw(); }); });
+  useEffect(() => onPortrait(() => { if (!drawQ.current) drawQ.current = requestAnimationFrame(() => { drawQ.current = 0; draw(); }); }), []); // 장수 얼굴이 다 그려지면 지도에 얹음
   // Esc: 선택·새 도시 자리 고르기 취소
   useEffect(() => {
     const onKey = (e) => {
@@ -2242,7 +2243,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const jobOf = (g) => { const c = g.castle !== null && g.castle !== undefined ? game.castles[g.castle] : null; if (!c) return null; return Object.keys(ROLES).find((r) => jobGen(game, c, r)?.id === g.id) || null; };
   const JOB_ICON = { farm: '🌾', trade: '💰', draft: '💂' };
   const Job = ({ g }) => { const r = jobOf(g); return r ? <span className="job-badge" title={`${ROLES[r]} 담당`}>{JOB_ICON[r]}{ROLES[r]}</span> : null; };
-  const Face = ({ g, size = 26, col = '#fff' }) => <img src={portraitURL(g, col)} alt="" width={size} height={size} style={{ verticalAlign: 'middle', marginRight: 4, borderRadius: '50%' }} />;
+  const Face = ({ g, size = 34, col = '#fff' }) => <img src={portraitURL(g, col)} alt="" width={size} height={size} style={{ verticalAlign: 'middle', marginRight: 4, borderRadius: '50%' }} />;
   const TAC_KIND = { atk: '공격', fire: '불 공격(비 오면 약함·바람 불면 셈)', shout: '호통(둘레 2칸 적 사기↓·하루 멈춤)', scare: '위협(적 사기 크게↓)' };
   const tacticTip = (g) => {
     const un = uniqueOf(g);
@@ -2302,7 +2303,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                         const nx = e.target.checked ? [...pickG, g.id].slice(-3) : pickG.filter((x) => x !== g.id);
                         setPickG(nx);
                         setAmt(safeAmt(nx));
-                      }} /><Face g={g} size={26} col={me.color} /><GenCard g={g} pick />
+                      }} /><Face g={g} size={38} col={me.color} /><GenCard g={g} pick />
                     </label>
                   ))}
                   <div style={{ fontSize: 13, marginTop: 4 }}>병력 {fmtTroops(Math.min(amt, maxAmt))} / 지휘 한도 {fmtTroops(cap)}</div>
@@ -2373,13 +2374,13 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                   const rows = [...here, ...(all ? far : far.slice(0, 3))];
                   return (
                     <div key={role} className="job-sec">
-                      <div className="job-sec-h"><b>{JOB_ICON[role]} {label}</b>{cur ? <span className="job-cur"><Face g={cur} size={20} col={me.color} />{cur.name} <b className="hl">{k}{kv(cur)}</b></span> : coming ? <span className="muted">🚶 {coming.name} 오는 중</span> : <span className="job-none">비어 있음</span>}</div>
+                      <div className="job-sec-h"><b>{JOB_ICON[role]} {label}</b>{cur ? <span className="job-cur"><Face g={cur} size={28} col={me.color} />{cur.name} <b className="hl">{k}{kv(cur)}</b></span> : coming ? <span className="muted">🚶 {coming.name} 오는 중</span> : <span className="job-none">비어 있음</span>}</div>
                       <small className="muted job-eff1">{eff}</small>
                       {!selCastle.auto && rows.length > 0 && (
                         <div className="job-cands">
                           {rows.map(({ g, d }) => (
                             <div key={g.id} className="job-cand">
-                              <Face g={g} size={22} col={me.color} />
+                              <Face g={g} size={30} col={me.color} />
                               <span className="jc-name">{g.name}</span>
                               <b className={'jc-stat' + (cur && kv(g) > kv(cur) ? ' up' : '')}>{k}{kv(g)}</b>
                               <small className="muted jc-where">{d ? `${game.castles[g.castle].name} ${d}칸` : '이 성'}{jobOf(g) ? ` · ${ROLES[jobOf(g)]} 담당` : ''}</small>
@@ -2418,7 +2419,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           <div className="sec-h row" style={{ justifyContent: 'space-between' }}><span>👥 장수 {castleGens.length}명</span>{castleGens.length > 1 && <SortBar v={gsort} set={setGsort} />}</div>
           <div className="kv-free"><div className="gen-list">{castleGens.length ? shownGens.map((g) => (
               <div key={g.id} className="gen-row">
-                <Face g={g} size={24} col={ownerColor(game, selCastle.owner)} />
+                <Face g={g} size={34} col={ownerColor(game, selCastle.owner)} />
                 <GenCard g={g} loyal={selCastle.owner === pid} />
                 {selCastle.owner === pid && !playing ? <button className="xs" title="다른 내 성으로 보내기 (지도에서 성을 누름)" onClick={() => { setSendGen(g.id); setSheet(false); toast(`${g.name}: 보낼 내 성을 지도에서 누르세요 (병력 ${fmtTroops(callAmt)} 데려감)`); }}>➡️</button> : <span />}
               </div>)) : <span className="muted">없음</span>}
@@ -2533,7 +2534,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           <div className="card">
             <h3 style={{ margin: '0 0 6px' }}>⚑ {gs.map((g) => g.name).join('·')} 부대 <small className="muted">{game.nations[selUnit.nation].name}</small></h3>
             <div className="row" style={{ gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
-              {gs.map((g) => <div key={g.id} style={{ textAlign: 'center', fontSize: 11 }}><Face g={g} size={52} col={game.nations[selUnit.nation].color} /><div>{g.name}</div><div className="muted"><Stats g={g} keys={['war', 'lead', 'intel']} /></div>
+              {gs.map((g) => <div key={g.id} style={{ textAlign: 'center', fontSize: 11 }}><Face g={g} size={60} col={game.nations[selUnit.nation].color} /><div>{g.name}</div><div className="muted"><Stats g={g} keys={['war', 'lead', 'intel']} /></div>
                 {selUnit.nation === pid && gs.length > 1 && <button className="sm" disabled={playing} title="이 장수를 떼어 병력을 나눠 옆 칸에 세움" onClick={() => act((s) => splitUnit(s, grid, selUnit.id, g.id))}>✂️ 나누기</button>}</div>)}
             </div>
             {(() => { const hid = selUnit.nation !== pid && troopsHidden(game) && !sightOf(game, grid)[selUnit.tile]; const tp = Math.round((selUnit.troops / Math.max(1, selUnit.max)) * 100); return (
@@ -2650,7 +2651,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
               {game.rogue && <div className={'rg-line' + (pactFull(game) ? ' hl' : ' muted')}>🎲 난세 도전에서는 동맹·정전·공동 방어를 {pactMax(game)}곳까지만 맺을 수 있어요{pactFull(game) ? ' — 지금 가득 참' : ''}</div>}
               {(() => {
                 const e = envoyOf(game, pid);
-                return <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>🕊️ 사신 {e.g ? <><Face g={e.g} col={me.color} /> {e.g.name} (정치 {e.pol})</> : '없음'} — 제안 성공률 {e.bonus >= 0 ? '+' : ''}{Math.round(e.bonus * 100)}%, 친선 효과 ×{e.mult.toFixed(2)} <small>(정치 높은 장수가 성에 있으면 맡음)</small></div>;
+                return <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>🕊️ 사신 {e.g ? <><Face g={e.g} size={26} col={me.color} /> {e.g.name} (정치 {e.pol})</> : '없음'} — 제안 성공률 {e.bonus >= 0 ? '+' : ''}{Math.round(e.bonus * 100)}%, 친선 효과 ×{e.mult.toFixed(2)} <small>(정치 높은 장수가 성에 있으면 맡음)</small></div>;
               })()}
               {(() => {
                 // 우리 나라 순위 (도시 수, 같으면 병력)
@@ -2729,7 +2730,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                     <SortBar v={gsort} set={setGsort} />
                     {list.map((g) => { const c = g.castle != null ? game.castles[g.castle] : null, u = g.unit != null ? game.units.find((x) => x.id === g.unit) : null; return (
                       <div key={g.id} className="gen-row clickable" role="button" tabIndex={0} onClick={() => { if (u) { setSel({ type: 'unit', id: u.id }); focusTile(u.tile); } else if (c) goTo(c); }}>
-                        <Face g={g} size={24} col={me.color} />
+                        <Face g={g} size={34} col={me.color} />
                         <GenCard g={g} />
                         <small className="muted gen-where">{u ? `⚑ 출진 중` : c ? c.name : ''}</small>
                       </div>); })}
@@ -2750,7 +2751,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
               {!myPrisoners.length && <div className="muted">없음</div>}
               {myPrisoners.map((g) => (
                 <div key={g.id} style={{ padding: '4px 0', borderBottom: '1px solid var(--line)' }}>
-                  <div><Face g={g} /> {g.name} <small className="muted">({game.nations[g.nation]?.name || '재야'}){g.heldAt != null && game.castles[g.heldAt] ? ` · ${game.castles[g.heldAt].name}에 갇힘(등용하면 그 성에서 일함)` : ''} <Stats g={g} /></small></div>
+                  <div><Face g={g} size={28} /> {g.name} <small className="muted">({game.nations[g.nation]?.name || '재야'}){g.heldAt != null && game.castles[g.heldAt] ? ` · ${game.castles[g.heldAt].name}에 갇힘(등용하면 그 성에서 일함)` : ''} <Stats g={g} /></small></div>
                   <div className="row" style={{ gap: 4 }}>
                     {isRuler(g) ? <small className="muted">군주라 등용 불가</small> : Math.round(recruitChance(game, g, pid) * 100) >= 1 && <button className="sm" disabled={playing || g.tried === game.turn} onClick={() => act((s) => recruit(s, g.id, pid))}>등용 {Math.round(recruitChance(game, g, pid) * 100)}%</button>}
                     <button className="sm" disabled={playing} onClick={() => act((s) => release(s, g.id))}>{isRuler(g) && !game.nations[g.nation]?.alive ? '석방 (은거)' : '그냥 석방 (우호+)'}</button>
