@@ -2019,6 +2019,14 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const ld = gensOf(g, u.gens)[0];
       out.push({ id: 'u' + u.id, sev: 'todo', icon: '⚑', title: `${ld?.name || '부대'} 부대 명령 기다림`, sub: `${fmtTroops(u.troops)} · 사기 ${Math.round(u.morale)}`, go: () => { setSel({ type: 'unit', id: u.id }); focusTile(u.tile); } });
     }
+    // 할 일: 곧 끝나는 약조 — 외교 탭을 찾아가지 않고 바로 연장
+    for (const p of g.pacts || []) {
+      if (p.type === 'vassal' || (p.a !== pid && p.b !== pid) || p.until <= g.turn || p.until - g.turn > RENEW_WINDOW) continue;
+      const o = p.a === pid ? p.b : p.a, on = g.nations[o];
+      if (!on?.alive || g.nations[pid].lastAsk?.[o] === g.turn) continue;
+      const cost = pactCost(g, pid, o, p.type, true), poor = g.nations[pid].gold < cost;
+      out.push({ id: 'pact' + o, sev: 'todo', icon: '🕊️', title: fixJosa(`${on.name}과(와) ${PACT[p.type]} ${p.until - g.turn}순 남음`), sub: `연장 성공률 ${Math.round(renewChance(g, pid, o) * 100)}% · 예물 금 ${fmtGold(cost)}${poor ? ' (금 모자람)' : ''}`, act: { label: '🔁 연장', fn: () => (poor ? toast('금이 모자랍니다') : act((s) => renewPact(s, pid, o))) } });
+    }
     // 할 일: 막힌 공성 (3순 동안 성이 거의 줄지 않음)
     for (const u of g.units) {
       if (u.nation !== pid || u.corps || !siegeStuck(u) || u.order?.id !== u.siege.id) continue;
@@ -2059,7 +2067,9 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       out.push({ id: 'job' + c.id, sev: 'todo', icon: '👔', title: `${c.name} ${miss.map((r) => ROLES[r]).join('·')} 담당 없음`, sub: `추천: ${best.g.name}(${kv}) — ${g.castles[best.g.castle].name}에서 놀고 있음`, go: goC(c), act: { label: `${best.g.name} 부르기`, tip: `${g.castles[best.g.castle].name}에서 걸어와 도착하면 ${ROLES[role]}을 맡습니다`, fn: () => callForJob(c.id, role, best.g.id) } });
     }
     // 할 일: 장수가 한 성에 몰려 있음
-    if (spreadPlan.length >= 2) { const from = new Map(); for (const m of spreadPlan) from.set(m.from, (from.get(m.from) || 0) + 1); const top = [...from].sort((a, b) => b[1] - a[1])[0]; out.push({ id: 'spread', sev: 'todo', icon: '👥', title: `장수가 몰려 있음 — ${spreadPlan.length}명 나눌 수 있음`, sub: `${g.castles[top[0]].name} 등에서 장수가 모자란 성으로`, act: { label: '장수 나누기', fn: spreadGens } }); }
+    const bare = spreadPlan.filter((m) => m.empty);
+    if (bare.length) out.push({ id: 'spread', sev: 'todo', icon: '👥', title: `장수 없는 성 ${bare.length}곳 — 출진할 수 없음`, sub: bare.slice(0, 4).map((m) => `${g.castles[m.to].name} ${fmtTroops(g.castles[m.to].troops)}`).join(' · '), act: { label: '장수 보내기', fn: spreadGens } });
+    else if (spreadPlan.length >= 2) { const from = new Map(); for (const m of spreadPlan) from.set(m.from, (from.get(m.from) || 0) + 1); const top = [...from].sort((a, b) => b[1] - a[1])[0]; out.push({ id: 'spread', sev: 'todo', icon: '👥', title: `장수가 몰려 있음 — ${spreadPlan.length}명 나눌 수 있음`, sub: `${g.castles[top[0]].name} 등에서 장수가 모자란 성으로`, act: { label: '장수 나누기', fn: spreadGens } }); }
     // 할 일: 특성이 가득 찬 장수가 새 특성을 익힐 수 있음 (무엇을 잊을지 고르기)
     // 특성 고르기가 셋 넘게 밀리면 한 줄로 묶음 (위급한 일이 묻히지 않게)
     const offerG = [...new Set((g.traitOffers || []).map((o) => o.gid))].map((id) => g.generals[id]).filter((x) => x?.status === 'active' && x.nation === pid);
@@ -2075,6 +2085,8 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const [todoPing, setTodoPing] = useState(false); // 저절로 열지 않은 순: 할 일 버튼을 반짝여 알림
   // 폰: 할 일 목록을 열면 아래 패널을 접어 목록이 가려지지 않게, 줄을 누르면 목록을 닫고 그곳으로
   useEffect(() => { if (todoOpen) { setTodoPing(false); if (isPhone()) setSheet(false); } }, [todoOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 폰: 부대·성을 고르면 할 일 목록을 접음 (부대 안내줄과 같은 자리라 ✕·이어서 버튼이 깔렸음)
+  useEffect(() => { if (isPhone() && (sel || sheet || placeFort || sendFrom !== null || sendGen || founding)) setTodoOpen(false); }, [sel, sheet, placeFort, sendFrom, sendGen, founding]);
   const todoGo = (t) => { if (!t.go) return; t.go(); if (isPhone()) setTodoOpen(false); };
   useEffect(() => { if (playing || game.spectator || game.day !== 0 || todoTurn.current === game.turn) return; todoTurn.current = game.turn; if (todoAuto && todos.length && (window.innerWidth > 760 || todos.some((t) => t.sev === 'danger'))) setTodoOpen(true); else if (todos.length) setTodoPing(true); }, [game, playing]); // eslint-disable-line react-hooks/exhaustive-deps
   // ── 오늘의 소식: 하루가 끝날 때 내게 중요한 일을 지도 위 카드로 (📍로 그 자리로, 지도에 고리 표시) ──

@@ -675,6 +675,20 @@ export function planGenSpread(s, grid, pid) {
   const mil = (g) => !g.ruler && (g.war >= 75 || g.war > g.pol + 10); // 무관 (hex14gov isWarrior와 같음)
   // 무관은 전선 성으로만: 전선 성이 무관 2명이 안 되면 무관을, 그 밖엔 문관을 받음. 후방 성은 문관만 받음
   const moves = [];
+  // 먼저: 장수가 아무도 없는 성(출진도 내정도 못 함)에 한 명씩 — 전선·병력 많은 성부터, 두 명 이상 있는 가까운 성에서 (장수가 빠듯하면 담당관이라도)
+  const gone = new Set();
+  const k = grid.k || 1, hot = (tile) => s.units.some((u) => enemy(s, pid, u.nation) && grid.dist(u.tile, tile) <= 4 * k); // 적 부대가 가까우면 1천 명 호위로는 잡히기 쉬움 — 가까운(10칸) 안전한 길만
+  const safe = (d, c) => grid.dist(d.tile, c.tile) <= 10 * k && !hot(d.tile) && !hot(c.tile);
+  for (const c of mine.filter((x) => !at.get(x.id).length && !x.founding && !s.units.some((u) => u.nation === pid && u.transfer && u.order?.id === x.id)).sort((a, b) => (front.get(b.id) - front.get(a.id)) || b.troops - a.troops)) {
+    const can = (d) => at.get(d.id).filter((g) => !g.ruler);
+    const d = mine.filter((x) => x !== c && !gone.has(x.id) && safe(x, c) && x.troops >= 1500 && at.get(x.id).length >= 2 && can(x).length && (front.get(c.id) || !front.get(x.id) || at.get(x.id).length > 2))
+      .sort((a, b) => (at.get(b.id).length > want(b)) - (at.get(a.id).length > want(a)) || grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile))[0];
+    if (!d) continue;
+    const g = can(d).sort((a, b) => (front.get(c.id) ? b.war + b.lead - (a.war + a.lead) : b.pol - a.pol))[0];
+    moves.push({ g: g.id, from: d.id, to: c.id, empty: true });
+    at.set(d.id, at.get(d.id).filter((x) => x !== g)); at.get(c.id).push(g);
+    if (at.get(d.id).length < 2) gone.add(d.id);
+  }
   const needs = mine.filter((c) => at.get(c.id).length < want(c)).sort((a, b) => (front.get(b.id) - front.get(a.id)) || (at.get(a.id).length - want(a)) - (at.get(b.id).length - want(b)));
   for (const c of needs) {
     let need = want(c) - at.get(c.id).length, guard = 0;

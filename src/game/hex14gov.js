@@ -519,7 +519,7 @@ function diplomacyTurn(s, rng, grid) {
   for (const p of s.pacts) {
     if (p.type === 'vassal') continue;
     // 플레이어 약조는 끝나기 3순 전에 미리, 끝날 때 한 번 더 크게 알림
-    if (me !== null && (p.a === me || p.b === me) && p.until === s.turn + 4) s.eventsQ.push({ title: '약조 만료 임박', text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이 3순 뒤 끝납니다. 외교 탭의 「🔁 연장 요청」으로 이어 갈 수 있습니다.`, nations: [other(p)] });
+    if (me !== null && (p.a === me || p.b === me) && p.until === s.turn + 4) s.eventsQ.push({ title: '약조 만료 임박', text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이 3순 뒤 끝납니다. ✅ 할 일 목록의 「🔁 연장」으로 바로 이어 갈 수 있습니다.`, nations: [other(p)] });
     if (p.until === s.turn + 1) {
       log(s, `📜 ${s.nations[p.a].name}과(와) ${s.nations[p.b].name}의 ${PACT[p.type]}이 끝납니다.`, 'diplo', [p.a, p.b]);
       if (me !== null && (p.a === me || p.b === me)) s.eventsQ.push({ title: `${PACT[p.type]} 종료`, text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이 끝났습니다. 이제 서로 칠 수 있습니다!`, nations: [other(p)] });
