@@ -6,7 +6,6 @@ import { makeRng } from './rng.js';
 import { log, order } from './hex14.js';
 import { powerOf, pactOf, makePact, bordering } from './hex14gov.js';
 import { outlawId } from './hex14outlaw.js';
-import { loyalOf } from './hex14people.js';
 import { lordOf } from './hex14vassal.js';
 import { fmtTroops } from './format.js';
 
@@ -63,11 +62,9 @@ export const CRISES = {
   famine: { icon: '🥀', name: '대기근', dur: 5, desc: () => '5순 동안 병량 소모 2.5배, 금 수입 −30%. 병량을 미리 사 두세요.', m: { eat: 1.5, gold: -0.3 } },
   bandits: { icon: '🏴', name: '민란', dur: 6, desc: (s) => `성난 무리 셋(모두 ${fmtTroops(foeSize(s, 0.12) * 3)}쯤)이 우리 성 가까이에서 일어납니다. 병력을 한 성에만 몰아 두면 다른 성이 뚫립니다.` },
   plague: { icon: '🦠', name: '역병', dur: 1, desc: () => '3만 넘게 모인 성과 부대는 병사 35%, 나머지는 10%를 잃습니다. 병력을 나눠 두세요.' },
-  betray: { icon: '🗝️', name: '배신', dur: 1, desc: (s) => { const n = traitors(s).length; return `충성 72 아래인 장수가 모두 떠납니다${n ? ` (지금 ${n}명)` : ' (지금은 없음)'}. 포상으로 마음을 붙드세요.`; } },
   last: { icon: '☄️', name: '마지막 결전', dur: 8, desc: (s) => `가장 강한 ${strongest(s)?.name || '나라'}이(가) 모든 약조를 깨고 총공격합니다. 선봉대 ${fmtTroops(foeSize(s, 0.22))}쯤도 함께 옵니다.` },
 };
 
-const traitors = (s) => myGens(s).filter((g) => !g.ruler && loyalOf(g) < 72);
 export const strongest = (s) => s.nations.filter((n) => n.alive && !n.horde && n.id !== s.playerId).sort((a, b) => powerOf(s, b.id) - powerOf(s, a.id))[0] || null;
 const hard = (s) => 0.8 + 0.2 * s.rogue.lv;
 const foeSize = (s, k) => Math.round(Math.max(8000, Math.min(60000, powerOf(s, s.playerId) * k)) * hard(s) / 1000) * 1000;
@@ -86,11 +83,11 @@ function sage(s, rng) {
   const c = capital(s); if (!c) return;
   const free = Object.values(s.generals).filter((g) => g.status === 'free' && !g.exRuler && !g.boss).sort((a, b) => b.war + b.lead + b.intel - a.war - a.lead - a.intel)[0];
   const up = (v) => Math.min(100, Math.max(v || 0, 84 + Math.floor(rng() * 12)));
-  if (free && rng() < 0.7) { Object.assign(free, { nation: s.playerId, status: 'active', castle: c.id, loyal: 90, war: up(free.war), lead: up(free.lead), captor: null }); s.rogue.guest = free.name; return; }
+  if (free && rng() < 0.7) { Object.assign(free, { nation: s.playerId, status: 'active', castle: c.id, war: up(free.war), lead: up(free.lead), captor: null }); s.rogue.guest = free.name; return; }
   const names = ['백운', '조휘', '서린', '곽진', '윤회', '장헌', '유경', '한서', '석륜', '문태'].filter((x) => !Object.values(s.generals).some((g) => g.name === x));
   const name = names[Math.floor(rng() * names.length)] || '무명객', id = `sage_${s.turn}_${s.rogue.n}`;
   const mil = rng() < 0.6;
-  s.generals[id] = { id, name, pool: s.nations[s.playerId].pools?.[0], war: mil ? up(0) : 55, lead: up(0), intel: mil ? 65 : up(0), pol: mil ? 55 : up(0), traits: [[mil ? '맹장' : '책략', 2]], nation: s.playerId, castle: c.id, unit: null, status: 'active', loyal: 90 };
+  s.generals[id] = { id, name, pool: s.nations[s.playerId].pools?.[0], war: mil ? up(0) : 55, lead: up(0), intel: mil ? 65 : up(0), pol: mil ? 55 : up(0), traits: [[mil ? '맹장' : '책략', 2]], nation: s.playerId, castle: c.id, unit: null, status: 'active' };
   s.rogue.guest = name;
 }
 
@@ -121,12 +118,19 @@ export function pickCard(s, i) {
   return { ok: true, msg: r.guest ? `${c.icon} ${r.guest}이(가) 찾아왔습니다!` : `${c.icon} ${c.name}!` };
 }
 
+// 옛 저장: 없어진 고비(배신)를 아직 안 나온 고비로 바꿈
+export function fixRogue(s) {
+  const r = s.rogue; if (!r) return;
+  r.plan = r.plan.map((id) => (CRISES[id] ? id : Object.keys(CRISES).find((x) => x !== 'last' && !r.plan.includes(x)) || 'plague'));
+  if (r.cur && !CRISES[r.cur.id]) r.cur = null;
+}
+
 // 새 판 준비: createHex14로 만든 상태에 덧씌움
 export function setupRogue(s, { lv = 1, origin = 'common', pool }) {
   const rng = makeRng(`rogue:${s.seed}`), n = s.castles.filter((c) => c.kind !== 'pass').length;
   s.rogue = {
     lv, origin, id: `${s.seed}:${Date.now().toString(36)}`, pool, cards: {}, m: {}, cm: null, offers: [], reroll: 1, n: 0,
-    goal: goalOf(n, lv), plan: [...rng.shuffle(['lubu', 'league', 'famine', 'bandits', 'plague', 'betray']).slice(0, 3), 'last'], ci: 0, cur: null, clear: 0,
+    goal: goalOf(n, lv), plan: [...rng.shuffle(['lubu', 'league', 'famine', 'bandits', 'plague']).slice(0, 3), 'last'], ci: 0, cur: null, clear: 0,
   };
   // 짧은 판이라 빨리 붙게: 빈 성은 수비가 얇고(먼 곳일수록 두꺼움) 성벽도 낮음, 모든 부대가 빨리 걸음, 첫 살림이 넉넉함
   for (const c of s.castles) {
@@ -188,11 +192,6 @@ function startCrisis(s, grid, id) {
     my.forEach(hit); s.units.filter((u) => u.nation === pid).forEach(hit);
     text = `병사 ${fmtTroops(lost)}을 잃었습니다.`;
   }
-  if (id === 'betray') {
-    const t = traitors(s); for (const g of t) { const u = s.units.find((x) => x.id === g.unit); if (u && u.gens.length === 1) { g.loyal = 40; continue; } if (u) u.gens = u.gens.filter((x) => x !== g.id); const at = g.castle ?? mine(s)[0]?.id; Object.assign(g, { status: 'free', nation: null, unit: null, castle: at }); }
-    cur.left = t.length;
-    text = t.length ? `${t.map((g) => g.name).join('·')}이(가) 마음을 돌렸습니다. 재야에 있으니 다시 부를 수는 있습니다.` : '모두가 자리를 지켰습니다. 배신자는 없었습니다!';
-  }
   if (id === 'last') {
     const n = strongest(s); cur.foes = n ? [n.id] : [];
     if (n) { s.pacts = (s.pacts || []).filter((q) => !((q.a === n.id && q.b === pid) || (q.b === n.id && q.a === pid))); for (const c of s.castles) if (c.owner === n.id) c.troops = Math.round(c.troops * (1 + 0.25 * k)); }
@@ -215,9 +214,9 @@ export function rogueTurn(s, grid) {
     const lost = r.cur.had.filter((id) => s.castles[id].owner !== pid);
     const C = CRISES[r.cur.id];
     r.clear += 1; r.cm = null;
-    const clean = !lost.length && !r.cur.left; // 성도 장수도 잃지 않아야 완벽히 넘긴 것
+    const clean = !lost.length;
     if (clean) offer(s, fixJosa(`${C.name}을(를) 완벽히 넘김`));
-    log(s, `✅ 고비 「${C.name}」을(를) 넘겼습니다.${clean ? ` ${r.cur.id === 'betray' ? '아무도 떠나지 않아' : '성을 하나도 잃지 않아'} 카드를 한 장 더 받습니다!` : ''}`, 'info', [pid]);
+    log(s, `✅ 고비 「${C.name}」을(를) 넘겼습니다.${clean ? ` 성을 하나도 잃지 않아 카드를 한 장 더 받습니다!` : ''}`, 'info', [pid]);
     r.cur = null;
   }
   if (r.ci < CRISIS_AT.length && s.turn === CRISIS_AT[r.ci]) startCrisis(s, grid, r.plan[r.ci]);

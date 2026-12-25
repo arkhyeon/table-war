@@ -325,9 +325,20 @@ export function recruit(s, gid, nid, rng = Math.random) {
   if (rng() >= recruitChance(s, g, nid, g.status === 'free' ? city.id : undefined)) return { ok: true, msg: `${g.name}이(가) 거절했습니다.` };
   const at = city;
   if (g.status === 'prisoner' && s.nations[g.nation]?.alive) addRel(s, nid, g.nation, -5);
-  Object.assign(g, { nation: nid, status: 'active', castle: at.id, held: 0, captor: null, loyal: g.status === 'prisoner' ? 50 : 65 });
+  Object.assign(g, { nation: nid, status: 'active', castle: at.id, held: 0, captor: null });
   log(s, `⭐ ${g.name}(무${g.war}/통${g.lead}/지${g.intel}/정${g.pol})이(가) ${s.nations[nid].name}에 들어왔습니다.`, 'info', [nid]);
   return { ok: true, msg: `${g.name} 등용 성공!` };
+}
+
+// 플레이어: 순이 끝날 때 내 성의 재야와 내 포로에게 저절로 등용을 권함 (그 순에 직접 권한 사람은 빼고)
+function autoRecruit(s) {
+  const pid = s.playerId;
+  if (s.spectator || !s.nations[pid]?.alive) return;
+  const rng = makeRng(`arec:${s.seed}:${s.turn}`);
+  for (const g of Object.values(s.generals)) {
+    if (g.tried === s.turn || isRuler(g) || !((g.status === 'free' && s.castles[g.castle]?.owner === pid) || (g.status === 'prisoner' && g.captor === pid))) continue;
+    if (recruitChance(s, g, pid, g.status === 'free' ? g.castle : undefined) >= 0.01) recruit(s, g.id, pid, rng);
+  }
 }
 
 // ── 몸값 흥정: 포로의 가치(능력치 합, 군주는 3배)보다 싸게 부를수록 잘 받아 줌. 돈이 모자라면 못 냄 ──
@@ -446,7 +457,7 @@ export function govTurn(s, grid) {
       gold += goldOf(s, c);
       if (harvest) food += harvestOf(s, c);
       // 자원병: 인구에 비례, 징병 담당관이 있으면 통솔만큼 더 (인구의 25%까지 성에 참)
-      if (c.kind !== 'pass' && !(c.unrest >= s.turn) && c.troops < c.pop * 250) c.troops += Math.round((c.pop * 15 * (0.5 + 0.5 * landShare(s, c)) + (d ? d.lead * 3 + t14([d], '징병') : 0) + traitDraft(s, c) + rm(s, c.owner, 'vol')) * (hasPolicy(s, c.owner, 'conscript') ? 1.1 : 1) * sprawlOf(s, c.owner));
+      if (c.kind !== 'pass' && c.troops < c.pop * 250) c.troops += Math.round((c.pop * 15 * (0.5 + 0.5 * landShare(s, c)) + (d ? d.lead * 3 + t14([d], '징병') : 0) + traitDraft(s, c) + rm(s, c.owner, 'vol')) * (hasPolicy(s, c.owner, 'conscript') ? 1.1 : 1) * sprawlOf(s, c.owner));
       // 성벽 보수, 인구 회복
       c.dur = Math.min(c.maxDur, c.dur + c.maxDur * ((hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0.05) + t14(castleGens(s, c), '축성') + rm(s, c.owner, 'fix')));
       c.popMax = c.popMax || c.pop * 1.2;
@@ -478,6 +489,7 @@ export function govTurn(s, grid) {
   }
   spreadLand(s, grid);
   peopleTurn(s);
+  autoRecruit(s);
   diplomacyTurn(s, rng, grid);
   ransomDemands(s, rng);
   vassalTurn(s, grid, rng);
@@ -490,7 +502,7 @@ function spreadLand(s, grid) {
   for (const u of s.units) { near.add(u.tile); for (const t of grid.nb[u.tile]) near.add(t); }
   const dt = districtTiles(s);
   for (const c of s.castles) {
-    if (c.owner === null || c.kind === 'pass' || c.unrest >= s.turn) continue;
+    if (c.owner === null || c.kind === 'pass') continue;
     let n = 4 + Math.round((s.generals[c.jobs?.farm]?.pol || 40) / 20);
     for (const t of dt[c.id]) {
       if (n <= 0) break;

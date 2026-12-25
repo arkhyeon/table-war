@@ -63,7 +63,7 @@ export function absorb(s, a, b) {
   for (let t = 0; t < s.owner.length; t++) if (s.owner[t] === b) s.owner[t] = a;
   for (const g of Object.values(s.generals)) {
     if (g.nation !== b || (g.status !== 'active' && g.status !== 'prisoner')) continue;
-    if (g.status === 'active') { g.nation = a; g.loyal = 60; if (g.ruler) { g.ruler = undefined; g.loyal = 70; } }
+    if (g.status === 'active') { g.nation = a; if (g.ruler) g.ruler = undefined; }
   }
   for (const u of s.units) if (u.nation === b) { u.nation = a; u.order = null; u.path = []; u.queue = []; }
   for (const f of s.forts || []) if (f.owner === b) f.owner = a;

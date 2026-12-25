@@ -18,7 +18,7 @@ import { meritCredit, meritCreditCastle, meritTurn, mapTraitWeights } from './he
 import { randomTraits } from './histtraits.js';
 import { t14, castleGens } from './hex14traits.js';
 import { rm } from './hex14mod.js';
-import { rogueTurn } from './hex14rogue.js';
+import { rogueTurn, fixRogue } from './hex14rogue.js';
 
 // 칸 배열(주인·관할)은 Int16Array로 둠: 일반 배열은 structuredClone을 거치면 다시 복사할 때 몇 배 느려짐 (하루마다 상태를 복사하므로)
 // 저장(JSON)할 땐 보통 배열로 쓰고, 불러올 땐 다시 Int16Array로
@@ -28,6 +28,7 @@ export function normalizeHex14(s) {
   if (s.owner && !(s.owner instanceof Int16Array)) s.owner = Int16Array.from(s.owner, (v) => (v === null || v === undefined ? -1 : v));
   if (s.district && !(s.district instanceof Int16Array)) s.district = Int16Array.from(s.district, (v) => (v === null || v === undefined ? -1 : v));
   if (s.seen && !(s.seen instanceof Uint8Array)) s.seen = Uint8Array.from(s.seen);
+  fixRogue(s);
   return s;
 }
 if (!Uint8Array.prototype.toJSON) Object.defineProperty(Uint8Array.prototype, 'toJSON', { value() { return Array.from(this); }, configurable: true });
@@ -680,56 +681,6 @@ export const unitStats = (s, u) => {
   const ta = 1 + t14(gs, '명장') + t14(gs, '맹장') + t14(gs, '책략') + t14(gs, '고무') / 3 + rm(s, u.nation, 'atk'), td = 1 + t14(gs, '책략') + rm(s, u.nation, 'def'); // 고무: 북돋운 병사가 더 세게 침
   return { atk: (40 + best('war') * 0.4 + best('lead') * 0.6) * aid * ta, def: (40 + best('lead') * 0.6 + best('intel') * 0.4) * aid * td, intel: best('intel') };
 };
-// 장수 나누기: 장수가 몰린 성에서 모자란 성으로 (사람이 버튼을 누를 때만). 성마다 목표 인원 — 적과 맞닿은 성 4명, 후방 3명(내정 담당 셋)
-// 군주·담당관은 그대로 두고 남는 장수만, 받는 쪽이 전선이면 무력+통솔 높은 장수를, 후방이면 정치 높은 장수를 보냄. 가장 가까운 성부터
-export function planGenSpread(s, grid, pid) {
-  const mine = s.castles.filter((c) => c.owner === pid && c.kind !== 'pass');
-  const at = new Map(mine.map((c) => [c.id, []]));
-  for (const g of Object.values(s.generals)) if (g.nation === pid && g.status === 'active' && (g.unit === null || g.unit === undefined) && at.has(g.castle)) at.get(g.castle).push(g);
-  const R = 8 * (grid.k || 1);
-  const front = new Map(mine.map((c) => [c.id, s.castles.some((x) => x.owner !== null && x.owner !== pid && x.owner >= 0 && enemy(s, pid, x.owner) && grid.dist(x.tile, c.tile) <= R)]));
-  const want = (c) => (front.get(c.id) ? 4 : 3);
-  const isJob = (c, g) => Object.values(c.jobs || {}).includes(g.id);
-  const mil = (g) => !g.ruler && (g.war >= 75 || g.war > g.pol + 10); // 무관 (hex14gov isWarrior와 같음)
-  // 무관은 전선 성으로만: 전선 성이 무관 2명이 안 되면 무관을, 그 밖엔 문관을 받음. 후방 성은 문관만 받음
-  const moves = [];
-  // 먼저: 장수가 아무도 없는 성(출진도 내정도 못 함)에 한 명씩 — 전선·병력 많은 성부터, 두 명 이상 있는 가까운 성에서 (장수가 빠듯하면 담당관이라도)
-  const gone = new Set();
-  const k = grid.k || 1, hot = (tile) => s.units.some((u) => enemy(s, pid, u.nation) && grid.dist(u.tile, tile) <= 4 * k); // 적 부대가 가까우면 1천 명 호위로는 잡히기 쉬움 — 가까운(10칸) 안전한 길만
-  const safe = (d, c) => grid.dist(d.tile, c.tile) <= 10 * k && !hot(d.tile) && !hot(c.tile);
-  for (const c of mine.filter((x) => !at.get(x.id).length && !x.founding && !s.units.some((u) => u.nation === pid && u.transfer && u.order?.id === x.id)).sort((a, b) => (front.get(b.id) - front.get(a.id)) || b.troops - a.troops)) {
-    const can = (d) => at.get(d.id).filter((g) => !g.ruler);
-    const d = mine.filter((x) => x !== c && !gone.has(x.id) && safe(x, c) && x.troops >= 1500 && at.get(x.id).length >= 2 && can(x).length && (front.get(c.id) || !front.get(x.id) || at.get(x.id).length > 2))
-      .sort((a, b) => (at.get(b.id).length > want(b)) - (at.get(a.id).length > want(a)) || grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile))[0];
-    if (!d) continue;
-    const g = can(d).sort((a, b) => (front.get(c.id) ? b.war + b.lead - (a.war + a.lead) : b.pol - a.pol))[0];
-    moves.push({ g: g.id, from: d.id, to: c.id, empty: true });
-    at.set(d.id, at.get(d.id).filter((x) => x !== g)); at.get(c.id).push(g);
-    if (at.get(d.id).length < 2) gone.add(d.id);
-  }
-  const needs = mine.filter((c) => at.get(c.id).length < want(c)).sort((a, b) => (front.get(b.id) - front.get(a.id)) || (at.get(a.id).length - want(a)) - (at.get(b.id).length - want(b)));
-  for (const c of needs) {
-    let need = want(c) - at.get(c.id).length, guard = 0;
-    while (need > 0 && guard++ < 12) {
-      const wantMil = front.get(c.id) && at.get(c.id).filter(mil).length < 2;
-      const ok = (d, g) => !g.ruler && !isJob(d, g) && (wantMil ? mil(g) : !mil(g)) && !(mil(g) && front.get(d.id) && at.get(d.id).filter(mil).length <= 2); // 전선 성의 무관은 2명은 남김
-      let donors = mine.filter((d) => d !== c && at.get(d.id).length > want(d) && d.troops >= 1500 && at.get(d.id).some((g) => ok(d, g))).sort((a, b) => grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile));
-      const d = donors[0];
-      if (!d) break;
-      const pool = at.get(d.id).filter((g) => ok(d, g));
-      const g = pool.sort((a, b) => (wantMil ? b.war + b.lead - (a.war + a.lead) : b.pol - a.pol))[0];
-      moves.push({ g: g.id, from: d.id, to: c.id });
-      at.set(d.id, at.get(d.id).filter((x) => x !== g)); at.get(c.id).push(g);
-      need--;
-    }
-  }
-  return moves;
-}
-export function doGenSpread(s, grid, pid, moves) {
-  let ok = 0;
-  for (const m of moves) { const g = s.generals[m.g]; if (!g || g.castle !== m.from || g.unit != null) continue; const r = summonGeneral(s, grid, m.g, m.to, 1000); if (r.ok) ok++; }
-  return { ok: ok > 0, msg: ok ? `장수 ${ok}명이 모자란 성으로 떠났습니다 (병사 1천씩 호위)` : '보낼 수 있는 장수가 없습니다 (보내는 성 병력이 1,500 넘어야 함)' };
-}
 // 장수 부르기: 다른 내 성의 장수가 병력을 이끌고 이 성으로 행군해 옴
 export function summonGeneral(s, grid, gid, toCid, troops) {
   const g = s.generals[gid], to = s.castles[toCid];
@@ -971,6 +922,36 @@ export function sendTroops(s, grid, fromId, toId, troops) {
   a.troops -= troops;
   s.convoys = [...(s.convoys || []), { from: a.id, to: b.id, nation: a.owner, troops, start: absDay(s), arrive: absDay(s) + days }];
   return { ok: true, msg: `🚚 ${a.name} → ${b.name} 병력 ${fmtTroops(troops)} 수송 (${days}일 뒤 도착)` };
+}
+// 후방 병력을 전선으로: 적 성과 먼 성의 남는 병력을 가까운 전선 성으로 한꺼번에 (버튼을 누를 때만)
+// 전선 = 약조 없는 나라의 성이 6칸 안인 내 성. 장수 있는 성부터 채우고, 후방 성에는 2천(도읍 5천)씩 남김
+export function planFront(s, grid, pid) {
+  const k = grid.k || 1, mine = s.castles.filter((c) => c.owner === pid && !c.founding);
+  const foes = s.castles.filter((c) => c.owner !== null && c.owner >= 0 && c.owner !== pid && enemy(s, pid, c.owner));
+  const near = new Map(mine.map((c) => [c.id, Math.min(999, ...foes.map((x) => grid.dist(x.tile, c.tile)))]));
+  const lead = new Set(Object.values(s.generals).filter((g) => g.nation === pid && g.status === 'active' && (g.unit === null || g.unit === undefined)).map((g) => g.castle));
+  const front = mine.filter((c) => near.get(c.id) <= 6 * k && c.kind !== 'pass' && lead.has(c.id) && !besieged(s, grid, c));
+  if (!front.length) return [];
+  const room = new Map(front.map((c) => [c.id, roomOf(c, s) - (s.convoys || []).filter((v) => v.to === c.id).reduce((a, v) => a + v.troops, 0)]));
+  const out = [];
+  for (const c of mine) {
+    if (near.get(c.id) <= 6 * k || c.kind === 'pass' || besieged(s, grid, c)) continue;
+    if (s.units.some((u) => enemy(s, pid, u.nation) && grid.dist(u.tile, c.tile) <= 6 * k)) continue; // 적 부대가 가까운 성은 그대로 지킴
+    let left = Math.floor((c.troops - (c.capital ? 5000 : 2000)) / 1000) * 1000;
+    if (left < 2000) continue;
+    for (const to of front.slice().sort((a, b) => grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile)).slice(0, 3)) {
+      const amt = Math.min(left, Math.floor(room.get(to.id) / 1000) * 1000);
+      if (amt < 2000) continue;
+      out.push({ from: c.id, to: to.id, amt }); room.set(to.id, room.get(to.id) - amt); left -= amt;
+      if (left < 2000) break;
+    }
+  }
+  return out;
+}
+export function sendFront(s, grid, pid) {
+  let n = 0, sum = 0; const to = new Set();
+  for (const m of planFront(s, grid, pid)) if (sendTroops(s, grid, m.from, m.to, m.amt).ok) { n++; sum += m.amt; to.add(m.to); }
+  return n ? { ok: true, msg: `🚚 후방 병력 ${fmtTroops(sum)}이 전선 성 ${to.size}곳으로 떠났습니다` } : { ok: false, msg: '전선으로 보낼 후방 병력이 없습니다.' };
 }
 function convoysDay(s, grid) {
   if (!s.convoys?.length) return;

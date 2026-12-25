@@ -5,7 +5,6 @@ import { foodUse, HARVEST_MONTH, powerOf, trade, pactOf, propose, renewPact, heg
 import { aiBuild, aiForts } from './hex14build.js';
 import { aiPolicy } from './hex14policy.js';
 import { lordOf } from './hex14vassal.js';
-import { aiPeople } from './hex14people.js';
 import { DIFFICULTY } from './rules.js';
 import { makeRng } from './rng.js';
 import { sortie, order, nearestCastle, commandCap, gensOf, draft14, draftMax14, enemy, buildSiege, SIEGE_COST, sendTroops, summonGeneral, roomOf, draftCost, findPath, absDay } from './hex14.js';
@@ -615,7 +614,6 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     const threat = (c) => threatNear(s, grid, c);
     aiForts(s, grid, nid, threat);
     aiPolicy(s, nid, mine.some((c) => threat(c) > 0), n.food < foodUse(s, nid) * 12);
-    aiPeople(s, grid, nid, makeRng(`aip:${s.seed}:${s.turn}:${nid}`));
     strategyDiplomacy(s, grid, nid, rng);
   }
   // 6) 장수 재배치: 장수 없는 성에 남는 장수를 보냄 (입성 명령 대신 즉시 이동: 같은 나라 성끼리)
