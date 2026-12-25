@@ -22,7 +22,7 @@ import { EXTRA, FREE_NAMES, RULERS } from './hex14roster.js';
 import { log, districtTiles, landShare } from './hex14.js';
 import { hasPolicy, POLICY_UPKEEP } from './hex14policy.js';
 import { initPeople, peopleTurn } from './hex14people.js';
-import { makeVassal, vassalTurn } from './hex14vassal.js';
+import { makeVassal, vassalTurn, answerLord } from './hex14vassal.js';
 
 export const ROLES = { farm: '농업', trade: '상업', draft: '징병' };
 const FOOD_PER = 0.03; // 병사 1명이 한 순(10일)에 먹는 병량 (예전 0.02의 1.5배 — 0.02였을 땐 병량이 늘 170순 치씩 남았음)
@@ -123,7 +123,7 @@ export const pactOf = (s, a, b) => {
   for (const p of l) if (((p.a === a && p.b === b) || (p.a === b && p.b === a)) && p.until > s.turn) return p;
   return null;
 };
-export const PACT = { ally: '동맹', truce: '정전', vassal: '속국' };
+export const PACT = { ally: '동맹', truce: '정전', vassal: '속국', guard: '공동 방어' };
 
 export const powerOf = (s, nid) => s.castles.filter((c) => c.owner === nid).reduce((a, c) => a + c.troops, 0) + s.units.filter((u) => u.nation === nid).reduce((a, u) => a + u.troops, 0);
 
@@ -169,6 +169,11 @@ export function acceptChance(s, a, b, type) {
     const fear = heg !== null && heg !== a && heg !== b ? 0.35 : top && top.id !== a && top.id !== b ? 0.2 : -0.1;
     return Math.max(0, Math.min(0.95, (rel - 35) / 60 + fear + env));
   }
+  if (type === 'guard') {
+    // 공동 방어: 둘 다 두려워할 센 이웃(b의 1.5배 넘는, 약조 없는 나라)이 있으면 잘 받아 줌
+    const fear = s.nations.some((n) => n.alive && !n.outlaw && !n.horde && n.id !== a && n.id !== b && powerOf(s, n.id) > pb * 1.5 && !pactOf(s, b, n.id));
+    return Math.max(0, Math.min(0.9, (rel - 25) / 60 + (fear ? 0.35 : 0) + env));
+  }
   // 정전: 약한 쪽이 더 바람. 지키는 전략(수성·사방 방어·내실)인 나라는 노리는 상대가 아니면 잘 받아 줌
   const nb = s.nations[b];
   const calm = ['hold', 'center', 'build'].includes(nb?.strat) && nb.focus !== a ? 0.25 : 0;
@@ -184,7 +189,7 @@ export const pressing = (s, b, a) => s.units.some((u) => u.nation === b && u.ord
 export function pactCost(s, a, b, type, renew = false) {
   if (!isMe(s, a)) return 0;
   const ratio = Math.max(0.5, Math.min(2, powerOf(s, b) / Math.max(1, powerOf(s, a))));
-  const k = 0.6 * ratio * (type === 'ally' ? 1.5 : 1) * (renew ? 0.5 : (pressing(s, b, a) ? 1.5 : 1) * (inLeague(s, b) ? 1.5 : 1));
+  const k = 0.6 * ratio * (type === 'ally' ? 1.5 : type === 'guard' ? 0.5 : 1) * (renew ? 0.5 : (pressing(s, b, a) ? 1.5 : 1) * (inLeague(s, b) ? 1.5 : 1));
   return Math.max(2000, Math.round((incomeOf(s, a) * k) / 1000) * 1000);
 }
 
@@ -213,8 +218,8 @@ export function renewPact(s, a, b, rng = Math.random) {
   n.lastAsk = { ...(n.lastAsk || {}), [b]: s.turn };
   if (rng() < renewChance(s, a, b)) {
     n.gold -= cost; s.nations[b].gold += cost;
-    p.until += p.type === 'ally' ? 36 : 18;
-    log(s, `🔁 ${s.nations[a].name}과(와) ${s.nations[b].name}이(가) ${PACT[p.type]}을 연장했습니다 (${p.until - s.turn}순 남음).`, 'diplo', [a, b]);
+    p.until += p.type === 'truce' ? 18 : 36;
+    log(s, `🔁 ${s.nations[a].name}과(와) ${s.nations[b].name}이(가) ${PACT[p.type]}을(를) 연장했습니다 (${p.until - s.turn}순 남음).`, 'diplo', [a, b]);
     return { ok: true, msg: `${PACT[p.type]} 연장! (${p.until - s.turn}순 남음)` };
   }
   addRel(s, a, b, -3);
@@ -240,12 +245,12 @@ export function propose(s, a, b, type, rng = Math.random) {
   const yes = rng() < acceptChance(s, a, b, type);
   if (yes) { n.gold -= cost; s.nations[b].gold += cost; makePact(s, a, b, type); }
   else { addRel(s, a, b, -3); log(s, `✉️ ${s.nations[b].name}이(가) ${n.name}의 ${PACT[type]} 제안을 거절했습니다.`, 'diplo', [a, b]); }
-  return { ok: true, accepted: yes, msg: yes ? `${s.nations[b].name}과(와) ${PACT[type]}을 맺었습니다!` : `${s.nations[b].name}이(가) 거절했습니다.` };
+  return { ok: true, accepted: yes, msg: yes ? `${s.nations[b].name}과(와) ${PACT[type]}을(를) 맺었습니다!` : `${s.nations[b].name}이(가) 거절했습니다.` };
 }
 
 export function makePact(s, a, b, type) {
   s.pacts = s.pacts.filter((p) => !((p.a === a && p.b === b) || (p.a === b && p.b === a)));
-  s.pacts.push({ a, b, type, until: s.turn + (type === 'ally' ? 36 : 18) });
+  s.pacts.push({ a, b, type, until: s.turn + (type === 'truce' ? 18 : 36) });
   addRel(s, a, b, 10);
   // 서로의 부대가 상대를 노리던 명령은 풀어 줌
   for (const u of s.units) {
@@ -254,7 +259,7 @@ export function makePact(s, a, b, type) {
     const other = u.nation === a ? b : a;
     if ((o?.kind === 'castle' && s.castles[o.id]?.owner === other) || (o?.kind === 'unit' && s.units.find((x) => x.id === o.id)?.nation === other)) { u.order = null; u.path = []; }
   }
-  log(s, `🤝 ${s.nations[a].name}과(와) ${s.nations[b].name}이(가) ${PACT[type]}을 맺었습니다 (${type === 'ally' ? '1년' : '반년'}).`, 'diplo', [a, b]);
+  log(s, `🤝 ${s.nations[a].name}과(와) ${s.nations[b].name}이(가) ${PACT[type]}을(를) 맺었습니다 (${type === 'truce' ? '반년' : '1년'}).`, 'diplo', [a, b]);
 }
 
 export function answerInbox(s, i, yes) {
@@ -271,6 +276,7 @@ export function answerInbox(s, i, yes) {
     log(s, `💰 몸값 금 ${fmtGold(p.price)}을(를) 내고 ${g.name}을(를) 데려왔습니다.`, 'diplo', [s.playerId, p.from]);
     return;
   }
+  if (p.type.startsWith('lord_')) { answerLord(s, p, yes); return; }
   if (!yes) { addRel(s, p.from, s.playerId, p.type === 'vassal_demand' ? -10 : -5); return; }
   if (p.type === 'vassal_offer') makeVassal(s, s.playerId, p.from);
   else if (p.type === 'vassal_demand') makeVassal(s, p.from, s.playerId);
@@ -519,10 +525,10 @@ function diplomacyTurn(s, rng, grid) {
   for (const p of s.pacts) {
     if (p.type === 'vassal') continue;
     // 플레이어 약조는 끝나기 3순 전에 미리, 끝날 때 한 번 더 크게 알림
-    if (me !== null && (p.a === me || p.b === me) && p.until === s.turn + 4) s.eventsQ.push({ title: '약조 만료 임박', text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이 3순 뒤 끝납니다. ✅ 할 일 목록의 「🔁 연장」으로 바로 이어 갈 수 있습니다.`, nations: [other(p)] });
+    if (me !== null && (p.a === me || p.b === me) && p.until === s.turn + 4) s.eventsQ.push({ title: '약조 만료 임박', text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이(가) 3순 뒤 끝납니다. ✅ 할 일 목록의 「🔁 연장」으로 바로 이어 갈 수 있습니다.`, nations: [other(p)] });
     if (p.until === s.turn + 1) {
-      log(s, `📜 ${s.nations[p.a].name}과(와) ${s.nations[p.b].name}의 ${PACT[p.type]}이 끝납니다.`, 'diplo', [p.a, p.b]);
-      if (me !== null && (p.a === me || p.b === me)) s.eventsQ.push({ title: `${PACT[p.type]} 종료`, text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이 끝났습니다. 이제 서로 칠 수 있습니다!`, nations: [other(p)] });
+      log(s, `📜 ${s.nations[p.a].name}과(와) ${s.nations[p.b].name}의 ${PACT[p.type]}이(가) 끝납니다.`, 'diplo', [p.a, p.b]);
+      if (me !== null && (p.a === me || p.b === me)) s.eventsQ.push({ title: `${PACT[p.type]} 종료`, text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이(가) 끝났습니다. 이제 서로 칠 수 있습니다!`, nations: [other(p)] });
     }
   }
   s.pacts = s.pacts.filter((p) => (p.type === 'vassal' || p.until > s.turn + 1) && s.nations[p.a].alive && s.nations[p.b].alive);

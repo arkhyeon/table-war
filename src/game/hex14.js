@@ -1,6 +1,7 @@
 // ───────── 삼국지14식 모드: 육각형 칸 위에서 부대가 움직이며 땅을 칠하고, 성을 빼앗는 전쟁 ─────────
 // 지도는 기존 세계(world)의 촘촘한 격자를 굵은 육각 칸으로 다시 뽑아 씀 (칸 = 약 2.5천 개)
 // 한 턴 = 10일. 모든 부대가 하루씩 동시에 움직이고(통제 구역·칠하기), 붙어 있으면 싸우고(협공), 성을 공격함
+import { guardTurn, lordTurn } from './hex14guard.js';
 import { leagueTurn } from './hex14league.js';
 import { SQRT3, cellCenter, pixelToCell, hexDistance, neighborIndex, neighborIndexWrap, hexDistanceWrap } from './hex.js';
 import { T, DIFFICULTY } from './rules.js';
@@ -37,7 +38,7 @@ export function sightOf(s, grid) {
   const key = `${s.turn}:${s.day}:${s.units.length}:${s.castles.reduce((a, c) => a + (c.owner === s.playerId ? c.id + 1 : 0), 0)}`;
   if (sightMemo && sightMemo.s === s && sightMemo.key === key) return sightMemo.v;
   const pid = s.playerId, v = new Uint8Array(grid.N), dist = new Int16Array(grid.N).fill(-1), q = [];
-  const allies = new Set([pid, ...(s.pacts || []).filter((p) => p.type === 'ally' && (p.a === pid || p.b === pid) && p.until > s.turn).map((p) => (p.a === pid ? p.b : p.a))]);
+  const allies = new Set([pid, ...(s.pacts || []).filter((p) => (p.type === 'ally' || p.type === 'guard') && (p.a === pid || p.b === pid) && p.until > s.turn).map((p) => (p.a === pid ? p.b : p.a))]);
   const R = (base) => Math.max(2, Math.round(base * (grid.k || 1)));
   const push = (t, r) => { if (t < 0 || t >= grid.N) return; if (dist[t] < r) { dist[t] = r; q.push(t); } };
   for (const c of s.castles) if (allies.has(c.owner)) push(c.tile, R(5));
@@ -1479,6 +1480,8 @@ export function endTurn14(s, grid) {
   rollWeather(s, grid);
   eventsTurn(s, grid);
   leagueTurn(s, grid);
+  guardTurn(s, grid);
+  lordTurn(s, grid);
   siegeTurn(s, grid);
   const alive = s.nations.filter((n) => n.alive && !n.horde);
   const cities = s.castles.filter((c) => c.kind !== 'pass');

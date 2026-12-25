@@ -1,5 +1,6 @@
 // ───────── 삼국지14식 모드: 컴퓨터 나라 (전략 고르기·출진·공성·요격·귀환) ─────────
 import { inLeague } from './hex14league.js';
+import { guardOk, guardsOf } from './hex14guard.js';
 import { foodUse, HARVEST_MONTH, powerOf, trade, pactOf, propose, renewPact, hegemonOf, bordering } from './hex14gov.js';
 import { aiBuild, aiForts } from './hex14build.js';
 import { aiPolicy } from './hex14policy.js';
@@ -134,7 +135,7 @@ export function chooseStrategy(s, grid, nid) {
   const pool = free.length ? free : nb.filter((x) => !pactOf(s, nid, x)).length ? nb.filter((x) => !pactOf(s, nid, x)) : nb;
   // 얻어맞고 있는 나라는 더 약해 보임: 다른 나라 부대가 그 나라 성을 치고 있으면 같이 침 (사람이라면 그 틈을 노림)
   const press = (x) => s.units.reduce((a, u) => a + (u.nation !== nid && u.nation !== x && u.order?.kind === 'castle' && s.castles[u.order.id]?.owner === x ? u.troops : 0), 0);
-  const soft = (x) => powerOf(s, x) / (1 + press(x) / Math.max(1, powerOf(s, x)));
+  const soft = (x) => (powerOf(s, x) + guardsOf(s, x).reduce((a, g) => a + powerOf(s, g) * 0.6, 0)) / (1 + press(x) / Math.max(1, powerOf(s, x)));
   const weakest = pool.slice().sort((a, b) => soft(a) - soft(b))[0];
   // 맞수: 힘이 비슷한 이웃 (먹잇감 대신 고르기도 함)
   const mp = powerOf(s, nid);
@@ -244,8 +245,8 @@ function strategyDiplomacy(s, grid, nid, rng) {
     if (big !== undefined && (big !== s.playerId || s.spectator || rng() < 0.3)) propose(s, nid, big, 'truce', rng);
     const bully = nbS.filter((x) => !pactOf(s, nid, x) && powerOf(s, x) > mp * 2).sort((a, b) => powerOf(s, b) - powerOf(s, a))[0];
     if (bully !== undefined) {
-      const mate = nbS.filter((x) => x !== bully && !pactOf(s, nid, x) && !s.nations[x]?.outlaw && enemy(s, x, bully) && bordering(s, grid, x, bully) && (x !== s.playerId || s.spectator)).sort((a, b) => powerOf(s, b) - powerOf(s, a))[0];
-      if (mate !== undefined && rng() < 0.5) propose(s, nid, mate, 'ally', rng);
+      const mate = nbS.filter((x) => x !== bully && !pactOf(s, nid, x) && !s.nations[x]?.outlaw && enemy(s, x, bully) && bordering(s, grid, x, bully) && (x !== s.playerId || s.spectator || rng() < 0.3)).sort((a, b) => powerOf(s, b) - powerOf(s, a))[0];
+      if (mate !== undefined && rng() < 0.5) propose(s, nid, mate, guardOk(s, grid, nid, mate) ? 'guard' : 'ally', rng); // 약한 나라끼리는 공동 방어를 먼저
     }
   }
   // 한 전선에 힘을 모음: 노리는 나라 말고도 약조 없는 이웃이 남으면, 그중 가장 센 나라와 정전 (등 뒤를 막고 반대편을 뚫음, 패권국은 빼고)
@@ -716,7 +717,7 @@ function pickTarget(s, grid, nid, from, troops, P = STRATS.expand, focus = null,
     busy.set(u.nation, (busy.get(u.nation) || 0) + u.troops);
     if (u.nation === nid && u.order?.kind === 'castle') oursM.set(u.order.id, (oursM.get(u.order.id) || 0) + u.troops);
   }
-  const pw = new Map(); const powerC = (x) => { let v = pw.get(x); if (v === undefined) { v = powerOf(s, x); pw.set(x, v); } return v; };
+  const pw = new Map(); const powerC = (x) => { let v = pw.get(x); if (v === undefined) { v = powerOf(s, x); for (const g of x === nid ? [] : guardsOf(s, x)) v += powerOf(s, g) * 0.6; /* 공동 방어: 함께 달려올 나라까지 셈 */ pw.set(x, v); } return v; };
   for (const c of s.castles) {
     if (!enemy(s, nid, c.owner)) continue;
     if (only && !only.has(c.id)) continue; // 군단은 맡은 성 되찾기만

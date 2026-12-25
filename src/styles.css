@@ -281,6 +281,7 @@ button.xs { font-size: 11px; padding: 1px 5px; min-height: 0; }
 .diplo-head { padding: 8px 10px; margin-bottom: 8px; border-radius: 10px; background: var(--panel2); }
 .pact-pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }
 .pact-pill.ally { background: #1f5a33; color: #c8f7d5; }
+.pact-pill.guard { background: #4a2f6b; color: #e9d8ff; }
 .pact-pill.truce { background: #1d4a6b; color: #cfe8ff; }
 .pact-pill.vassal { background: #5b3f12; color: #ffe7b0; }
 

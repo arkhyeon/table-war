@@ -9,7 +9,8 @@ import { BUILD, versionText } from '../version.js';
 import { buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, noteDraft, draftAgain, draftAgainPlan, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, sortieAfford, SIEGE_COST, moveCost, speedOf, capOf, convoyDays, besieged, draftLeft14, planGenSpread, doGenSpread, fogOn, troopsHidden, sightOf, siegeStuck } from '../game/hex14.js';
 import { aiTurn14, STRATS, warmAI } from '../game/hex14ai.js';
 import { unlockAudio, setAudio, audioOpt, sfx, setMood, holdSfx } from '../audio.js';
-import { lordOf, vassalChance, protectChance, surrenderChance, demandVassal, askProtection, urgeSurrender, declareIndependence, vassalInboxText } from '../game/hex14vassal.js';
+import { lordOf, vassalChance, protectChance, surrenderChance, demandVassal, askProtection, urgeSurrender, surrWait, VASSAL_WAIT, declareIndependence, vassalInboxText } from '../game/hex14vassal.js';
+import { guardOk, guardsOf } from '../game/hex14guard.js';
 import { pactCost, ROLES, jobGen, autoJobs, goldOf, popGold, harvestOf, foodUse, relOf, pactOf, PACT, acceptChance, gift, propose, renewPact, ransomValue, ransomChance, offerRansom, renewChance, RENEW_WINDOW, answerInbox, recruit, recruitChance, release, execute, powerOf, HARVEST_MONTH, trade, MARKET, isRuler, envoyOf, giftSizes, giftGain } from '../game/hex14gov.js';
 import { TERRAIN } from '../game/rules.js';
 import { tlabel, tdesc, TIER_NAME, T14 } from '../game/hex14traits.js';
@@ -2027,6 +2028,12 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const cost = pactCost(g, pid, o, p.type, true), poor = g.nations[pid].gold < cost;
       out.push({ id: 'pact' + o, sev: 'todo', icon: '🕊️', title: fixJosa(`${on.name}과(와) ${PACT[p.type]} ${p.until - g.turn}순 남음`), sub: `연장 성공률 ${Math.round(renewChance(g, pid, o) * 100)}% · 예물 금 ${fmtGold(cost)}${poor ? ' (금 모자람)' : ''}`, act: { label: '🔁 연장', fn: () => (poor ? toast('금이 모자랍니다') : act((s) => renewPact(s, pid, o))) } });
     }
+    // 할 일: 공동 방어 약속 지키기
+    for (const p of (g.pacts || []).filter((x) => x.type === 'guard' && x.duty && (x.a === pid || x.b === pid))) {
+      const o = p.a === pid ? p.b : p.a, foe = p.duty.foe, my = g.castles.filter((c) => c.owner === pid);
+      const t = my.length ? g.castles.filter((c) => c.owner === foe).map((c) => [c, Math.min(...my.map((m) => grid.dist(m.tile, c.tile)))]).sort((a, b) => a[1] - b[1])[0]?.[0] : null;
+      out.push({ id: 'duty' + o, sev: 'danger', icon: '🛡️', title: fixJosa(`${g.nations[o].name}을(를) 도와야 함 — ${Math.max(0, p.duty.by - g.turn)}순 남음`), sub: `${g.nations[foe].name}의 성이나 부대를 치러 나가면 됩니다. 안 도우면 약조가 깨지고 우호 −25`, go: t ? () => goTo(t) : undefined });
+    }
     // 할 일: 막힌 공성 (3순 동안 성이 거의 줄지 않음)
     for (const u of g.units) {
       if (u.nation !== pid || u.corps || !siegeStuck(u) || u.order?.id !== u.sieging.id) continue;
@@ -2036,11 +2043,6 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     // 할 일: 등용
     const cand = Object.values(g.generals).filter((x) => x.tried !== g.turn && !isRuler(x) && ((x.status === 'free' && g.castles[x.castle]?.owner === pid) || (x.status === 'prisoner' && x.captor === pid)) && recruitChance(g, x, pid, x.status === 'free' ? x.castle : undefined) >= 0.01);
     if (cand.length) out.push({ id: 'rec', sev: 'todo', icon: '⭐', title: `등용할 수 있는 재야·포로 ${cand.length}명`, sub: cand.slice(0, 4).map((x) => `${x.name}(${x.status === 'prisoner' ? '포로' : '재야'})`).join(' · ') + (cand.length > 4 ? ' …' : ''), act: { label: '모두 등용', primary: true, fn: recruitAll } });
-    // 할 일: 약조가 곧 끝남
-    for (const p of (g.pacts || []).filter((x) => x.type !== 'vassal' && (x.a === pid || x.b === pid) && x.until > g.turn && x.until - g.turn <= 3)) {
-      const o = p.a === pid ? p.b : p.a;
-      out.push({ id: 'pc' + o, sev: 'todo', icon: '🤝', title: `${g.nations[o]?.name}와(과) ${PACT[p.type] || p.type} ${p.until - g.turn}순 뒤 끝남`, sub: '끝나면 서로 칠 수 있습니다', act: { label: '연장 청하기', disabled: me.lastAsk?.[o] === g.turn, fn: () => act((s) => renewPact(s, pid, o)) } });
-    }
     // 할 일: 업무 담당이 빈 성 — 성 안에 맡길 사람이 있으면 「알아서 맡기기」, 없으면 다른 성에서 놀고 있는 알맞은 장수 「부르기」
     const jobClaimed = new Set(), jobRows = [];
     for (const c of mine) {
@@ -2406,7 +2408,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           )}
           {selCastle.owner !== pid && selCastle.owner !== null && (
             <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
-              {game.nations[selCastle.owner].name} · 우호 {Math.round(relOf(game, pid, selCastle.owner))}{pactOf(game, pid, selCastle.owner) ? ` · ${PACT[pactOf(game, pid, selCastle.owner).type]} 중` : ''}
+              {game.nations[selCastle.owner].name} · 우호 {Math.round(relOf(game, pid, selCastle.owner))}{pactOf(game, pid, selCastle.owner) ? ` · ${PACT[pactOf(game, pid, selCastle.owner).type]} 중` : ''}{selCastle.owner !== pid && guardsOf(game, selCastle.owner).filter((x) => x !== pid).length > 0 && <div style={{ color: 'var(--danger)', fontSize: 12 }}>🛡️ 치면 함께 싸울 나라: {guardsOf(game, selCastle.owner).filter((x) => x !== pid).map((x) => game.nations[x].name).join('·')}</div>}
               {freeIn(selCastle).length ? ` · 재야 ${freeIn(selCastle).length}명` : ''}
             </div>
           )}
@@ -2619,7 +2621,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                   <div className="diplo-head">
                     <div><b>🏆 우리 순위 {rk}위</b> <small className="muted">/ {ranked.length}나라 · 도시 {cityN(pid)} · 병력 {fmtTroops(powerOf(game, pid))}</small></div>
                     <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
-                      {pacts.length ? pacts.map((x) => { const o = x.a === pid ? x.b : x.a; return <span key={o} className={'pact-pill ' + x.type}>{x.type === 'ally' ? '🤝' : x.type === 'vassal' ? '👑' : '🕊️'} {game.nations[o].name} {x.type === 'vassal' ? (x.a === pid ? '(우리 속국)' : '(종주국)') : PACT[x.type]}{x.type !== 'vassal' ? ` ${x.until - game.turn}순` : ''}</span>; }) : <small className="muted">맺은 약조 없음</small>}
+                      {pacts.length ? pacts.map((x) => { const o = x.a === pid ? x.b : x.a; return <span key={o} className={'pact-pill ' + x.type}>{x.type === 'ally' ? '🤝' : x.type === 'guard' ? '🛡️' : x.type === 'vassal' ? '👑' : '🕊️'} {game.nations[o].name} {x.type === 'vassal' ? (x.a === pid ? '(우리 속국)' : '(종주국)') : PACT[x.type]}{x.type !== 'vassal' ? ` ${x.until - game.turn}순` : ''}</span>; }) : <small className="muted">맺은 약조 없음</small>}
                     </div>
                     {game.league && <div style={{ marginTop: 6, color: 'var(--danger)', fontSize: 12, lineHeight: 1.5 }}>🛡️ 반{me.name} 연합: {game.league.members.map((id) => game.nations[id]?.name).join(' · ')} — 정전을 맺거나 우호 60을 넘기면 빠집니다</div>}
                   </div>
@@ -2637,7 +2639,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                 return (
                   <div key={n.id} style={{ borderBottom: '1px solid var(--line)', padding: '6px 0' }}>
                     <div className="row" style={{ justifyContent: 'space-between' }}>
-                      <b><span className="chip" style={{ background: n.color }} /> {n.name}{!p && atWar(n) && <span className="pact-pill war" style={{ marginLeft: 6 }}>⚔️ 교전 중</span>}{inLeague(game, n.id) && <span className="pact-pill war" style={{ marginLeft: 6 }}>🛡️ 연합</span>}{p && <span className={'pact-pill ' + p.type} style={{ marginLeft: 6 }}>{p.type === 'ally' ? '🤝 동맹' : p.type === 'vassal' ? (p.a === pid ? '👑 우리 속국' : '👑 우리 종주국') : '🕊️ 정전'}{p.type !== 'vassal' ? ` ${p.until - game.turn}순` : ''}</span>}</b>
+                      <b><span className="chip" style={{ background: n.color }} /> {n.name}{!p && atWar(n) && <span className="pact-pill war" style={{ marginLeft: 6 }}>⚔️ 교전 중</span>}{inLeague(game, n.id) && <span className="pact-pill war" style={{ marginLeft: 6 }}>🛡️ 연합</span>}{p && <span className={'pact-pill ' + p.type} style={{ marginLeft: 6 }}>{p.type === 'ally' ? '🤝 동맹' : p.type === 'guard' ? '🛡️ 공동 방어' : p.type === 'vassal' ? (p.a === pid ? '👑 우리 속국' : '👑 우리 종주국') : '🕊️ 정전'}{p.type !== 'vassal' ? ` ${p.until - game.turn}순` : ''}</span>}</b>
                       <small className="muted">{game.castles.filter((c) => c.owner === n.id && c.kind !== 'pass').length}도시 · {fmtTroops(powerOf(game, n.id))}</small>
                     </div>
                     <div style={{ height: 5, background: '#0006', borderRadius: 3, margin: '4px 0' }}><div style={{ width: `${r}%`, height: '100%', background: r >= 60 ? '#6fd37f' : r >= 30 ? '#e8c35a' : '#e2655a', borderRadius: 3 }} /></div>
@@ -2651,11 +2653,14 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                       {(() => {
                         // 속국·항복: 힘 차이가 클 때만 버튼이 나옴
                         const asked = playing || me.lastAsk?.[n.id] === game.turn;
-                        const vc = vassalChance(game, pid, n.id), pc = protectChance(game, pid, n.id), sc = surrenderChance(game, pid, n.id);
+                        const vc = vassalChance(game, pid, n.id, grid), pc = protectChance(game, pid, n.id), sc = surrenderChance(game, pid, n.id, grid), rest = surrWait(game, pid, n.id);
+                        const vs = p?.type === 'vassal' && p.a === pid ? VASSAL_WAIT - (game.turn - p.since) : 0, gc = !p && guardOk(game, grid, pid, n.id) ? acceptChance(game, pid, n.id, 'guard') : 0;
                         return <>
-                          {!p && vc >= 0.005 && <button className="sm" disabled={asked} title="받아들이면 서로 치지 않고, 순마다 금 수입의 15%를 바치며 우리 전쟁을 돕습니다" onClick={() => act((s) => demandVassal(s, pid, n.id))}>👑 속국 요구 {Math.round(vc * 100)}%</button>}
-                          {sc >= 0.005 && <button className="sm" disabled={asked} title="받아들이면 도시·장수·부대가 모두 우리 것이 됩니다" onClick={() => act((s) => urgeSurrender(s, pid, n.id))}>🏳️ 항복 권유 {Math.round(sc * 100)}%</button>}
-                          {!p && pc >= 0.005 && lordOf(game, pid) === null && <button className="sm" disabled={asked} title="그 나라가 우리를 치지 않게 되고, 순마다 금 수입의 15%를 바칩니다" onClick={async () => { if (await uiConfirm(`${n.name}의 속국이 될까요? 순마다 금 수입의 15%를 바칩니다.`)) act((s) => askProtection(s, pid, n.id)); }}>🙇 속국 되기 {Math.round(pc * 100)}%</button>}
+                          {gc >= 0.005 && <button className="sm" disabled={asked || me.gold < pactCost(game, pid, n.id, 'guard')} title="약한 나라끼리 맺는 약조(1년, 둘까지). 한쪽 성이 공격받으면 다른 쪽이 함께 싸웁니다. 우리도 6순 안에 도와야 하고, 안 도우면 깨집니다" onClick={() => act((s) => propose(s, pid, n.id, 'guard'))}>🛡️ 공동 방어 {Math.round(gc * 100)}% · 💰{fmtGold(pactCost(game, pid, n.id, 'guard'))}</button>}
+                          {!p && vc >= 0.005 && <button className="sm" disabled={asked} title="받아들이면 서로 치지 않고, 순마다 금 수입의 15%를 바치며 우리 전쟁을 돕습니다" onClick={() => act((s) => demandVassal(s, pid, n.id, Math.random, grid))}>👑 속국 요구 {Math.round(vc * 100)}%</button>}
+                          {sc >= 0.005 && <button className="sm" disabled={asked || rest > 0} title="받아들이면 도시·장수·부대가 모두 우리 것이 됩니다. 큰 나라일수록 버티고, 거절당하면 6순 뒤에 다시 권할 수 있습니다" onClick={() => act((s) => urgeSurrender(s, pid, n.id, Math.random, grid))}>🏳️ 항복 권유 {rest > 0 ? `${rest}순 뒤` : `${Math.round(sc * 100)}%`}</button>}
+                          {vs > 0 && <small className="muted">항복 권유는 {vs}순 뒤부터</small>}
+                          {!p && pc >= 0.005 && lordOf(game, pid) === null && <button className="sm" disabled={asked} title="그 나라가 우리를 치지 않게 되고, 순마다 금 수입의 15%를 바칩니다" onClick={async () => { if (await uiConfirm(`${n.name}의 속국이 될까요? 순마다 금 수입의 15%를 바칩니다. 우리가 종주국 힘의 60%를 넘으면 조공을 올리거나 성을 내놓으라고 할 수 있습니다.`)) act((s) => askProtection(s, pid, n.id)); }}>🙇 속국 되기 {Math.round(pc * 100)}%</button>}
                           {p?.type === 'vassal' && p.b === pid && <button className="sm danger" disabled={playing} onClick={async () => { if (await uiConfirm('독립을 선언할까요? 우호가 크게 떨어집니다.')) act((s) => declareIndependence(s, pid)); }}>⚔️ 독립 선언</button>}
                         </>;
                       })()}
@@ -2669,7 +2674,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                 {far.length > 0 && <details className="sec dip-far"><summary className="sec-h">🌍 멀리 있는 나라 {far.length}</summary>{far.map(row)}</details>}
               </>;
               })()}
-              <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>동맹(1년)·정전(반년) 중에는 서로 칠 수 없습니다. 💰는 받아들일 때만 내는 예물입니다. 친선은 1만에 우호 +10, 3만에 +30(괄호 안이 우호 상승). 약조가 끝나기 3순 전과 끝날 때 알려 드립니다. 도시를 빼앗으면 우호가 크게 떨어집니다.</div>
+              <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>동맹(1년)·정전(반년) 중에는 서로 칠 수 없습니다. 🛡️공동 방어(1년)는 약한 나라끼리 맺고, 공격받으면 함께 싸웁니다. 💰는 받아들일 때만 내는 예물입니다. 친선은 1만에 우호 +10, 3만에 +30(괄호 안이 우호 상승). 약조가 끝나기 3순 전과 끝날 때 알려 드립니다. 도시를 빼앗으면 우호가 크게 떨어집니다.</div>
             </div>
           )}
           {tab === 'people' && (
@@ -2984,11 +2989,11 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
               <div className="h14-over" style={{ fontSize: 16, fontWeight: 'normal' }}>
                 <div className="card" style={{ maxWidth: 340, textAlign: 'center' }}>
                   <h3 style={{ margin: '0 0 8px' }}>✉️ <span className="chip" style={{ background: n.color }} /> {n.name}의 사신</h3>
-                  <div>{vassalInboxText(game, p) || `${PACT[p.type]}을 맺자고 합니다 (${p.type === 'ally' ? '1년' : '반년'}).`}</div>
+                  <div>{vassalInboxText(game, p) || fixJosa(`${PACT[p.type]}을(를) 맺자고 합니다 (${p.type === 'truce' ? '반년' : '1년'}).${p.type === 'guard' ? ' 한쪽 성이 공격받으면 다른 쪽이 함께 싸웁니다. 우리도 6순 안에 도와야 합니다.' : ''}`)}</div>
                   <div className="muted" style={{ fontSize: 12, margin: '6px 0' }}>우호 {Math.round(relOf(game, pid, p.from))} · {n.name} 병력 {fmtTroops(powerOf(game, p.from))}</div>
                   <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
                     {cap && <button onClick={() => { goTo(cap); setPeek(true); }}>📍 지도에서 보기</button>}
-                    <button onClick={() => act((s) => answerInbox(s, 0, false))}>거절</button>
+                    <button className={p.type.startsWith('lord_') ? 'danger' : undefined} onClick={() => act((s) => answerInbox(s, 0, false))}>{p.type.startsWith('lord_') ? '⚔️ 거절하고 싸움' : '거절'}</button>
                     <button className="primary" onClick={() => act((s) => answerInbox(s, 0, true))}>수락</button>
                   </div>
                 </div>
