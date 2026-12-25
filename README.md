@@ -168,6 +168,16 @@ npm run build   # dist/ 정적 빌드
 - `src/game/` 게임 로직 (지도 생성 `mapgen.js`, 규칙 `engine.js`, 외교 `diplomacy.js`, AI `ai.js`, 턴 `turn.js`, 데이터 `scenarios.js`·`generals.js`·`civs.js`·`geodata.js`)
 - `src/components/` UI (지도 `MapView.jsx`, 화면, 모달)
 
+## 🎨 화면 그리기 (WebGL)
+
+버튼·창·목록·글자까지 화면의 모든 요소를 HTML 없이 WebGL2 캔버스(`#game`) 안에 직접 그립니다.
+
+- `src/gl/host.js` 화면 틀(React 출력 → 자체 노드), 누르기·밀기·키보드 · `node.js`·`css.js` 모양 규칙 · `layout.js` 배치 · `paint.js` 그리는 순서·움직임 · `gpu.js` 셰이더(옻칠 판·금 단추·글자) · `skin.css` 재질과 색
+- `src/gl/fx.js` 불꽃·깃발·빛기둥·큰 붓글씨 효과, `src/components/scenes.js` 게임의 일 → 연출 (출정·점령·함락·멸망·고비·일기토·카드·승패)
+- 지도는 그 아래에 놓인 2D 캔버스가 그립니다. 글 입력 때만 폰 자판을 부르려고 보이지 않는 입력칸을 잠깐 씁니다.
+- WebGL2가 필요합니다. 새 화면 요소도 HTML이 아니라 이 엔진으로 만듭니다.
+- 제목 글꼴: 송명(Song Myung), SIL Open Font License (`src/gl/fonts/LICENSE-song-myung.txt`)
+
 ## 폰에서 하기
 - **웹(추천)**: GitHub 저장소 Settings → Pages → Source를 **GitHub Actions**로 바꾸면, 푸시할 때마다 `.github/workflows/pages.yml`이 `https://arkhyeon.github.io/table-war/`에 올립니다. 폰 브라우저로 열고 **홈 화면에 추가**하면 앱처럼 전체 화면으로 실행되고, 한 번 연 뒤에는 오프라인에서도 열립니다(진행은 폰 안 IndexedDB에 저장 — 인터넷 없이도 되고 큰 지도도 넉넉함).
 - **파일 하나로**: `npm run build:single` → `dist/table-war.html` 한 파일로 묶임. PC에서는 더블클릭으로 바로 실행, 안드로이드는 크롬으로 열면 됨(아이폰은 파일 앱 미리보기에서 스크립트가 안 돌아가 웹 방식 권장).

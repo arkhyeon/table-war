@@ -42,7 +42,7 @@ export function CardPick({ game, Modal, onPick, onReroll, onClose }) {
       {nx && <div className="rg-line muted">{nx.icon} {nx.in}순 뒤 고비: <b>{nx.name}</b></div>}
       <div className="offer-opts">
         {o.opts.map((id, i) => { const c = CARDS[id], k = r.cards[id] || 0; return (
-          <button key={id} className="offer-opt rg-opt" onClick={() => onPick(i)}>
+          <button key={id} className="offer-opt rg-opt" onClick={(e) => onPick(i, e)}>
             <span className="rg-ic">{c.icon}</span>
             <span><span className="oo-top"><b>{c.name}{k ? ` ×${k + 1}` : ''}</b><span className="oo-kind">{c.cat}{k ? ' · 겹치면 효과가 더해져요' : ''}</span></span><span className="oo-desc">{c.desc}</span></span>
           </button>); })}

@@ -1,3 +1,4 @@
+import { document } from '../gl/host.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BUILD, versionText } from '../version.js';
 import InstallCard from './InstallCard.jsx';

@@ -37,5 +37,5 @@ export default defineConfig({
   base: './',
   plugins: [react(), offline()],
   define: { __BUILD__: JSON.stringify(build) },
-  build: { chunkSizeWarningLimit: 1500 },
+  build: { chunkSizeWarningLimit: 3000 },
 });

@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react-reconciler": "^0.29.2",
     "topojson-client": "^3.1.0",
     "world-atlas": "^2.0.2"
   },

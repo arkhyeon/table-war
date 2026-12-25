@@ -1,3 +1,4 @@
+import { window, getComputedStyle } from '../gl/host.js';
 import { useEffect, useState } from 'react';
 
 // 폰(터치)에서 설명 보기: PC는 마우스를 올리면 설명(title)이 뜨지만 폰은 안 뜸

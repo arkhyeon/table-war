@@ -1,3 +1,4 @@
+import { document } from './gl/host.js';
 // 확인·알림 창: 아티팩트(샌드박스) 안에서는 브라우저 기본 confirm/alert/prompt가 막혀 그냥 '취소'로 끝나므로 직접 그림
 export function uiConfirm(msg, { ok = '확인', cancel = '취소' } = {}) {
   return new Promise((resolve) => {

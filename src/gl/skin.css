@@ -1,0 +1,50 @@
+/* WebGL 화면의 꾸밈: -gl-skin(재질)과 -gl-font(제목 글꼴)는 이 엔진에만 있는 속성
+   panel 큰 판(옻칠·금테·모서리 장식) · panel-soft 장식 없는 판 · btn 어두운 단추·칸 · gold 금 단추 · gold-shine 빛이 지나가는 금 단추 */
+:root { --bg: #14120f; --panel: #1f1b18; --panel2: #2b2621; --panel3: #372f27; --line: #5a4a35; --line2: #7a6340; --glass: #1a1714ee; --text: #f1e8d6; --muted: #b3a68f; --accent: #e8b75a; --accent2: #ffdf9a; --danger: #e8604c; --ok: #86c98a; }
+html { line-height: 1.4; }
+.setup { background: radial-gradient(circle at 50% 0%, #3a2a1a, #16120e 60%); }
+.title { font-size: 38px; letter-spacing: 1px; white-space: nowrap; }
+h1, h2, h3, .scn-head, .cmodal-head b, .sec-h, .res-head b, .rg-opt b { -gl-font: title; letter-spacing: 0; }
+h3 { color: #f4d79a; }
+/* 단추 */
+button { -gl-skin: btn; border-radius: 7px; border-color: #7a6340; }
+button.primary, .h14-top button.primary, .end-turn, .h14 .end-turn-box .end-turn { -gl-skin: gold; background: var(--accent); color: #2b1604; border-color: #55340e; border-radius: 8px; box-shadow: 0 3px 8px #000a; font-weight: 800; }
+.h14 .end-turn-box .end-turn { -gl-skin: gold-shine; border-radius: 10px; }
+button:active:not(:disabled) { transform: translateY(1px) scale(0.975); }
+button.ghost, button.icon, .cmodal-x, .h14-tabs button, .tb-more { -gl-skin: none; }
+.h14-tabs button { border-radius: 6px 6px 0 0; }
+.map-ctrl button, .end-turn-box > button.sm, .days-step > button.sm { border-radius: 9px; box-shadow: 0 3px 10px #0009; background: #221d18f2; }
+/* 판 */
+.modal, .cmodal, .res, .tour-bubble, .h14-report, .todo-box, .h14-todo { -gl-skin: panel; border-radius: 10px; border-color: #a8834a; }
+.modal { border-radius: 10px; }
+.card, .sub-card, .tut-card, .start-bar, .toast, .app-toast, .news-card, .map-hint, .tip-pop, .touch-tip, .scn, .nation-item, .h14-orders { -gl-skin: panel-soft; border-radius: 8px; }
+.tut-card.first { background: #3a2c17; box-shadow: 0 0 0 3px #e8b75a22; }
+.scn.sel, .nation-item.sel { background: #4a3517; border-color: var(--accent); }
+.card .card { border-radius: 7px; }
+.stat-tiles > div, .qa, .act-tile, .pill, .rg-pill, .rs-opt, .rs-nat, .rg-opt { -gl-skin: btn; border-radius: 7px; }
+.pill { border-radius: 6px; background: #2a241e; border-color: #67533a; }
+.rg-opt { background: #2e2419; border-color: #a8834a; }
+.h14-top { -gl-skin: panel-soft; background: #1c1815; border-bottom: 1px solid #8a6b3c; }
+.h14-panel { -gl-skin: panel-soft; border-color: #8a6b3c; }
+.cmodal-head { border-bottom-color: #6a5232; }
+.tag { border-radius: 4px; }
+.sec-h { color: #f0d090; font-size: 15px; }
+.gl-pick .modal { display: flex; flex-direction: column; gap: 8px; }
+.gl-opt { min-height: 46px; font-size: 16px; text-align: left; padding: 8px 14px; }
+.gl-opt.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+/* 뒤 지도가 비치면 글이 어지러워 거의 불투명하게 (이 엔진엔 유리 흐림이 없음) */
+.h14-todo, .h14-report, .news-card, .toast, .app-toast, .touch-tip, .tip-pop, .tour-bubble { background: #1b1713f8; }
+.todo-head { background: #2a221a; border-radius: 9px 9px 0 0; }
+.h14-over .event-card, .h14-over .card { max-width: calc(100vw - 32px); }
+@media (max-width: 760px) { .tb-rg { display: none; } }
+input[type="checkbox"] { vertical-align: middle; }
+/* 움직임 */
+@keyframes deal { from { opacity: 0; transform: translateY(60px) rotate(5deg) scale(0.8); } to { opacity: 1; transform: none; } }
+.rg-opt { animation: deal 0.38s cubic-bezier(.2,.9,.3,1.15) both; }
+.rg-opt:nth-child(2) { animation-delay: 0.1s; animation: deal 0.38s 0.1s cubic-bezier(.2,.9,.3,1.15) both; }
+.rg-opt:nth-child(3) { animation: deal 0.38s 0.2s cubic-bezier(.2,.9,.3,1.15) both; }
+@keyframes stamp { 0% { opacity: 0; transform: scale(3.2) rotate(-24deg); } 70% { opacity: 1; transform: scale(0.92) rotate(-5deg); } 100% { opacity: 1; transform: rotate(-4deg); } }
+.res-grade { animation: stamp 0.5s 1.4s ease-out both; }
+@keyframes rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
+.res { animation: rise 0.45s 1s ease-out both; }
+.event-card { animation: pop 0.22s ease-out; }

@@ -1,3 +1,4 @@
+import { document, window } from '../gl/host.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 // 가이드 투어: 화면의 실제 버튼·칸을 밝게 비추고(나머지는 어둡게) 말풍선으로 설명함

@@ -1,5 +1,7 @@
+import { document, window, createPortal } from '../gl/host.js';
+import { capturesFx, battleFx, startFx, crisisFx, cardFx, hitFx, endFx } from './scenes.js';
+import { clearFx } from '../gl/fx.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { inLeague } from '../game/hex14league.js';
 import { answerOffer, answerAll, nextMerit, traitName, offerOpts, MERIT_STEPS } from '../game/hex14merit.js';
 import { uiConfirm, uiAlert } from '../dialog.js';
@@ -560,7 +562,7 @@ function DuelView({ d, game, pid, onSkip }) {
     return () => ts.forEach(clearTimeout);
   }, [d]);
   useEffect(() => {
-    if (step >= 1 && step <= n) setTimeout(() => sfx('duelHit'), 380); // 부딪히는 순간
+    if (step >= 1 && step <= n) setTimeout(() => { sfx('duelHit'); const a = d.rounds[step - 1], b = step > 1 ? d.rounds[step - 2] : [100, 100]; hitFx(Math.max(b[0] - a[0], b[1] - a[1]) >= 30); }, 380); // 부딪히는 순간
     else if (step === n + 1) { if (!d.winner) sfx('duelLose'); else { const mineWon = (d.winner === d.a ? d.an : d.bn) === pid; sfx(mineWon ? 'duelWin' : 'duelLose'); } }
   }, [step]);
   const g = (name) => Object.values(game.generals).find((x) => x.name === name) || { name, war: 80, lead: 70, intel: 50, pol: 50, traits: [] };
@@ -1503,6 +1505,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       game: () => gameRef.current,
       meritTest: async (gid) => { const M = await import('../game/hex14merit.js'); return act((s) => { const g = s.generals[gid]; for (let k = 0; k < 6 && !(s.traitOffers || []).some((o) => o.gid === gid); k++) { g.merit = M.nextMerit(g) ?? 1e9; M.meritTurn(s); } return { ok: true, offers: (s.traitOffers || []).length, traits: g.traits.map(M.traitName).join(','), lv: g.meritLv }; }); }, // 시험용: 공적을 채워 특성 제안 띄우기
       showDuel: (d) => setDuel(d), // 시험용: 일기토 장면 띄우기
+      showCaptures: (s, before, o) => capturesFx(s, before, s.playerId, screenAt, o), // 시험용: 함락 장면 띄우기
       paintMs: () => land.current.paintMs,
       canvasParts: () => { const L = land.current, mb = (c) => Math.round(((c?.width || 0) * (c?.height || 0) * 4) / 1e5) / 10; return { base: mb(L.base?.cv), river: mb(L.base?.rcv), owners: mb(L.over), comp: mb(L.comp), screen: mb(canvas.current), tiles: Math.round([...(L.tiles?.values() || [])].reduce((a, t) => a + mb(t.comp) + mb(t.own), 0)), maxCv: Math.max(L.base?.cv?.width || 0, L.base?.cv?.height || 0), tileN: L.tiles?.size || 0, stat: Math.round(Object.values(L.statC || {}).reduce((a, c) => a + mb(c?.cv), 0)), snow: mb(L.snow), fog: mb(L.fog), baseSize: `${L.base?.cv?.width}x${L.base?.cv?.height}` }; },
       canvasMB: () => { const L = land.current, px = (c) => (c?.width || 0) * (c?.height || 0); let t = px(L.base?.cv) + px(L.base?.rcv) + px(L.over) + px(L.comp) + px(canvas.current); for (const x of L.tiles?.values() || []) t += px(x.comp) + px(x.own); for (const c of Object.values(L.statC || {})) t += px(c?.cv); return Math.round((t * 4) / 1e6); }, // 시험용: 지도 그림 메모리(MB) // 시험용: 처음 지도 그림에 걸린 시간
@@ -1520,6 +1523,25 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     window.addEventListener('resize', onR);
     return () => window.removeEventListener('resize', onR);
   });
+
+  // 연출이 지도 위 자리를 따라가게: 칸 → [화면 x, y, 크기]
+  const screenAt = (tile) => () => { const v = view.current, el = wrap.current; if (!v || !el) return null; const r = el.getBoundingClientRect(), [x0, y] = grid.center(tile), x = grid.wrap && x0 < v.x ? x0 + grid.period : x0; return [r.left + (x - v.x) * v.k, r.top + (y - v.y) * v.k, Math.max(0.45, Math.min(1.7, (v.k * grid.size) / 13))]; };
+  const inView = (tile) => { const q = screenAt(tile)(); return !!q && q[0] > -30 && q[0] < window.innerWidth + 30 && q[1] > 0 && q[1] < window.innerHeight; };
+  const aliveRef = useRef(null);
+  if (!aliveRef.current) aliveRef.current = game.nations.map((n) => n.alive);
+  // 첫 장면: 나라 이름과 목표
+  useEffect(() => {
+    if (game.turn === 1 && game.day === 0 && !game.tutorial && !game.spectator && !game.over) startFx(game.nations[pid].name, game.rogue ? `난세 ${game.rogue.lv}단계 · 48순 뒤 성 ${game.rogue.goal}곳` : '천하를 하나로');
+    return () => clearFx();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // 난세 도전의 고비: 큰 글씨가 지나간 뒤 설명 창
+  const crisis = !playing && game.eventsQ?.[0]?.title?.match(/고비 (\d\/\d): (.+)/);
+  const crisisKey = crisis ? `${game.turn}${crisis[0]}` : '';
+  const [heldKey, setHeldKey] = useState('');
+  useEffect(() => { if (!crisisKey || heldKey === crisisKey) return undefined; crisisFx(crisis[2], `고비 ${crisis[1]}`); sfx('cutin'); const t = setTimeout(() => setHeldKey(crisisKey), 1500); return () => clearTimeout(t); }, [crisisKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 판이 끝남
+  const endSeen = useRef(!!game.over);
+  useEffect(() => { if (game.over && !endSeen.current && !game.spectator) { endSeen.current = true; endFx(game.over.winner === pid, !!game.over.held); } }, [game.over, game.result]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 하루 결과의 효과를 떠오르는 글자로
   const spawnFx = (s) => {
@@ -1844,6 +1866,12 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       setThinking(null);
       const { prevTiles, movingBefore, ownBefore } = D;
       spawnFx(s);
+      {
+        const fogS = fogOn(s) ? sightOf(s, grid) : null, seen = (t) => (!fogS || !!fogS[t]) && inView(t);
+        battleFx(s.fx, screenAt, seen);
+        capturesFx(s, ownBefore, pid, screenAt, { big: !s.spectator && game.opts?.showBattles !== false, seen, hadAlive: aliveRef.current });
+        aliveRef.current = s.nations.map((n) => n.alive);
+      }
       if (!s.spectator) pushNews(dayNews(s, D));
       // 순 끝까지 넘기는 중에 내 부대가 도착해 할 일이 없어지면 그날 멈춤 (모르고 며칠을 흘려보내지 않게)
       const idleNow = s.spectator ? [] : s.units.filter((u) => u.nation === pid && !u.corps && movingBefore.has(u.id) && !u.path.length && !u.queue?.length);
@@ -2870,7 +2898,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           {(() => { const [ic, ...rest] = weatherText(game).split(' '); return <span className="pill tb-weather" title={`${weatherText(game)} — 내 도읍 날씨예요. 날씨는 지역마다 다릅니다(위도·계절). 눈: 이동 느림 · 비: 강 건너기 힘듦, 불 약함 · 바람: 불 강함`}>{ic}<span className="tb-wtx"> {rest.join(' ')}</span></span>; })()}
           <span className="pill">💰 {fmtGold(me.gold)} <small style={{ color: inc < 0 ? 'var(--danger)' : 'var(--ok)' }}>{inc >= 0 ? '+' : ''}{fmtGold(inc)}</small></span>
           <span className={'pill' + (food < use * 6 ? ' bad' : '')}>🍚 {fmtTroops(food)}</span>
-          <span className="pill" title={`내 성 ${myCities} / 전체 ${cities.length}`}>🏯 {myCities}<small className="tb-total">/{cities.length}</small></span>
+          <span className={`pill${game.rogue ? ' tb-rg' : ''}`} title={`내 성 ${myCities} / 전체 ${cities.length}`}>🏯 {myCities}<small className="tb-total">/{cities.length}</small></span>
           <span className="pill tb-units">⚑ {myUnits.length}</span>
         </div>
         <button className="icon tb-more" aria-label="메뉴 (저장·소리·속도·나가기)" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>⋯</button>
@@ -2958,7 +2986,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
               </div>
             );
           })()}
-          {!playing && !game.over && !game.inbox?.length && game.eventsQ?.length > 0 && (() => {
+          {!playing && !game.over && !game.inbox?.length && game.eventsQ?.length > 0 && !(crisisKey && heldKey !== crisisKey) && (() => {
             const ev = game.eventsQ[0];
             return (
               <div className="h14-over" style={{ fontSize: 15, fontWeight: 'normal' }}>
@@ -3163,7 +3191,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           })(), document.body)}
           {tourOn && <HexTour steps={tourSteps} paused={!playing && !game.over && !!(game.inbox?.length || game.eventsQ?.length || (report && reportOpen))} onClose={() => { setTourOn(false); setSel(null); setTab('home'); if (game.tutorial) { setGame((g) => ({ ...g, tutorial: false })); toast('튜토리얼 끝! 이 판은 연습용이라 자동 저장되지 않아요. 🚪 나가서 원하는 나라로 새로 시작하세요.'); } }} />}
           {game.over && game.result && <Result game={game} onExit={onExit} onContinue={() => act((s) => { s.keepPlaying = { ...s.over, turn: s.turn }; s.over = null; s.famed = true; s.result = null; return { ok: true, msg: '계속 진행합니다 — 남은 나라를 모두 꺾으면 완전한 통일!' }; })} />}
-          {game.rogue && !game.over && cardOpen && !playing && !game.eventsQ?.length && !game.inbox?.length && <CardPick game={game} Modal={CModal} onPick={(i) => act((s) => pickCard(s, i))} onReroll={() => act((s) => rerollCard(s))} onClose={() => setCardOpen(false)} />}
+          {game.rogue && !game.over && cardOpen && !playing && !game.eventsQ?.length && !game.inbox?.length && <CardPick game={game} Modal={CModal} onPick={(i, e) => { cardFx(e?.clientX, e?.clientY); act((s) => pickCard(s, i)); }} onReroll={() => act((s) => rerollCard(s))} onClose={() => setCardOpen(false)} />}
         </div>
         {!booted && <div className="boot-loading"><div className="spinner" /><b>지도를 그리는 중…</b><small className="muted">바다·지형·영토를 그리고 있어요 (큰 지도는 몇 초 걸려요)</small></div>}
         <div className={'h14-panel' + (sheet ? ' open' : '') + (sel ? ' has-sel' : '')} style={{ '--sheet-h': `${sheetH}vh` }}>
