@@ -1,3 +1,4 @@
+import { iconOf, drawIcon, ICON_W } from './icons.js';
 // WebGL2 붓: 네모·글자·그림·빛을 한 번에 모아 그림 (화면 전체가 보통 그리기 명령 한두 번)
 import { fontStr } from './text.js';
 
@@ -98,9 +99,9 @@ export class Gpu {
     let e = m.get(g); if (e) return e;
     if (!this.sc) { this.sc = document.createElement('canvas'); this.sc.width = this.sc.height = 256; this.sx = this.sc.getContext('2d', { willReadFrequently: true }); }
     const fs = f.fs * scale, pad = 2, cx = this.sx; const W0 = Math.min(256, Math.ceil(fs * 2.2) + pad * 2), H = Math.min(256, Math.ceil((f.asc + f.desc) * scale * 1.05) + pad * 2 + 2); cx.font = fontStr(fs, f.fw, f.it, f.ff);
-    const mt = cx.measureText(g), left = Math.ceil(Math.max(0, mt.actualBoundingBoxLeft || 0)), w = Math.max(1, Math.min(W0, 256, left + Math.ceil(Math.max(mt.actualBoundingBoxRight || 0, 1)) + pad * 2)), asc = Math.ceil(f.asc * scale) + pad;
-    cx.clearRect(0, 0, w + 2, H + 2); cx.fillStyle = '#fff'; cx.textBaseline = 'alphabetic'; cx.fillText(g, left + pad, asc);
-    const d = cx.getImageData(0, 0, w, H), a = d.data; let color = false; for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 60 && (Math.abs(a[i] - a[i + 1]) > 24 || Math.abs(a[i + 1] - a[i + 2]) > 24)) { color = true; break; }
+    const ic = iconOf(g), sz = Math.min(250, Math.round(fs * ICON_W * 0.94)); let mt = cx.measureText(g); if (ic) mt = { actualBoundingBoxLeft: 0, actualBoundingBoxRight: sz + 1 }; const left = Math.ceil(Math.max(0, mt.actualBoundingBoxLeft || 0)), w = Math.max(1, Math.min(W0, 256, left + Math.ceil(Math.max(mt.actualBoundingBoxRight || 0, 1)) + pad * 2)), asc = Math.ceil(f.asc * scale) + pad;
+    cx.clearRect(0, 0, w + 2, H + 2); cx.fillStyle = '#fff'; cx.textBaseline = 'alphabetic'; if (ic) drawIcon(cx, ic, left + pad, Math.max(0, asc - fs * 0.36 - sz / 2), sz); else cx.fillText(g, left + pad, asc);
+    const d = cx.getImageData(0, 0, w, H), a = d.data; let color = !!ic; if (!ic) for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 60 && (Math.abs(a[i] - a[i + 1]) > 24 || Math.abs(a[i + 1] - a[i + 2]) > 24)) { color = true; break; }
     if (this.gpage < 0) { this.gpage = 0; this.grow(this.page[0]); }
     let r = this.spot(this.page[this.gpage], w + 1, H + 1);
     if (!r && this.gpage < 2) { this.gpage++; this.grow(this.page[this.gpage]); r = this.spot(this.page[this.gpage], w + 1, H + 1); }

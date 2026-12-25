@@ -1,0 +1,156 @@
+// 지도 그리기 (WebGL2): 2D 캔버스와 같은 이름의 명령을 받아 삼각형으로 바꿔 한꺼번에 그림 + 물결·구름·안개·불길·비·눈 셰이더
+import { color } from './css.js';
+import { graphemes } from './text.js';
+import { iconOf, drawIcon, ICON_W } from './icons.js';
+
+const VS = `#version 300 es
+layout(location=0) in vec4 a; layout(location=1) in vec4 c; layout(location=2) in vec3 m; uniform vec2 res; out vec2 uv; out vec4 col; flat out float md; out vec2 q;
+void main(){ gl_Position=vec4(a.x/res.x*2.-1.,1.-a.y/res.y*2.,0.,1.); uv=a.zw; col=c; md=m.x; q=m.yz; }`;
+const FS = `#version 300 es
+precision highp float; in vec2 uv; in vec4 col; flat in float md; in vec2 q; uniform sampler2D atlas, img; uniform float t, live; uniform vec2 res; out vec4 o;
+float h(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+float fb(vec2 p){ return n(p)*.55+n(p*2.1+7.)*.28+n(p*4.3+3.)*.17; }
+void main(){
+  if(md<.5){ o=vec4(col.rgb*col.a,col.a); return; }
+  if(md<1.5){ vec4 s=texture(atlas,uv); o=s*vec4(col.rgb,1.)*col.a; return; }
+  if(md<2.5){ o=texture(img,uv)*col.a; return; }
+  if(md<3.5){ // 지형: 푸른 곳(바다·강)에 물결
+    vec4 s=texture(img,uv); float w=smoothstep(.1,.2,s.b-s.r)*smoothstep(-.02,.05,s.b-s.g)*s.a;
+    if(w>.01&&live>.5){
+      float px=max(fwidth(q.x),1e-4); vec2 p=q*min(1.,.22/px); // 멀리서 볼수록 물결도 큼직하게 (자글거리지 않게)
+      float a1=n(p*.5+vec2(t*.4,t*.17)), a2=n(p*.5-vec2(t*.27,-t*.33)+9.); vec4 s2=texture(img,uv+vec2(a1-.5,a2-.5)*w*.0012); s=mix(s,s2,w*step(.1,s2.b-s2.r));
+      float ca=pow(max(1.-abs(a1-a2)*2.2,0.),7.), sw=fb(p*.11+vec2(t*.07,t*.02));
+      s.rgb*=mix(1.,.8+.4*sw,w); s.rgb+=w*ca*vec3(.08,.12,.135)*smoothstep(.3,.7,sw); s.rgb+=w*pow(ca,3.)*smoothstep(.55,.8,sw)*.16;
+    }
+    o=s*col.a; return; }
+  if(md<4.5){ // 안개: 가장자리가 흐르듯 일렁임
+    vec2 p=q*.045; float a=texture(img,uv).a; float f=fb(p+vec2(t*.03,t*.012)); a=clamp(a*(1.+(f-.5)*.55*step(.02,a))+(f-.5)*.35*a*(1.-a)*4.,0.,.97); vec3 k=mix(vec3(.035,.045,.07),vec3(.16,.18,.23),f*f*1.2); o=vec4(k*a,a)*col.a; return; }
+  if(md<5.5){ // 불길 (uv 0~1, q.x 씨앗)
+    vec2 p=vec2(uv.x-.5,1.-uv.y); float s=q.x; float nn=fb(vec2(p.x*5.+s,p.y*4.-t*2.6)); float wd=.42*(1.-p.y*.8); float f=1.-abs(p.x+(nn-.5)*.35*p.y)/max(wd,.02); f=f*1.15-p.y*.95+(nn-.5)*1.1; f*=smoothstep(0.,.08,p.y+.04);
+    float a=smoothstep(.05,.35,f); vec3 k=mix(vec3(.75,.1,.02),vec3(1.,.5,.08),smoothstep(.15,.5,f)); k=mix(k,vec3(1.,.92,.55),smoothstep(.5,.95,f)); o=vec4(k*a,a*.75)*col.a; return; }
+  if(md<6.5){ // 연기
+    vec2 p=vec2(uv.x-.5,1.-uv.y); float s=q.x; float f=fb(vec2(p.x*3.5+s-p.y*.6,p.y*3.-t*.55)); float wd=.12+p.y*.34; float a=smoothstep(1.,.1,abs(p.x-p.y*.16)/wd)*smoothstep(.22,.55,f+.12)*smoothstep(0.,.16,p.y)*smoothstep(1.,.45,p.y)*col.a; o=vec4(col.rgb*a,a); return; }
+  if(md<7.5){ float d=length(uv-.5)*2.; float a=pow(max(0.,1.-d),2.)*col.a; o=vec4(col.rgb*a,a*q.x); return; } // 빛 (q.x 0 = 더하기)
+  if(md<8.5){ // 눈: 세 겹
+    float a=0.; for(int i=0;i<3;i++){ float z=1.+float(i)*.7; vec2 p=q*z/62.+vec2(sin(t*.5+float(i)*2.)*.3+t*.12,-t*(.95-.16*float(i))); p.x+=float(i)*3.7; vec2 c=floor(p); vec2 r=vec2(h(c+.5),h(c+7.3)); vec2 d=fract(p)-.2-.6*r-vec2(sin(t*1.3+r.x*20.)*.08,0.); float e=length(d); a+=smoothstep(.085+.05*r.y,.01,e)*(1.1-.2*float(i))*step(.35,r.x); }
+    a=min(a,1.)*col.a; o=vec4(a); return; }
+  if(md<9.5){ // 비: 빗줄기 두 겹
+    float a=0.; for(int i=0;i<2;i++){ float z=1.+float(i)*.6; vec2 p=q*z; p.x+=p.y*.22; vec2 g=vec2(p.x/9.,p.y/130.-t*(4.2+float(i))); g.y+=h(vec2(floor(g.x),float(i)))*9.; vec2 c=floor(g); vec2 f=fract(g); float r=h(c+float(i)*5.); a+=step(.5,r)*smoothstep(.13,.02,abs(f.x-.5))*smoothstep(0.,.25,f.y)*smoothstep(.38,.28,f.y)*(1.-.3*float(i)); }
+    float a2=min(a,1.)*col.a; o=vec4(vec3(.75,.84,1.)*a2,a2); return; }
+  if(md<10.5){ // 바람결
+    vec2 p=vec2(q.x/340.-t*.9,q.y/34.); float r=floor(p.y); p.x+=h(vec2(r,3.))*7.+sin(q.x/90.+r)*.02; float c=floor(p.x); float f=fract(p.x), y=fract(p.y)-.5+sin(f*6.+r)*.12; float a=step(.72,h(vec2(c,r)))*smoothstep(.05,.0,abs(y))*smoothstep(0.,.3,f)*smoothstep(.8,.4,f)*.34*col.a; o=vec4(a); return; }
+  { // 구름 그림자
+    vec2 p=q*.0065; float f=n(p+vec2(t*.02,t*.008))*.68+n(p*2.3+vec2(t*.03,4.))*.22+n(p*4.9+vec2(t*.05,1.))*.1; float a=smoothstep(.5,.72,f)*.17*col.a; float l=smoothstep(.46,.2,f)*.08*col.a; o=vec4(vec3(1.,.96,.82)*l,a); }
+}`;
+const F = 11, CAP = 72000, B = 2048;
+const COL = new Map(), col = (s) => { let c = COL.get(s); if (!c) { c = color(s) || [0, 0, 0, 1]; if (COL.size > 900) COL.clear(); COL.set(s, c); } return c; };
+const FONTS = new Map(), fontOf = (s) => { let f = FONTS.get(s); if (!f) { const m = s.match(/^(?:(bold|\d+)\s+)?([\d.]+)px\s+(.+)$/) || [0, '', '12', 'sans-serif']; f = { w: m[1] || '400', px: +m[2], fam: m[3] }; f.k = f.w + f.fam; if (FONTS.size > 600) FONTS.clear(); FONTS.set(s, f); } return f; };
+const scr = document.createElement('canvas'); scr.width = scr.height = 512; const sx = scr.getContext('2d', { willReadFrequently: true });
+const ADV = new Map(), adv = (f, g) => { let m = ADV.get(f.k); if (!m) ADV.set(f.k, (m = new Map())); let w = m.get(g); if (w === undefined) { if (iconOf(g)) w = ICON_W; else { sx.font = `${f.w} 100px ${f.fam}`; w = sx.measureText(g).width / 100; } m.set(g, w); } return w; };
+export const textWidth = (font, t) => { const f = fontOf(font); let w = 0; for (const g of graphemes(t)) w += adv(f, g); return w * f.px; };
+
+export class MapGL {
+  constructor(cv) {
+    this.cv = cv; this.buf = new Float32Array(F * CAP); this.n = 0; this.m = [1, 0, 0, 1, 0, 0]; this.st = []; this.layers = new Map(); this.atl = new Map(); this.srcId = new WeakMap(); this.ids = 0; this.gen = 0;
+    this.fillStyle = '#000'; this.strokeStyle = '#000'; this.lineWidth = 1; this.globalAlpha = 1; this.font = '12px sans-serif'; this.textAlign = 'left'; this.textBaseline = 'alphabetic'; this.lineCap = 'butt'; this.dash = []; this.path = []; this.ws = 1; this.init();
+    cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
+    cv.addEventListener('webglcontextrestored', () => { this.lost = false; this.layers.clear(); this.init(); this.onRestore?.(); });
+  }
+  init() {
+    const gl = (this.gl = this.gl || this.cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, powerPreference: 'high-performance' })); if (!gl) throw new Error('WebGL2를 쓸 수 없습니다');
+    const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(x)); return x; };
+    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p); gl.useProgram(p); this.u = {}; for (const k of ['res', 't', 'live', 'atlas', 'img']) this.u[k] = gl.getUniformLocation(p, k);
+    gl.uniform1i(this.u.atlas, 0); gl.uniform1i(this.u.img, 1); gl.bindVertexArray(gl.createVertexArray()); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, this.buf.byteLength, gl.DYNAMIC_DRAW);
+    [[4, 0], [4, 16], [3, 32]].forEach(([k, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, k, gl.FLOAT, false, F * 4, o); });
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+    this.at = this.tex(0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, B, B, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); this.clearAtlas(); this.cur = null;
+  }
+  tex(unit, mip) { const gl = this.gl, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; }
+  clearAtlas() { this.atl.clear(); this.ax = this.ay = this.ah = 0; this.gen++; }
+  begin(t, live) { const gl = this.gl; gl.viewport(0, 0, this.cv.width, this.cv.height); gl.uniform2f(this.u.res, this.cv.width, this.cv.height); gl.uniform1f(this.u.t, t); gl.uniform1f(this.u.live, live ? 1 : 0); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); this.n = 0; this.calls = 0; this.verts = 0; }
+  flush() { if (!this.n) return; const gl = this.gl; gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.buf.subarray(0, this.n * F)); gl.drawArrays(gl.TRIANGLES, 0, this.n); this.verts += this.n; this.calls++; this.n = 0; this.broke = true; }
+  room(k) { if (this.n + k > CAP) this.flush(); }
+  // ── 큰 그림(지형·영토·안개): 그림 하나 = 텍스처 하나 ──
+  layer(img, X, Y, W, H, mode = 2, al = 1, sx0 = 0, sy0 = 0, sw = 0, sh = 0) {
+    const L = this.up(img); if (!L) return; this.flush(); const gl = this.gl; gl.activeTexture(gl.TEXTURE1); if (this.cur !== L) { gl.bindTexture(gl.TEXTURE_2D, L.t); this.cur = L; }
+    sw = sw || L.w; sh = sh || L.h; this.quad(X, Y, W, H, sx0 / L.w, sy0 / L.h, (sx0 + sw) / L.w, (sy0 + sh) / L.h, [255, 255, 255, 1], al, mode, X * this.ws, Y * this.ws, (X + W) * this.ws, (Y + H) * this.ws); this.flush();
+  }
+  up(img) {
+    let L = this.layers.get(img); const v = img._ver || 0; if (L && L.v === v) return L; if (!img.width) return L || null;
+    const gl = this.gl; if (!L) { L = { t: this.tex(1, true), w: img.width, h: img.height }; this.layers.set(img, L); } else { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, L.t); }
+    this.cur = L; L.v = v; const R = img._rects; img._rects = null;
+    if (R && L.up && L.w === img.width) { const x = img.getContext('2d'); for (const [a, b, w, h] of R) { const X = Math.max(0, Math.floor(a)), Y = Math.max(0, Math.floor(b)), W = Math.min(img.width - X, Math.ceil(w) + 1), H = Math.min(img.height - Y, Math.ceil(h) + 1); if (W > 0 && H > 0) gl.texSubImage2D(gl.TEXTURE_2D, 0, X, Y, gl.RGBA, gl.UNSIGNED_BYTE, x.getImageData(X, Y, W, H)); } }
+    else { let s = img; if (Math.max(img.width, img.height) > this.max) { const k = this.max / Math.max(img.width, img.height); s = document.createElement('canvas'); s.width = Math.floor(img.width * k); s.height = Math.floor(img.height * k); s.getContext('2d').drawImage(img, 0, 0, s.width, s.height); } gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s); L.w = img.width; L.h = img.height; L.px = s.width * s.height; }
+    gl.generateMipmap(gl.TEXTURE_2D); L.up = true; if (img._once) { img.width = 0; img.height = 0; } return L;
+  }
+  drop(img) { const L = img && this.layers.get(img); if (L) { this.gl.deleteTexture(L.t); this.layers.delete(img); if (this.cur === L) this.cur = null; } if (img) { img.width = 0; img.height = 0; } }
+  end() { for (const k of [...this.layers.keys()]) this.drop(k); this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
+  texMB() { let t = B * B; for (const L of this.layers.values()) t += (L.px || 0) * 1.33; return Math.round((t * 4) / 1e6); }
+  // ── 꼭짓점 ──
+  v(x, y, u, w, c, al, mode, a, b) { const f = this.buf, m = this.m; let i = this.n++ * F; f[i++] = m[0] * x + m[4]; f[i++] = m[3] * y + m[5]; f[i++] = u; f[i++] = w; f[i++] = c[0] / 255; f[i++] = c[1] / 255; f[i++] = c[2] / 255; f[i++] = c[3] * al; f[i++] = mode; f[i++] = a; f[i] = b; }
+  quad(x, y, w, h, u0, v0, u1, v1, c, al, mode, a0 = 0, b0 = 0, a1 = a0, b1 = b0) { this.room(6); const X = x + w, Y = y + h; this.v(x, y, u0, v0, c, al, mode, a0, b0); this.v(X, y, u1, v0, c, al, mode, a1, b0); this.v(x, Y, u0, v1, c, al, mode, a0, b1); this.v(X, y, u1, v0, c, al, mode, a1, b0); this.v(X, Y, u1, v1, c, al, mode, a1, b1); this.v(x, Y, u0, v1, c, al, mode, a0, b1); }
+  // 셰이더 효과 네모 (mode 5 불 · 6 연기 · 7 빛 · 8 눈 · 9 비 · 10 바람 · 11 구름)
+  fxq(mode, x, y, w, h, c = '#fff', al = 1, seed = 0) { const s = mode >= 8, z = mode === 11 ? this.ws : 1; this.quad(x, y, w, h, 0, 0, 1, 1, col(c), al, mode, s ? x * z : seed, s ? y * z : 0, s ? (x + w) * z : seed, s ? (y + h) * z : 0); }
+  gradRect(x, y, w, h, c, a0, a1, hor) { const k = col(c), A = [k[0], k[1], k[2], a0], Z = [k[0], k[1], k[2], a1], X = x + w, Y = y + h, tr = hor ? Z : A, bl = hor ? A : Z; this.room(6); this.v(x, y, 0, 0, A, 1, 0, 0, 0); this.v(X, y, 0, 0, tr, 1, 0, 0, 0); this.v(x, Y, 0, 0, bl, 1, 0, 0, 0); this.v(X, y, 0, 0, tr, 1, 0, 0, 0); this.v(X, Y, 0, 0, Z, 1, 0, 0, 0); this.v(x, Y, 0, 0, bl, 1, 0, 0, 0); }
+  // ── 2D 캔버스와 같은 명령 ──
+  setTransform(a, b, c, d, e, f) { this.m = [a, b, c, d, e, f]; }
+  save() { this.st.push([this.m, this.fillStyle, this.strokeStyle, this.lineWidth, this.globalAlpha, this.font, this.textAlign, this.lineCap, this.dash]); }
+  restore() { const s = this.st.pop(); if (s) [this.m, this.fillStyle, this.strokeStyle, this.lineWidth, this.globalAlpha, this.font, this.textAlign, this.lineCap, this.dash] = s; }
+  setLineDash(d) { this.dash = d; }
+  beginPath() { this.path = []; }
+  moveTo(x, y) { this.path.push({ p: [x, y], z: false }); }
+  lineTo(x, y) { const s = this.path.at(-1); if (s) s.p.push(x, y); else this.moveTo(x, y); }
+  closePath() { const s = this.path.at(-1); if (s) s.z = true; }
+  quadraticCurveTo(cx, cy, x, y) { const p = this.path.at(-1).p, x0 = p.at(-2), y0 = p.at(-1); for (let i = 1; i <= 12; i++) { const t = i / 12, k = 1 - t; p.push(k * k * x0 + 2 * k * t * cx + t * t * x, k * k * y0 + 2 * k * t * cy + t * t * y); } }
+  ellipse(cx, cy, rx, ry, rot, a, b) { const full = b - a >= Math.PI * 2 - 1e-3, e = full ? a + Math.PI * 2 : b, n = Math.max(10, Math.min(56, Math.ceil(Math.sqrt(Math.max(rx, ry) * this.m[0]) * 4 * ((e - a) / (Math.PI * 2))))), p = []; for (let i = 0; i < n + (full ? 0 : 1); i++) { const t = a + ((e - a) * i) / n; p.push(cx + Math.cos(t) * rx, cy + Math.sin(t) * ry); } const s = this.path.at(-1); if (s && !full && s.p.length && !s.z) s.p.push(...p); else this.path.push({ p, z: full }); }
+  arc(x, y, r, a, b) { this.ellipse(x, y, r, r, 0, a, b); }
+  roundRect(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); const p = []; for (const [cx, cy, a] of [[x + w - r, y + r, -1], [x + w - r, y + h - r, 0], [x + r, y + h - r, 1], [x + r, y + r, 2]]) for (let i = 0; i < 5; i++) { const t = ((a + i / 4) * Math.PI) / 2; p.push(cx + Math.cos(t) * r, cy + Math.sin(t) * r); } this.path.push({ p, z: true }); }
+  fill() { const c = col(this.fillStyle), al = this.globalAlpha; for (const { p } of this.path) { const k = p.length / 2; this.room(k * 3); for (let i = 1; i < k - 1; i++) { this.v(p[0], p[1], 0, 0, c, al, 0, 0, 0); this.v(p[i * 2], p[i * 2 + 1], 0, 0, c, al, 0, 0, 0); this.v(p[i * 2 + 2], p[i * 2 + 3], 0, 0, c, al, 0, 0, 0); } } }
+  fillRect(x, y, w, h) { this.quad(x, y, w, h, 0, 0, 0, 0, col(this.fillStyle), this.globalAlpha, 0); }
+  strokeRect(x, y, w, h) { const s = this.path; this.path = [{ p: [x, y, x + w, y, x + w, y + h, x, y + h], z: true }]; this.stroke(); this.path = s; }
+  stroke() {
+    const D = this.dash; for (const { p, z } of this.path) {
+      if (p.length < 4) continue; if (!D.length) { this.line(p, z); continue; }
+      const q = z ? [...p, p[0], p[1]] : p; let on = true, k = 0, left = D[0], cur = [q[0], q[1]], guard = 0;
+      for (let i = 2; i < q.length; i += 2) { let x = q[i - 2], y = q[i - 1]; const X = q[i], Y = q[i + 1]; let len = Math.hypot(X - x, Y - y); const ux = (X - x) / (len || 1), uy = (Y - y) / (len || 1); while (len > left && guard++ < 1500) { x += ux * left; y += uy * left; len -= left; if (on) { cur.push(x, y); this.line(cur, false); } on = !on; cur = [x, y]; k = (k + 1) % D.length; left = D[k]; } left -= len; if (on) cur.push(X, Y); }
+      if (on && cur.length > 2) this.line(cur, false);
+    }
+  }
+  line(p, z) { // 이어진 선 → 띠 (꺾이는 곳은 뾰족하게, 너무 날카로우면 자름)
+    const k = p.length / 2, h = this.lineWidth / 2, c = col(this.strokeStyle), al = this.globalAlpha, L = []; const N = (i, j) => { const x = p[j * 2] - p[i * 2], y = p[j * 2 + 1] - p[i * 2 + 1], l = Math.hypot(x, y) || 1; return [-y / l, x / l]; };
+    for (let i = 0; i < k; i++) { const a = i > 0 || z ? N((i - 1 + k) % k, i) : null, b = i < k - 1 || z ? N(i, (i + 1) % k) : null; let nx, ny; if (a && b) { nx = a[0] + b[0]; ny = a[1] + b[1]; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l; const s = Math.min(2, 1 / Math.max(0.3, nx * a[0] + ny * a[1])); nx *= s; ny *= s; } else [nx, ny] = a || b; let ex = 0, ey = 0; if (this.lineCap === 'round' && !(a && b)) { const d = a || b, s = a ? 0.8 : -0.8; ex = d[1] * h * s; ey = -d[0] * h * s; } L.push(p[i * 2] + nx * h + ex, p[i * 2 + 1] + ny * h + ey, p[i * 2] - nx * h + ex, p[i * 2 + 1] - ny * h + ey); }
+    const e = z ? k : k - 1; this.room(e * 6); for (let i = 0; i < e; i++) { const a = i * 4, b = ((i + 1) % k) * 4; this.v(L[a], L[a + 1], 0, 0, c, al, 0, 0, 0); this.v(L[a + 2], L[a + 3], 0, 0, c, al, 0, 0, 0); this.v(L[b], L[b + 1], 0, 0, c, al, 0, 0, 0); this.v(L[a + 2], L[a + 3], 0, 0, c, al, 0, 0, 0); this.v(L[b + 2], L[b + 3], 0, 0, c, al, 0, 0, 0); this.v(L[b], L[b + 1], 0, 0, c, al, 0, 0, 0); }
+  }
+  // ── 작은 그림·글자: 한 그림판에 모아 담음 ──
+  spot(key, w, h, paint) {
+    let e = this.atl.get(key); if (e) return e; w = Math.min(500, Math.ceil(w)); h = Math.min(500, Math.ceil(h));
+    if (this.ax + w + 1 > B) { this.ax = 0; this.ay += this.ah + 1; this.ah = 0; } if (this.ay + h + 1 > B) { this.flush(); this.clearAtlas(); }
+    sx.setTransform(1, 0, 0, 1, 0, 0); sx.clearRect(0, 0, w + 1, h + 1); paint(sx, w, h); const gl = this.gl; gl.activeTexture(gl.TEXTURE0); gl.texSubImage2D(gl.TEXTURE_2D, 0, this.ax, this.ay, gl.RGBA, gl.UNSIGNED_BYTE, sx.getImageData(0, 0, w + 1, h + 1));
+    e = { u0: this.ax / B, v0: this.ay / B, u1: (this.ax + w) / B, v1: (this.ay + h) / B, w, h }; this.ax += w + 1; this.ah = Math.max(this.ah, h); this.atl.set(key, e); return e;
+  }
+  drawImage(img, x, y, w, h) { // 성·얼굴: 화면에 나올 크기로 줄여 담아 또렷하게
+    const px = w * this.m[0], q = Math.max(8, Math.min(img.width * 1.5, 480, Math.ceil(2 ** (Math.ceil(Math.log2(px) * 4) / 4)))); let id = this.srcId.get(img); if (!id) this.srcId.set(img, (id = ++this.ids));
+    const e = this.spot(`i${id}|${Math.round(q)}`, q, (q * h) / w, (c, W, H) => { c.imageSmoothingQuality = 'high'; let s = img, sw = img.width, sh = img.height; if (sw > W * 2.2) { const t = document.createElement('canvas'); t.width = W * 2; t.height = H * 2; const tc = t.getContext('2d'); tc.imageSmoothingQuality = 'high'; tc.drawImage(img, 0, 0, W * 2, H * 2); s = t; sw = W * 2; sh = H * 2; } c.drawImage(s, 0, 0, sw, sh, 0, 0, W, H); });
+    this.quad(x, y, w, h, e.u0, e.v0, e.u1, e.v1, [255, 255, 255, 1], this.globalAlpha, 1);
+  }
+  measureText(t) { return { width: textWidth(this.font, t) }; }
+  fillText(t, x, y) { this.text(t, x, y, 0); }
+  strokeText(t, x, y) { this.text(t, x, y, this.lineWidth); }
+  text(t, x, y, lw) {
+    const f = fontOf(this.font), G = graphemes(String(t)), k = this.m[0], dp = f.px * k; if (dp < 3) return; const S = dp < 40 ? Math.round(dp) : Math.min(150, Math.round(2 ** (Math.round(Math.log2(dp) * 6) / 6))), r = dp / S / k, c = col(lw ? this.strokeStyle : this.fillStyle);
+    let w = 0; for (const g of G) w += adv(f, g) * f.px; if (this.textAlign === 'center') x -= w / 2; else if (this.textAlign === 'right') x -= w; if (this.textBaseline === 'middle') y += f.px * 0.35;
+    if (this.snap) { x = (Math.round(x * k + this.m[4]) - this.m[4]) / k; y = (Math.round(y * k + this.m[5]) - this.m[5]) / k; }
+    const LW = lw ? Math.max(1, Math.round((lw / f.px) * S)) : 0, pad = 2 + Math.ceil(LW / 2), up = Math.ceil(S * 1.02) + pad, H = Math.ceil(S * 1.34) + pad * 2;
+    for (const g of G) {
+      const a = adv(f, g), ic = iconOf(g); if (g !== ' ' && !(ic && lw)) {
+        const e = this.spot(`${f.k}|${S}|${LW}|${g}`, Math.ceil(a * S) + pad * 2 + 2, H, (cx) => { if (ic) { const z = Math.round(S * ICON_W * 0.94); drawIcon(cx, ic, pad, Math.max(0, up - S * 0.36 - z / 2), z); return; } cx.font = `${f.w} ${S}px ${f.fam}`; cx.textBaseline = 'alphabetic'; cx.textAlign = 'left'; if (LW) { cx.lineJoin = 'round'; cx.lineWidth = LW; cx.strokeStyle = '#fff'; cx.strokeText(g, pad, up); } else { cx.fillStyle = '#fff'; cx.fillText(g, pad, up); } });
+        this.quad(x - pad * r, y - up * r, e.w * r, e.h * r, e.u0, e.v0, e.u1, e.v1, ic ? [255, 255, 255, c[3]] : c, this.globalAlpha, 1);
+      }
+      x += a * f.px;
+    }
+  }
+  // ── 겹 다시 쓰기: 화면이 그대로면 앞서 만든 꼭짓점을 그대로 붙여 넣음 ──
+  rec(fn) { if (this.n > CAP * 0.4) this.flush(); const s = this.n, g = this.gen; this.broke = false; const out = fn(); return { out, gen: g, ok: !this.broke && g === this.gen, d: this.broke ? null : this.buf.slice(s * F, this.n * F) }; }
+  play(r) { const k = r.d.length / F; this.room(k); this.buf.set(r.d, this.n * F); this.n += k; }
+}

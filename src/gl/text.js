@@ -1,4 +1,5 @@
 // 글자: 재기와 줄 나누기 (그리기는 paint.js가 글자 그림판에서 꺼내 씀)
+import { iconOf, ICON_W } from './icons.js';
 export const FONT = "'Pretendard', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif";
 const mc = document.createElement('canvas').getContext('2d');
 export const fontStr = (fs, fw, it, ff) => `${it ? 'italic ' : ''}${ff ? 400 : fw} ${fs}px ${ff ? "'TW Title', Georgia, 'Noto Serif', serif, " : ''}${FONT}`;
@@ -17,7 +18,7 @@ export function fontOf(fs, fw, it, ff) {
   if (!f) { mc.font = fontStr(fs, fw, it, ff); const m = mc.measureText('가g'); f = { k, fs, fw, it, ff, font: mc.font, asc: m.fontBoundingBoxAscent || fs * 0.93, desc: m.fontBoundingBoxDescent || fs * 0.24, w: new Map() }; fonts.set(k, f); }
   return f;
 }
-export function gw(f, g) { let w = f.w.get(g); if (w === undefined) { mc.font = f.font; w = mc.measureText(g).width; f.w.set(g, w); } return w; }
+export function gw(f, g) { let w = f.w.get(g); if (w === undefined) { if (iconOf(g)) { f.w.set(g, (w = f.fs * ICON_W)); return w; } mc.font = f.font; w = mc.measureText(g).width; f.w.set(g, w); } return w; }
 export const textW = (f, t, sp = 0) => { let w = 0; for (const g of graphemes(t)) w += gw(f, g) + sp; return w; };
 // 글자 갈래 → 줄을 나눌 수 있는 자리
 const kindCache = new Map();
