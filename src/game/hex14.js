@@ -953,6 +953,26 @@ export function sendFront(s, grid, pid) {
   for (const m of planFront(s, grid, pid)) if (sendTroops(s, grid, m.from, m.to, m.amt).ok) { n++; sum += m.amt; to.add(m.to); }
   return n ? { ok: true, msg: `🚚 후방 병력 ${fmtTroops(sum)}이 전선 성 ${to.size}곳으로 떠났습니다` } : { ok: false, msg: '전선으로 보낼 후방 병력이 없습니다.' };
 }
+// 쉬는 부대: 들판에서 명령을 기다리는 부대 (공성·추격 중이거나 군단 부대는 빼고)
+export const idleUnits = (s, grid, pid) => s.units.filter((u) => {
+  if (u.nation !== pid || u.corps || u.routed || u.path.length || u.queue?.length || u.order?.kind === 'unit' || u.order?.kind === 'fort') return false;
+  const c = u.order?.kind === 'castle' ? s.castles[u.order.id] : null;
+  return !(c && c.owner !== pid && grid.dist(u.tile, c.tile) <= 1);
+});
+// 쉬는 부대를 성으로: 병력이 들어갈 자리가 있는 가까운 내 성으로 (없으면 그냥 가장 가까운 성)
+export function sendHome(s, grid, pid, ids) {
+  const mine = s.castles.filter((c) => c.owner === pid), room = new Map(mine.map((c) => [c.id, roomOf(c, s)]));
+  let n = 0;
+  for (const u of idleUnits(s, grid, pid)) {
+    if (ids && !ids.includes(u.id)) continue;
+    const near = mine.slice().sort((a, b) => grid.dist(a.tile, u.tile) - grid.dist(b.tile, u.tile));
+    for (const c of [...near.filter((x) => room.get(x.id) >= u.troops), near[0]]) {
+      if (!c || !orderNew(s, grid, u, 'castle', c.id).ok) continue;
+      room.set(c.id, room.get(c.id) - u.troops); n++; break;
+    }
+  }
+  return n ? { ok: true, msg: `🏠 부대 ${n}곳이 가까운 성으로 돌아갑니다` } : { ok: false, msg: '돌아갈 성이 없습니다.' };
+}
 function convoysDay(s, grid) {
   if (!s.convoys?.length) return;
   const now = absDay(s);

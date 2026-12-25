@@ -126,7 +126,8 @@ export const pactOf = (s, a, b) => {
 };
 export const PACT = { ally: '동맹', truce: '정전', vassal: '속국', guard: '공동 방어' };
 
-export const powerOf = (s, nid) => s.castles.filter((c) => c.owner === nid).reduce((a, c) => a + c.troops, 0) + s.units.filter((u) => u.nation === nid).reduce((a, u) => a + u.troops, 0);
+export const powerOf = (s, nid) => s.castles.filter((c) => c.owner === nid).reduce((a, c) => a + c.troops, 0) + s.units.filter((u) => u.nation === nid).reduce((a, u) => a + u.troops, 0)
+  + (s.convoys || []).reduce((a, v) => a + (v.nation === nid ? v.troops : 0), 0); // 수송 중인 병력도 셈 (병량도 먹음)
 
 // 사신: 정치가 가장 높은 장수(부대에 나가 있지 않은)가 맡음 — 제안 성공률과 친선 효과가 달라짐
 export function envoyOf(s, nid) {
