@@ -728,7 +728,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .tb-year, .tb-wtx, .tb-units { display: none; }
   .h14-top .tb-more { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 34px; height: 30px; font-size: 18px; font-weight: 700; }
   .h14-top .tb-btns { display: none; }
-  .h14-top.more-open .tb-btns { display: flex; position: absolute; right: 6px; top: calc(100% + 4px); gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 10px 28px #000b; }
+  .h14-top.more-open .tb-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 12px); position: absolute; right: 6px; top: calc(100% + 4px); gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 10px 28px #000b; }
   .h14-top.more-open .tb-btns button.icon { width: 40px; height: 40px; font-size: 18px; }
   /* 아래 시트: 내용만큼만 (빈 칸이 많은 중립 성 등에서 지도를 덜 가림), 성·부대를 고르면 탭 줄은 숨김 (📋로 메뉴) */
   .h14-panel { height: auto; }

@@ -82,5 +82,5 @@ export default function App() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (resuming) return <div className="boot-loading"><div className="spinner" /><b>하던 게임으로 돌아가는 중…</b><small className="muted">화면이 다시 열려서 마지막 자동 저장을 불러오고 있어요</small></div>;
   if (!session || !game) return <><Setup onStart={start} onResume={resume} hasSave={hasSave()} /><TouchTips /></>;
-  return <><Hex14 key={gen} world={session.world} game={game} setGame={setGame} onExit={() => { ss.del(PLAYING); setSession(null); setGame(null); }} /><TouchTips /></>;
+  return <><Hex14 key={gen} world={session.world} game={game} setGame={setGame} onLoad={resume} onExit={() => { ss.del(PLAYING); setSession(null); setGame(null); }} /><TouchTips /></>;
 }

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { answerOffer, nextMerit, traitName, offerOpts, MERIT_STEPS } from '../game/hex14merit.js';
-import { uiConfirm } from '../dialog.js';
+import { uiConfirm, uiAlert } from '../dialog.js';
+import SaveSlots from './SaveSlots.jsx';
 import HexTour from './HexTour.jsx';
 import { BUILD, versionText } from '../version.js';
 import { buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, sortieAfford, SIEGE_COST, moveCost, speedOf, capOf, convoyDays, besieged, draftLeft14, planGenSpread, doGenSpread, fogOn, troopsHidden, sightOf } from '../game/hex14.js';
@@ -663,7 +664,7 @@ function CModal({ open, title, onClose, children }) {
   );
 }
 
-export default function Hex14({ world, game, setGame, onExit }) {
+export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const grid = useMemo(() => buildGrid(world), [world]);
   const polar = useMemo(() => { const bb = getScenario(world.scenarioId)?.bbox; return !!bb && bb[2] - bb[0] >= 359; }, [world]);
   const pid = game.playerId;
@@ -676,6 +677,17 @@ export default function Hex14({ world, game, setGame, onExit }) {
   const [offerGid, setOfferGid] = useState(null); // 공적 특성 고르기 창 (내 장수)
   const [offerPick, setOfferPick] = useState(null); // 가득 찬 장수가 새 특성을 골랐을 때: 무엇을 잊을지 고르는 단계
   const [cmodal, setCmodal] = useState(null); // 성 작업 창: draft·recv·jobs·build·fort (출진은 sortieOpen)
+  const [savesOpen, setSavesOpen] = useState(false); // 💾 저장·불러오기 창
+  const [loadingSave, setLoadingSave] = useState(false);
+  const loadGame = async (d) => {
+    if (!(await uiConfirm('이 저장을 불러올까요?\n지금 하던 판은 슬롯에 저장해 두지 않았으면 사라져요.', { ok: '불러오기' }))) return;
+    setSavesOpen(false); setLoadingSave(true);
+    setTimeout(() => { // 큰 지도는 몇 초 걸려 안내를 먼저 그림
+      let ok = false;
+      try { ok = onLoad(d); } catch (e) { console.error(e); }
+      if (!ok) { setLoadingSave(false); uiAlert('이 저장은 불러올 수 없습니다 — 업데이트로 지도 크기가 바뀌었거나 이전 버전입니다.'); }
+    }, 60);
+  };
   const [moreOpen, setMoreOpen] = useState(false); // 폰: 위 막대의 소리·속도·나가기 버튼을 ⋯ 메뉴로 접어 둠
   useEffect(() => { if (!moreOpen) return undefined; const off = (e) => { if (!e.target.closest?.('.tb-btns, .tb-more')) setMoreOpen(false); }; window.addEventListener('pointerdown', off, true); return () => window.removeEventListener('pointerdown', off, true); }, [moreOpen]);
   const [tourOn, setTourOn] = useState(false); // 가이드 투어 (첫 판에 저절로, 도움말에서 다시)
@@ -2758,8 +2770,9 @@ export default function Hex14({ world, game, setGame, onExit }) {
           <span className="pill" title={`내 성 ${myCities} / 전체 ${cities.length}`}>🏯 {myCities}<small className="tb-total">/{cities.length}</small></span>
           <span className="pill tb-units">⚑ {myUnits.length}</span>
         </div>
-        <button className="icon tb-more" aria-label="메뉴 (소리·속도·나가기)" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>⋯</button>
+        <button className="icon tb-more" aria-label="메뉴 (저장·소리·속도·나가기)" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>⋯</button>
         <div className="tb-btns" onClick={(e) => e.stopPropagation()}>
+          {!game.tutGame && <button className="icon" title="저장·불러오기" disabled={playing} onClick={() => { setMoreOpen(false); setSavesOpen(true); }}>💾</button>}
           <button className="icon" title="배경음악" onClick={() => { unlockAudio(); setAudio('bgm', !aud.bgm); setAud(audioOpt()); }}>{aud.bgm ? '🎵' : '🔇'}</button>
           <button className="icon" title="효과음" onClick={() => { unlockAudio(); setAudio('sfx', !aud.sfx); setAud(audioOpt()); }}>{aud.sfx ? '🔔' : '🔕'}</button>
           <button className="icon" title={stopIdle ? "순 끝까지 넘길 때 내 부대가 도착하면 멈춤 (켬)" : "순 끝까지 넘길 때 부대가 도착해도 멈추지 않음 (끔)"} style={{ opacity: stopIdle ? 1 : 0.45 }} onClick={() => setStopIdle((v) => { try { localStorage.setItem('h14.stopIdle', v ? '0' : '1'); } catch {} return !v; })}>⏸️</button>
@@ -2769,6 +2782,11 @@ export default function Hex14({ world, game, setGame, onExit }) {
           <button className="icon" title="나가기" onClick={onExit}>🚪</button>
         </div>
       </div>
+      <CModal open={savesOpen} title="💾 저장·불러오기" onClose={() => setSavesOpen(false)}>
+        <SaveSlots current={{ scenarioId: game.scenarioId, seed: game.seed, state: game }} onLoad={loadGame} onSaved={(m, bad) => (bad ? uiAlert(m) : toast(m))} />
+        <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>자동 저장은 하나뿐이라 새 게임을 시작하면 덮어써요. 남겨 둘 판은 슬롯에 저장하세요. 저장은 이 기기에만 남습니다.</div>
+      </CModal>
+      {loadingSave && <div className="boot-loading"><div className="spinner" /><b>저장을 불러오는 중…</b></div>}
       <div className={'h14-body' + (panelOff ? ' panel-off' : '')}>
         <div className="h14-map" ref={wrap} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel}>
           <canvas ref={canvas} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none', background: '#1a4064' }} />
