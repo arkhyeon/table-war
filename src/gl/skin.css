@@ -48,3 +48,11 @@ input[type="checkbox"] { vertical-align: middle; }
 @keyframes rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
 .res { animation: rise 0.45s 1s ease-out both; }
 .event-card { animation: pop 0.22s ease-out; }
+.gfx { display: flex; flex-direction: column; gap: 8px; }
+.gfx .seg button { min-height: 42px; font-size: 15px; }
+.gfx-desc { font-size: 12.5px; }
+.gfx-head { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+.gfx-row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 4px 2px; border-top: 1px solid rgba(200, 160, 90, 0.18); }
+.gfx-row span { display: flex; flex-direction: column; gap: 1px; }
+.gfx-row small { font-size: 12px; }
+.setup-gfx { margin-bottom: 14px; }

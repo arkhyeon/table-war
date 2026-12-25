@@ -1,3 +1,4 @@
+import GfxPanel from './GfxPanel.jsx';
 import { document } from '../gl/host.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BUILD, versionText } from '../version.js';
@@ -36,7 +37,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   const [showSaves, setShowSaves] = useState(false);
   const [cloudHas, setCloudHas] = useState(false); // 클라우드에 저장이 있으면 이어하기 버튼을 보임
   useEffect(() => { let on = true; cloudList(SLOT_COUNT).then((m) => on && setCloudHas(Object.keys(m).length > 0)); return () => { on = false; }; }, []);
-  const [motion, setMotion] = useState(() => pref('motion', true));
+  const [gfxOpen, setGfxOpen] = useState(false);
   const [vibe, setVibe] = useState(() => pref('vibe', true));
   const [rules, setRules] = useState({ revealMap: true, revealTroops: true, rememberExplored: true, showBattles: true, showArmy: true, histStats: false, difficulty: 'normal' });
   const [names, setNames] = useState({});
@@ -233,6 +234,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
           </span>
         </div>
         <h3>2. 게임 옵션</h3>
+        <div className="setup-gfx"><button aria-expanded={gfxOpen} onClick={() => setGfxOpen((v) => !v)}>⚙️ 그래픽 설정 {gfxOpen ? '접기' : '(저·중·고, 움직임)'}</button>{gfxOpen && <div style={{ marginTop: 10 }}><GfxPanel /></div>}</div>
         <div className="setup-opts">
           {[
             ['revealMap', '🗺️ 지도 전체 공개', '끄면 내 성 둘레 5칸·내 부대 둘레 4칸 밖은 안개로 가려지고 적 부대·못 본 성이 안 보임'],
@@ -246,9 +248,6 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
               <input type="checkbox" checked={rules[k]} onChange={(e) => setRules({ ...rules, [k]: e.target.checked })} /> {label}
             </label>
           ))}
-          <label title="비·눈·바람 효과와 깃발 흔들림. 끄면 배터리·발열이 줄어요 (이 기기에 저장, 게임 중 ⋯ 메뉴의 🌦️로도 바꿈)">
-            <input type="checkbox" checked={motion} onChange={(e) => { setPref('motion', e.target.checked); setMotion(e.target.checked); }} /> 🌦️ 날씨·깃발 움직임
-          </label>
           {canVibrate() && (
             <label title="성을 얻거나 잃을 때, 적이 내 성을 노릴 때 폰이 진동 (이 기기에 저장, 게임 중 ⋯ 메뉴의 📳로도 바꿈)">
               <input type="checkbox" checked={vibe} onChange={(e) => { setPref('vibe', e.target.checked); setVibe(e.target.checked); }} /> 📳 진동 알림

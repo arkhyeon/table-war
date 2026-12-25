@@ -33,6 +33,8 @@ import { BUILDINGS, canBuild, startBuild, cancelBuild, lv, slotsOf, usedSlots, f
 import { loyalOf, rewardAll, rewardCost, SCHEMES, schemeChance, doScheme } from '../game/hex14people.js';
 import { POLICIES, POLICY_COST, POLICY_UPKEEP, policySlots, adoptPolicy, dropPolicy } from '../game/hex14policy.js';
 import { pref, setPref } from '../prefs.js';
+import { gfx, mapDpr, restMs, stepDown } from '../gfx.js';
+import GfxPanel, { useGfx } from './GfxPanel.jsx';
 import { buzz, BUZZ, canVibrate } from '../haptics.js';
 
 // ───────── 삼국지14식 화면: 육각 칸 지도 + 도시·관문 + 부대 깃발 + 10일 진행 ─────────
@@ -706,15 +708,9 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const [draftAmt, setDraftAmt] = useState(0);
   const [playing, setPlaying] = useState(false);
   const playingRef = useRef(false); playingRef.current = playing;
-  // 날씨(비·눈·바람)·깃발 흔들림 효과 — 끄면 가만히 있을 때 지도를 다시 그리지 않아 배터리·발열이 줄어듦 (이 기기에 저장)
-  const [motion, setMotion] = useState(() => pref('motion', true));
-  const motionRef = useRef(true); motionRef.current = motion;
-  // 화질: 자동(끊기면 한 단계씩 가볍게, 이 기기에 기억, 사흘 지나면 한 단계 되돌려 다시 재 봄) · 선명 · 가볍게
-  // 단계 0 선명 · 1 해상도 75%, 날씨·유리 흐림 효과 끔 · 2 해상도 60%, 깃발 흔들림도 끔
-  const [gfx, setGfx] = useState(() => { const v = pref('gfx', { mode: 'auto', lv: 0, at: 0 }); return v.mode === 'auto' && v.lv && Date.now() - v.at > 3 * 864e5 ? { ...v, lv: v.lv - 1, at: Date.now() } : v; });
-  const qRef = useRef({ lv: 0, auto: true });
-  qRef.current = { at: qRef.current.at, lv: gfx.mode === 'high' ? 0 : gfx.mode === 'low' ? 2 : gfx.lv, auto: gfx.mode === 'auto', down: () => { const v = { mode: 'auto', lv: Math.min(2, qRef.current.lv + 1), at: Date.now() }; qRef.current.lv = v.lv; qRef.current.at = performance.now(); setPref('gfx', v); setGfx(v); if (v.lv === 1) toast('화면이 끊겨서 그림을 조금 가볍게 맞췄어요 (메뉴 → 화질)'); } };
-  useEffect(() => { document.documentElement.classList.toggle('low-gfx', qRef.current.lv > 0); return () => document.documentElement.classList.remove('low-gfx'); }, [gfx]);
+  // 그래픽 단계와 움직임 하나하나 (src/gfx.js — 이 기기에 저장)
+  const G2 = useGfx(), [gfxOpen, setGfxOpen] = useState(false), downAt = useRef(0);
+  useEffect(() => { document.documentElement.classList.toggle('low-gfx', G2.q > 0); return () => document.documentElement.classList.remove('low-gfx'); }, [G2]);
   const [vibe, setVibe] = useState(() => pref('vibe', true)); // 진동 알림 (안드로이드)
   // 군단(위임)은 뺌: 맡겨 두면 징병도 없이 돌진만 해서 쓸모가 없었음 — 예전 저장에 있던 군단은 풀어서 내가 다시 지휘
   useEffect(() => { if (game.corps?.length) setGame((g) => ({ ...g, corps: [], units: g.units.map((u) => (u.corps ? { ...u, corps: undefined } : u)) })); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -840,7 +836,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     const cv = canvas.current, el = wrap.current, s = gameRef.current, sl = selRef.current;
     if (!cv || !el) return;
     const now = performance.now();
-    const cw = el.clientWidth, ch = el.clientHeight, q = qRef.current.lv, dpr = Math.min(window.devicePixelRatio || 1, (isPhone() ? [2, 1.5, 1.2] : [3, 2, 1.5])[q]);
+    const cw = el.clientWidth, ch = el.clientHeight, { q, on, any: LIVE } = gfx(), dpr = mapDpr(isPhone());
     if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
     if (!view.current) {
       // 처음엔 내 수도 쪽을 크게
@@ -889,8 +885,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     if (grid.wrap) view.current.k = Math.max(view.current.k, ch / grid.H); // 세계 지도는 위아래가 화면을 꽉 채우는 데까지만 축소
     if (grid.wrap) { const vh = ch / view.current.k; view.current.y = vh >= grid.H ? (grid.H - vh) / 2 : Math.max(0, Math.min(grid.H - vh, view.current.y)); }
     const { k, y: vy } = view.current;
-    const LIVE = motionRef.current && q < 2; // 물결·구름·불길 움직임
-    ctx.begin((now / 1000) % 3600, LIVE);
+    ctx.begin((now / 1000) % 3600);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // 선명한 확대 그림: 지도를 작은 타일(512점)로 나눠, 보이는 타일만 쉬는 틈에 하나씩 그려 두고 다시 씀
     // (예전엔 화면 크기 조각을 한 번에 0.3~0.6초 들여 그려서, 끌다가 조각 밖으로 나가면 흐렸다가 멈칫하며 선명해졌음)
@@ -967,9 +962,9 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     // 선명한 타일이 화면을 다 덮으면 흐린 바탕은 그릴 필요 없음
     const chCovers = !!TL && TL.all;
     // 지형(강 포함) 바탕 위에 영토 색(절반 해상도)을 겹쳐 그림 — 합친 그림을 따로 두지 않아 메모리를 아낌
-    if (!chCovers) { blit(B.cv, B.sc, 3); blit(land.current.over, B.sc * OWN_SC); }
+    if (!chCovers) { blit(B.cv, B.sc, on.water ? 3 : 2); blit(land.current.over, B.sc * OWN_SC); }
     // 크게 확대했을 때: 보이는 부분만 화면 배율로 다시 그린 선명한 조각을 덮어 그림 (흐릿하게 늘어나지 않게)
-    if (TL) { const dt2 = (t) => { ctx.layer(t.comp, t.x, t.y, t.w, t.h, 3); if (t.own) ctx.layer(t.own, t.x, t.y, t.w, t.h); }; for (const t of TL.fallback) dt2(t); for (const key of TL.vis) { const t = land.current.tiles.get(key); if (t) dt2(t); } }
+    if (TL) { const dt2 = (t) => { ctx.layer(t.comp, t.x, t.y, t.w, t.h, on.water ? 3 : 2); if (t.own) ctx.layer(t.own, t.x, t.y, t.w, t.h); }; for (const t of TL.fallback) dt2(t); for (const key of TL.vis) { const t = land.current.tiles.get(key); if (t) dt2(t); } }
     // 지역 지도 가장자리: 땅이 칼로 자른 듯 끊기지 않게 안개처럼 바다색으로 흐려지게
     if (!polar) {
       const m = grid.size * 5, W = grid.W, Hh = grid.H, sea = 'rgb(26,64,100)';
@@ -1008,7 +1003,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       { const hw = grid.size * Math.sqrt(3), W = land.current.snow; ctx.layer(W, 0, grid.size * 0.25, (W.width * hw) / 2, W.height * grid.size * 1.5, 2, 0.42); }
     }
     // 천천히 흘러가는 구름 그림자와 볕
-    if (LIVE) ctx.fxq(11, vx, vy, cw / k, ch / k);
+    if (on.clouds) ctx.fxq(11, vx, vy, cw / k, ch / k);
     // 안개: 「지도 전체 공개」를 끄면 지금 보이는 곳 말고는 어둡게 (한 번 본 곳은 옅게, 처음 보는 곳은 짙게)
     if (fogOn(s)) {
       if (!land.current.fog || land.current.fogS !== s) {
@@ -1024,8 +1019,8 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         tiny._ver = (tiny._ver || 0) + 1; land.current.fog = tiny; land.current.fogS = s;
       }
       const hw = grid.size * Math.sqrt(3), fw = (land.current.fog.width * hw) / 2, fh = land.current.fog.height * grid.size * 1.5;
-      ctx.layer(land.current.fog, 0, grid.size * 0.25, fw, fh, 4);
-      if (grid.wrap) ctx.layer(land.current.fog, grid.period, grid.size * 0.25, fw, fh, 4);
+      ctx.layer(land.current.fog, 0, grid.size * 0.25, fw, fh, on.fog ? 4 : 2);
+      if (grid.wrap) ctx.layer(land.current.fog, grid.period, grid.size * 0.25, fw, fh, on.fog ? 4 : 2);
     }
     // 고른 도시의 관할 땅: 옅게 칠하고, 아직 내 것이 아닌 칸은 빗금처럼 진하게
     if (sl?.type === 'castle' && s.castles[sl.id]) {
@@ -1238,7 +1233,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       for (const u of s.units) if (u.order?.kind === 'castle') { const c = s.castles[u.order.id]; if (c && c.owner !== u.nation && grid.dist(u.tile, c.tile) <= 1) m.set(c.id, 1 - Math.max(0, c.dur / (c.maxDur || 1)) * 0.6); }
       for (const e of s.fx || []) if (e.type === 'capture') { const c = s.castles.find((x) => x.tile === e.tile); if (c) m.set(c.id, 1); }
     }
-    if (LIVE) for (const [id, p] of land.current.burn) {
+    if (on.fire) for (const [id, p] of land.current.burn) {
       const c = s.castles[id], [cx, cy] = grid.center(c.tile); if (!vis(cx, cy) || !known(c.tile)) continue;
       const S = sz * 4.6, H = S * (0.45 + p * 0.45), by = cy + sz * 0.35;
       ctx.fxq(7, cx - S * 0.8, by - S * 0.95, S * 1.6, S * 1.3, '#ff7a22', 0.35 * p, 0);
@@ -1279,7 +1274,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const g = gensOf(s, u.gens)[0];
       const fw = sz * 1.7, fh = sz * 1.35, top = cy - sz * 3.1;
       // 행군 먼지
-      if (LIVE && f < 1 && !grid.sea[u.tile] && a.prev.get(u.id) !== undefined && a.prev.get(u.id) !== u.tile) ctx.fxq(6, cx - sz * 1.8, cy - sz * 1.1, sz * 3.6, sz * 1.8, '#cbb58c', 0.75, u.id);
+      if (on.fire && f < 1 && !grid.sea[u.tile] && a.prev.get(u.id) !== undefined && a.prev.get(u.id) !== u.tile) ctx.fxq(6, cx - sz * 1.8, cy - sz * 1.1, sz * 3.6, sz * 1.8, '#cbb58c', 0.75, u.id);
       // 그림자 받침
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.beginPath(); ctx.ellipse(cx, cy + sz * 0.5, sz * 0.95, sz * 0.4, 0, 0, 7); ctx.fill();
@@ -1287,7 +1282,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const fx0 = cx - sz * 0.25;
       ctx.fillStyle = '#3a2a1a';
       ctx.fillRect(fx0 - sz * 0.08, top, sz * 0.14, sz * 3.2);
-      const wave = motionRef.current ? Math.sin(now / 260 + u.id) * sz * 0.12 : 0;
+      const wave = on.flags ? Math.sin(now / 260 + u.id) * sz * 0.12 : 0;
       ctx.beginPath();
       ctx.moveTo(fx0, top);
       ctx.lineTo(fx0 + fw, top + wave);
@@ -1420,7 +1415,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     // 날씨 효과 (화면 기준): 비 줄기·눈송이·바람
     // 날씨 효과는 화면 가운데 구역 날씨로
     const wk = (() => { const v = view.current; if (!v || !s.wx) return s.weather?.kind; let x = v.x + cw / v.k / 2; if (grid.wrap) x = ((x % grid.period) + grid.period) % grid.period; const t = pixelToCell(grid.size, grid.cols, grid.rows, x, v.y + ch / v.k / 2); return t >= 0 ? weatherAt(s, grid, t) : s.weather?.kind; })();
-    if (motionRef.current && q < 1 && (wk === 'rain' || wk === 'snow' || wk === 'wind')) {
+    if (on.weather && (wk === 'rain' || wk === 'snow' || wk === 'wind')) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fxq(wk === 'snow' ? 8 : wk === 'rain' ? 9 : 10, 0, 0, cw, ch, '#fff', wk === 'snow' ? 0.95 : 0.7);
     }
@@ -1435,14 +1430,14 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     LC.drawAvg = LC.drawAvg ? LC.drawAvg * 0.8 + dt * 0.2 : dt;
     // 화질 자동 맞춤: 끌거나 부대가 움직이는 동안 화면이 실제로 갱신되는 간격을 잼 (그림 계산은 빨라도 화면에 올리는 게 느린 폰이 있어서) — 40장 평균이 0.03초를 넘으면 한 단계 가볍게
     if ((lively || now - (LC.gestureT || 0) < 100) && !thinkingRef.current) LC.flowT = now;
-    if (qRef.current.auto && q < 2 && LC.flowT === now && !LC.watch) {
+    if (G2.mode === 'auto' && q < 2 && LC.flowT === now && !LC.watch) {
       let last = 0, n = 0, sum = 0;
       const tick = (t) => {
         const idle = performance.now() - LC.flowT > 300 || thinkingRef.current || document.visibilityState !== 'visible';
         if (idle || !canvas.current) { LC.watch = 0; LC.gap = [n, sum]; return; } // 멈추면 재던 값을 들고 있다가 다음에 이어 잼
         const g = last ? t - last : 0; last = t;
-        if (g > 0 && g < 400 && t - (qRef.current.at || 0) > 800) { n++; sum += g; }
-        if (n >= 40) { const avg = sum / n; n = 0; sum = 0; if (avg > 30 && qRef.current.auto && qRef.current.lv < 2) qRef.current.down(); }
+        if (g > 0 && g < 400 && t - downAt.current > 800) { n++; sum += g; }
+        if (n >= 40) { const avg = sum / n; n = 0; sum = 0; if (avg > 30 && stepDown()) { downAt.current = performance.now(); toast('화면이 끊겨서 그래픽을 한 단계 낮췄어요 (메뉴 → 그래픽 설정)'); } }
         LC.watch = requestAnimationFrame(tick);
       };
       [n, sum] = LC.gap || [0, 0];
@@ -1453,7 +1448,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     // 군주들이 생각하는 동안엔 지도를 멈춰 둠 (끊겨 보이지 않고, 계산도 빨라짐) — 다 끝나면 다시 움직임
     if (thinkingRef.current && playingRef.current) return;
     if (lively) { if (rest) ambT.current = setTimeout(() => { raf.current = requestAnimationFrame(draw); }, rest); else raf.current = requestAnimationFrame(draw); }
-    else if (busy) ambT.current = setTimeout(() => { raf.current = requestAnimationFrame(draw); }, Math.max(q ? 66 : 33, rest));
+    else if (busy) ambT.current = setTimeout(() => { raf.current = requestAnimationFrame(draw); }, document.querySelector('.modal-bg') ? 500 : Math.max(restMs(), rest));
   };
   // 화면(React)이 다시 그려질 때마다 지도를 통째로 다시 그리지 않고, 다음 프레임에 한 번만 (생각 중 표시처럼 자주 바뀌는 것 때문에 큰 지도를 수십 번 그리던 것 막음)
   const drawQ = useRef(0);
@@ -2894,13 +2889,13 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           <button className="icon" title="배경음악" onClick={() => { unlockAudio(); setAudio('bgm', !aud.bgm); setAud(audioOpt()); }}>{aud.bgm ? '🎵' : '🔇'}<span className="tb-lb">배경음악 {aud.bgm ? '켬' : '끔'}</span></button>
           <button className="icon" title="효과음" onClick={() => { unlockAudio(); setAudio('sfx', !aud.sfx); setAud(audioOpt()); }}>{aud.sfx ? '🔔' : '🔕'}<span className="tb-lb">효과음 {aud.sfx ? '켬' : '끔'}</span></button>
           <button className="icon" title={stopIdle ? "순 끝까지 넘길 때 내 부대가 도착하면 멈춤 (켬)" : "순 끝까지 넘길 때 부대가 도착해도 멈추지 않음 (끔)"} style={{ opacity: stopIdle ? 1 : 0.45 }} onClick={() => setStopIdle((v) => { try { localStorage.setItem('h14.stopIdle', v ? '0' : '1'); } catch {} return !v; })}>⏸️<span className="tb-lb">도착하면 멈춤 {stopIdle ? '켬' : '끔'}</span></button>
-          <button className="icon" title={motion ? '날씨·깃발 움직임 효과 (켬) — 끄면 배터리·발열이 줄어요' : '날씨·깃발 움직임 효과 (끔)'} aria-pressed={motion} style={{ opacity: motion ? 1 : 0.45 }} onClick={() => { const v = !motion; setPref('motion', v); setMotion(v); }}>🌦️<span className="tb-lb">움직임 효과 {motion ? '켬' : '끔'}</span></button>
-          <button className="icon" title="지도 화질 — 자동: 끊기면 알아서 가볍게 · 선명: 늘 또렷하게 · 가볍게: 느린 폰·배터리 아끼기" onClick={() => { const v = { mode: { auto: 'high', high: 'low', low: 'auto' }[gfx.mode], lv: 0, at: Date.now() }; setPref('gfx', v); setGfx(v); }}>🖼️<span className="tb-lb">화질 {{ auto: gfx.lv ? '자동(가볍게)' : '자동', high: '선명', low: '가볍게' }[gfx.mode]}</span></button>
+          <button className="icon" title="그래픽 설정 — 저·중·고 단계, 날씨·깃발·물결·구름 움직임 켜고 끄기" onClick={() => { setMoreOpen(false); setGfxOpen(true); }}>⚙️<span className="tb-lb">그래픽 설정</span></button>
           {canVibrate() && <button className="icon" title={vibe ? '진동 알림 (켬) — 성을 얻거나 잃을 때, 적이 내 성을 노릴 때' : '진동 알림 (끔)'} aria-pressed={vibe} style={{ opacity: vibe ? 1 : 0.45 }} onClick={() => { const v = !vibe; setPref('vibe', v); setVibe(v); if (v) buzz(60); }}>📳<span className="tb-lb">진동 {vibe ? '켬' : '끔'}</span></button>}
           <button className="icon" title="진행 속도" onClick={() => setSpeed((v) => (v > 250 ? 170 : 420))}>{speed > 250 ? '▶' : '⏩'}<span className="tb-lb">속도 {speed > 250 ? '보통' : '빠름'}</span></button>
           <button className="icon" title="나가기" onClick={() => onExit()}>🚪<span className="tb-lb">나가기</span></button>
         </div>
       </div>
+      <CModal open={gfxOpen} title="⚙️ 그래픽 설정" onClose={() => setGfxOpen(false)}><GfxPanel /></CModal>
       <CModal open={savesOpen} title="💾 저장·불러오기" onClose={() => setSavesOpen(false)}>
         <SaveSlots current={{ scenarioId: game.scenarioId, seed: game.seed, state: game }} onLoad={loadGame} onSaved={(m, bad) => (bad ? uiAlert(m) : toast(m))} />
         <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>자동 저장은 하나뿐이라 새 게임을 시작하면 덮어써요. 남겨 둘 판은 슬롯에 저장하세요. 저장은 이 기기에만 남습니다.</div>

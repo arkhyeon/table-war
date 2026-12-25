@@ -1,4 +1,6 @@
 // 그리기 순서 짜기: 겹침(z-index)·잘림·움직임을 셈해 순서대로 붓(gpu.js)에 넘김. 누른 곳 찾기도 이 순서를 거꾸로 봄
+import { iconTint } from './icons.js';
+import { gfx } from '../gfx.js';
 import { SELF, ensure, parseTransform, parseShadow } from './node.js';
 import { view, color, len } from './css.js';
 import { boxes } from './layout.js';
@@ -32,8 +34,8 @@ function motion(n, now) { // 지금 순간의 {M, op, dx, dy, sh, bg}
   const c = n.cs; let op = c.op, M = c.tf ? tfMat(c.tf, n.w, n.h) : null, dx = 0, dy = 0, sh = c.sh, bg = c.bg, br = 0;
   const T = n._tr; if (T) { for (const k in T) { const q = T[k], t = (now - q.t0 - q.delay) / (q.dur || 1); if (t >= 1) { delete T[k]; continue; } SELF.moving = true; const u = t <= 0 ? 0 : ease(q.ease, t); if (k === 'tf') M = mixL(q.from, c.tf, u, n.w, n.h); else if (k === 'op') op = mix(q.from, op, u); else if (k === 'bg') bg = q.from.map((x, i) => mix(x, c.bg[i], u)); } }
   if (n._an) for (const a of n._an) {
-    let t = (now - a.t0 - a.delay) / (a.dur || 1); if (view.reduce && a.inf) continue;
-    if (t < 0) { SELF.moving = true; if (!a.fwd) continue; t = 0; } if (a.inf) { t %= 1; SELF.moving = true; } else if (t >= 1) { if (!a.fwd) continue; t = 1; } else SELF.moving = true;
+    let t = (now - a.t0 - a.delay) / (a.dur || 1); if (a.inf && (view.reduce || !gfx().on.ui) && !/spin/.test(a.name)) continue;
+    if (t < 0) { SELF.moving = true; if (!a.fwd) continue; t = 0; } if (a.inf) { t %= 1; SELF.moving = /spin/.test(a.name) ? true : SELF.moving || 'slow'; } else if (t >= 1) { if (!a.fwd) continue; t = 1; } else SELF.moving = true;
     const F = SELF.sheet.frames[a.name];
     for (const k of ['transform', 'opacity', 'box-shadow', 'left', 'right', 'top', 'bottom', 'filter']) {
       let p = null, q = null; for (const f of F) if (f.decl[k] != null) { if (f.at <= t) p = f; else if (!q) q = f; } if (!p && !q) continue;
@@ -96,7 +98,7 @@ function box(M, x, y, w, h, c, mo, C, al, gray, edge) {
   if (sh) for (const s of sh) if (!s.inset && s.col[3]) G.add(M, x, y, w, h, 3, s.col, al, { uv: [s.blur, s.spread, s.x, s.y], r }, C, gray);
   const same = bw[0] === bw[1] && bw[1] === bw[2] && bw[2] === bw[3], sc = same && c.bc[0].join() === c.bc[1].join() && c.bc[1].join() === c.bc[2].join() && c.bc[2].join() === c.bc[3].join(), B = same && sc ? bw[0] : 0;
   const sk = c.skin; let done = false;
-  if (sk) { const m = sk.startsWith('panel') ? 6 : sk === 'gold' || sk === 'gold-shine' ? 7 : 8; if (m === 7 || bg[3] > 0) { G.add(M, x, y, w, h, m, bg, al, { r, bw: Math.max(1, bw[0] || 1), col2: B ? c.bc[0] : [120, 104, 78, 0.55], sf: sk === 'panel' ? 1 : sk === 'gold-shine' && !view.reduce ? 1 : 0, uv: [(x + M[4]) * 0.001, 0, 0, 0] }, C, gray); done = true; if (sk === 'gold-shine' && !view.reduce) SELF.moving = SELF.moving || 'slow'; } }
+  if (sk) { const m = sk.startsWith('panel') ? 6 : sk === 'gold' || sk === 'gold-shine' ? 7 : 8; if (m === 7 || bg[3] > 0) { G.add(M, x, y, w, h, m, bg, al, { r, bw: Math.max(1, bw[0] || 1), col2: B ? c.bc[0] : [120, 104, 78, 0.55], sf: sk === 'panel' ? 1 : sk === 'gold-shine' && !view.reduce && gfx().on.ui ? 1 : 0, uv: [(x + M[4]) * 0.001, 0, 0, 0] }, C, gray); done = true; if (sk === 'gold-shine' && !view.reduce && gfx().on.ui) SELF.moving = SELF.moving || 'slow'; } }
   if (!done) {
     if (bg[3] > 0 || B) G.add(M, x, y, w, h, 0, bg, al, { r, bw: c.grads ? 0 : B, col2: B ? c.bc[0] : null, sf: c.dash ? 1 : 0 }, C, gray);
     if (c.grads && !c.bgt) for (let i = c.grads.length - 1; i >= 0; i--) { const g = c.grads[i]; G.add(M, x, y, w, h, g.kind === 'linear' ? 4 : 5, [255, 255, 255, 1], al, { r, bw: i === 0 ? B : 0, col2: B ? c.bc[0] : null, uv: g.kind === 'linear' ? [Math.sin(g.ang), -Math.cos(g.ang), G.rampOf(g), 0] : [g.at[0], g.at[1], G.rampOf(g), 0] }, C, gray); }
@@ -111,7 +113,7 @@ export function text(M, x, y, g, xs, f, col, al, C, gray, tsh, tn) {
     for (let i = 0; i < g.length; i++) {
       if (g[i] === ' ') continue; const e = G.gl1(f, g[i], sc); if (!e) return;
       let px = x + xs[i] + dx, py = y + dy; if (plain) { px = Math.round((M[4] + px) * D) / D - M[4]; py = Math.round((M[5] + py) * D) / D - M[5]; }
-      G.add(M, px + e.ox / sc, py + e.oy / sc, e.w / sc, e.h / sc, 1, tn && !mono ? tn(xs[i]) : cc, a, { uv: [e.u0, e.v0, e.u1, e.v1], tex: e.p, sf: e.color && !mono ? 1 : 0 }, C, gray);
+      G.add(M, px + e.ox / sc, py + e.oy / sc, e.w / sc, e.h / sc, 1, mono ? cc : tn ? tn(xs[i]) : e.ic ? iconTint(cc) : cc, a, { uv: [e.u0, e.v0, e.u1, e.v1], tex: e.p, sf: e.color && !mono ? 1 : 0 }, C, gray);
     }
   };
   if (tsh) for (let i = tsh.length - 1; i >= 0; i--) { const s = tsh[i]; if (!s.blur) put(s.x, s.y, s.col, al, true); else { const b = s.blur * 0.38; for (let k = 0; k < 10; k++) { const t = k * 2.4, q = b * Math.sqrt((k + 0.5) / 10) * 1.5; put(s.x + Math.cos(t) * q, s.y + Math.sin(t) * q, s.col, al * 0.2, true); } } }

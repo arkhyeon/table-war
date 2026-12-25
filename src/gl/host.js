@@ -7,6 +7,7 @@ import './layout.js';
 import { paint, hit, build } from './paint.js';
 import { Gpu } from './gpu.js';
 import { resetFonts } from './text.js';
+import { uiDpr, restMs, onGfx } from '../gfx.js';
 import titleFont from './fonts/song-myung.woff2?inline';
 
 const D = globalThis.document, Win = globalThis.window;
@@ -45,7 +46,7 @@ SELF.onDirty = need;
 const stat = { n: 0, ms: 0, max: 0 };
 function frame() {
   raf = 0; glides(); SELF.dirtyPaint = false; const t0 = performance.now(); const more = paint(gpu); const ms = performance.now() - t0; stat.n++; stat.ms += ms; stat.max = Math.max(stat.max, ms);
-  if (more === 'slow' && !SELF.dirtyPaint) { clearTimeout(slowT); slowT = setTimeout(need, 50); } else if (more || SELF.dirtyPaint || moving.size) need();
+  if (more === 'slow' && !SELF.dirtyPaint) { clearTimeout(slowT); slowT = setTimeout(need, Math.max(45, restMs())); } else if (more || SELF.dirtyPaint || moving.size) need();
 }
 // 부드럽게 굴리기
 const moving = new Map();
@@ -176,7 +177,7 @@ export const getComputedStyle = (n) => { ensure(); return { cursor: n.cs?.cursor
 
 // ── 시작 ──
 function measure() {
-  view.w = Win.innerWidth; view.h = Win.innerHeight; view.dpr = Math.min(3, Win.devicePixelRatio || 1); const q = (s) => Win.matchMedia?.(s).matches; view.coarse = !!q('(pointer: coarse)'); view.hover = !q('(hover: none)'); view.reduce = !!q('(prefers-reduced-motion: reduce)');
+  view.w = Win.innerWidth; view.h = Win.innerHeight; view.dpr = uiDpr(); const q = (s) => Win.matchMedia?.(s).matches; view.coarse = !!q('(pointer: coarse)'); view.hover = !q('(hover: none)'); view.reduce = !!q('(prefers-reduced-motion: reduce)');
   const p = D.createElement('div'); p.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'; D.body.append(p); const c = Win.getComputedStyle(p); view.sat = parseFloat(c.paddingTop) || 0; view.sar = parseFloat(c.paddingRight) || 0; view.sab = parseFloat(c.paddingBottom) || 0; view.sal = parseFloat(c.paddingLeft) || 0; p.remove();
 }
 export function start(app, css) {
@@ -194,7 +195,7 @@ export function start(app, css) {
   L('pointerdown', (e) => { try { glcv.setPointerCapture(e.pointerId); } catch { /* */ } }); L('mousedown', (e) => { e.preventDefault(); Win.focus(); }); const refocus = () => { const x = SELF.focus?.edit?.el; if (x && D.activeElement !== x) x.focus({ preventScroll: true }); }; L('click', refocus); L('touchend', refocus); // 누름이 끝난 뒤 브라우저가 초점을 가져가지 않게 (아이폰은 이때 불러야 자판이 뜸)
   L('contextmenu', (e) => { e.preventDefault(); fire('contextmenu', hit(e.clientX, e.clientY), e); });
   L('wheel', (e) => { e.preventDefault(); const n = hit(e.clientX, e.clientY), k = scroller(n, e.deltaX, e.deltaY); if (k) { const u = e.deltaMode === 1 ? 30 : 1; k.scrollTo(k.sx + e.deltaX * u, k.sy + e.deltaY * u); } else fire('wheel', n, e); }, { passive: false });
-  Win.addEventListener('keydown', key, true); const rs = () => { measure(); resheet(); need(); }; Win.addEventListener('resize', rs); Win.addEventListener('orientationchange', () => setTimeout(rs, 200));
+  Win.addEventListener('keydown', key, true); const rs = () => { measure(); resheet(); need(); }; Win.addEventListener('resize', rs); onGfx(() => { if (view.dpr !== uiDpr()) rs(); else dirty(); }); Win.addEventListener('orientationchange', () => setTimeout(rs, 200));
   try { const ff = new FontFace('TW Title', `url(${titleFont})`); ff.load().then(() => { D.fonts.add(ff); resetFonts(); gpu.clearGlyphs(); resheet(); }).catch(() => {}); } catch { /* 글꼴이 없어도 기본 글꼴로 */ }
   const r = R.createContainer(box, ConcurrentRoot, null, false, null, '', (e) => console.error(e), null); R.updateContainer(app, r, null, null);
   // 시험·점검용 창구

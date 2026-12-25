@@ -101,13 +101,13 @@ export class Gpu {
     const fs = f.fs * scale, pad = 2, cx = this.sx; const W0 = Math.min(256, Math.ceil(fs * 2.2) + pad * 2), H = Math.min(256, Math.ceil((f.asc + f.desc) * scale * 1.05) + pad * 2 + 2); cx.font = fontStr(fs, f.fw, f.it, f.ff);
     const ic = iconOf(g), sz = Math.min(250, Math.round(fs * ICON_W * 0.94)); let mt = cx.measureText(g); if (ic) mt = { actualBoundingBoxLeft: 0, actualBoundingBoxRight: sz + 1 }; const left = Math.ceil(Math.max(0, mt.actualBoundingBoxLeft || 0)), w = Math.max(1, Math.min(W0, 256, left + Math.ceil(Math.max(mt.actualBoundingBoxRight || 0, 1)) + pad * 2)), asc = Math.ceil(f.asc * scale) + pad;
     cx.clearRect(0, 0, w + 2, H + 2); cx.fillStyle = '#fff'; cx.textBaseline = 'alphabetic'; if (ic) drawIcon(cx, ic, left + pad, Math.max(0, asc - fs * 0.36 - sz / 2), sz); else cx.fillText(g, left + pad, asc);
-    const d = cx.getImageData(0, 0, w, H), a = d.data; let color = !!ic; if (!ic) for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 60 && (Math.abs(a[i] - a[i + 1]) > 24 || Math.abs(a[i + 1] - a[i + 2]) > 24)) { color = true; break; }
+    const d = cx.getImageData(0, 0, w, H), a = d.data; let color = false; if (!ic) for (let i = 0; i < a.length; i += 4) if (a[i + 3] > 60 && (Math.abs(a[i] - a[i + 1]) > 24 || Math.abs(a[i + 1] - a[i + 2]) > 24)) { color = true; break; }
     if (this.gpage < 0) { this.gpage = 0; this.grow(this.page[0]); }
     let r = this.spot(this.page[this.gpage], w + 1, H + 1);
     if (!r && this.gpage < 2) { this.gpage++; this.grow(this.page[this.gpage]); r = this.spot(this.page[this.gpage], w + 1, H + 1); }
     if (!r) { this.full = true; return null; }
     const gl = this.gl, B = this.big; gl.activeTexture(gl.TEXTURE0 + this.gpage); gl.texSubImage2D(gl.TEXTURE_2D, 0, r[0], r[1], w, H, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(a.buffer));
-    e = { p: this.gpage, u0: r[0] / B, v0: r[1] / B, u1: (r[0] + w) / B, v1: (r[1] + H) / B, w, h: H, ox: -left - pad, oy: -asc, color }; m.set(g, e); return e;
+    e = { p: this.gpage, u0: r[0] / B, v0: r[1] / B, u1: (r[0] + w) / B, v1: (r[1] + H) / B, w, h: H, ox: -left - pad, oy: -asc, color, ic: !!ic }; m.set(g, e); return e;
   }
   clearGlyphs() { this.gen = (this.gen || 0) + 1; this.full = false; this.gpage = 0; this.grow(this.page[0]); }
   image(key, src, w, h, crop) { // 그림을 화면 크기로 줄여 담음
