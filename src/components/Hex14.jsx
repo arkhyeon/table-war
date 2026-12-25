@@ -692,8 +692,8 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const [moreOpen, setMoreOpen] = useState(false); // 폰: 위 막대의 소리·속도·나가기 버튼을 ⋯ 메뉴로 접어 둠
   useEffect(() => { if (!moreOpen) return undefined; const off = (e) => { if (!e.target.closest?.('.tb-btns, .tb-more')) setMoreOpen(false); }; window.addEventListener('pointerdown', off, true); return () => window.removeEventListener('pointerdown', off, true); }, [moreOpen]);
   const [tourOn, setTourOn] = useState(false); // 가이드 투어 (첫 판에 저절로, 도움말에서 다시)
-  const [sheetH, setSheetH] = useState(() => { try { return +localStorage.getItem('tw-sheetH') || 40; } catch { return 40; } }); // 폰 바텀시트 높이(vh)
-  useEffect(() => { try { localStorage.setItem('tw-sheetH', String(Math.round(sheetH))); } catch { /* 무시 */ } }, [sheetH]);
+  const [sheetH, setSheetH] = useState(() => { try { return +localStorage.getItem('tw-sheetH2') || 55; } catch { return 55; } }); // 폰 바텀시트 높이(vh)
+  useEffect(() => { try { localStorage.setItem('tw-sheetH2', String(Math.round(sheetH))); } catch { /* 무시 */ } }, [sheetH]);
   const [pickG, setPickG] = useState([]);
   const [amt, setAmt] = useState(0);
   const [draftAmt, setDraftAmt] = useState(0);
@@ -1158,17 +1158,19 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         if (pri > 0 && placed.some(([x, y, w, h]) => Math.abs(x - cx) * 2 < w + tw && y < ly - fs * 0.85 + bh && ly - fs * 0.85 < y + h)) continue;
         placed.push([cx, ly - fs * 0.85, tw, bh]);
         const x0 = cx - tw / 2;
-        ctx.fillStyle = 'rgba(20,16,12,0.84)';
+        const own = c.owner === pid; // 내 성은 밝은 이름판에 금색 테두리 (작은 폰 화면에서도 한눈에)
+        ctx.fillStyle = own ? '#fff0c4' : 'rgba(20,16,12,0.84)';
         ctx.beginPath(); ctx.roundRect(x0, ly - fs * 0.85, tw, fs * 1.2, fs * 0.25); ctx.fill();
+        if (own) { ctx.strokeStyle = '#e09a1f'; ctx.lineWidth = Math.max(fs * 0.12, px); ctx.stroke(); }
         ctx.fillStyle = col;
         ctx.fillRect(x0, ly - fs * 0.85, fs * 0.22, fs * 1.2);
         ctx.textAlign = 'left';
         ctx.font = `bold ${fs}px sans-serif`;
-        ctx.fillStyle = '#fff';
+        ctx.fillStyle = own ? '#2a1a06' : '#fff';
         ctx.fillText(label, x0 + fs * 0.35, ly + fs * 0.12);
         if (showN) {
           ctx.font = `bold ${fs * 0.82}px sans-serif`;
-          ctx.fillStyle = c.owner === pid ? '#bff0b0' : '#ffe9a8';
+          ctx.fillStyle = own ? '#1f6b2a' : '#ffe9a8';
           ctx.fillText(num, x0 + fs * 0.35 + nw + fs * 0.4, ly + fs * 0.1);
         }
         ctx.textAlign = 'center';
@@ -1345,18 +1347,24 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       ctx.fillStyle = '#5fb0ff';
       if (!u.outlaw) ctx.fillRect(cx - bw / 2, cy + sz * 1.0, bw * Math.min(1, u.morale / 100), sz * 0.25); // 도적은 사기 막대 없음
       const mineU = u.nation === pid;
-      const lab = mineU || on || k * sz > 7 ? `${g?.name || ''} ${numOf(u.nation, u.tile, u.troops)}` : numOf(u.nation, u.tile, u.troops);
+      let lab = mineU || on || k * sz > 7 ? `${g?.name || ''} ${numOf(u.nation, u.tile, u.troops)}` : numOf(u.nation, u.tile, u.troops);
       ctx.font = `bold ${fs * 0.78}px sans-serif`;
-      const lw = textW(lab, fs * 0.78) + fs * 0.4, lh = fs, ly0 = top - fs * 1.05;
-      const hitC = placed.some(([x, y, w, h]) => Math.abs(x - cx) * 2 < w + lw && y < ly0 + lh && ly0 < y + h);
+      let lw = textW(lab, fs * 0.78) + fs * 0.4, dy = 0;
+      const lh = fs, ly0 = top - fs * 1.05;
+      const hit = (d) => placed.some(([x, y, w, h]) => Math.abs(x - cx) * 2 < w + lw && y < ly0 + d + lh && ly0 + d < y + h);
+      let hitC = hit(0);
+      if (hitC && (mineU || on)) {
+        const under = cy + sz * 1.3 + fs * 0.1 - ly0; // 병력·사기 막대 아래
+        if (!hit(under)) { dy = under; hitC = false; } else if (!on) { lab = numOf(u.nation, u.tile, u.troops); lw = textW(lab, fs * 0.78) + fs * 0.4; }
+      }
       const free = on || (!labels.some(([lx, ly, w]) => Math.abs(lx - cx) * 2 < (w || lw) + lw && Math.abs(ly - top) < lh) && (mineU || !hitC));
       if (k * sz > 4.5 && free) {
         labels.push([cx, top, lw]);
         ctx.strokeStyle = '#111';
         ctx.lineWidth = fs * 0.22;
         ctx.fillStyle = '#fff';
-        ctx.strokeText(lab, cx, top - fs * 0.35);
-        ctx.fillText(lab, cx, top - fs * 0.35);
+        ctx.strokeText(lab, cx, top - fs * 0.35 + dy);
+        ctx.fillText(lab, cx, top - fs * 0.35 + dy);
       }
     }
     ctx.globalAlpha = 1;
@@ -2108,9 +2116,10 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     if (list.some((n) => n.icon === '⚠️')) buzz(BUZZ.threat); // 적이 새로 내 성을 노림
     const now = performance.now();
     for (const n of list) if (n.tile != null) pulses.current.push({ tile: n.tile, t0: now, col: n.tone === 'good' ? '#8fe08a' : n.tone === 'bad' ? '#ff6b5a' : '#ffd166' });
-    setNews((v) => { const old = v.filter((x) => !list.some((n) => n.text === x.text)); return [...list.map((n) => ({ ...n, id: ++newsId.current, at: Date.now() })), ...old].slice(0, window.innerWidth <= 760 ? 3 : 5); }); // 같은 소식은 새 것으로 바꿈
+    const rep = list.some((n) => n.report); // 새 순 결과가 나오면 지난 순 소식은 치움 (폰 지도를 가리지 않게)
+    setNews((v) => { const old = v.filter((x) => !(rep && (x.report || isPhone())) && !list.some((n) => n.text === x.text)); return [...list.map((n) => ({ ...n, id: ++newsId.current, at: Date.now() })), ...old].slice(0, isPhone() ? 2 : 5); }); // 같은 소식은 새 것으로 바꿈
   };
-  useEffect(() => { if (!news.length) return; const id = setInterval(() => setNews((v) => v.filter((n) => Date.now() - n.at < 15000)), 1000); return () => clearInterval(id); }, [news.length]);
+  useEffect(() => { if (!news.length) return; const id = setInterval(() => setNews((v) => v.filter((n) => Date.now() - n.at < (isPhone() ? 8000 : 15000))), 1000); return () => clearInterval(id); }, [news.length]);
   // ── 가이드 투어 단계: 실제 화면을 비추며 한 판의 흐름을 설명 ──
   const capC = game.castles.find((c) => c.owner === pid && c.capital) || game.castles.find((c) => c.owner === pid);
   const mapRect = (tile, w = 150, h = 120) => () => { const r = wrap.current?.getBoundingClientRect(); if (!r || tile == null) return null; const [x, y] = window.__h14?.screenOf(tile, 1) || [0, 0]; return { left: Math.max(r.left, x - w / 2), top: Math.max(r.top, y - h / 2), width: w, height: h }; };
@@ -2125,7 +2134,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     { title: '🏯 성 정보', target: '.h14-panel .stat-tiles', before: () => { if (!(sel?.type === 'castle' && game.castles[sel.id]?.owner === pid) && capC) goTo(capC); setSheet(true); }, body: <>수비병·성벽·인구·수입이 한눈에. 인구를 뽑아 징병하면 그만큼 금 수입이 줄어요(바닥나면 절반).</> },
     { title: '⚔️ 출진', target: '.h14-panel .big-act', before: () => { if (!(sel?.type === 'castle' && game.castles[sel.id]?.owner === pid) && capC) goTo(capC); setSheet(true); }, wait: () => sortieOpen, doIt: '「⚔️ 출진」을 누르세요', body: <>출진은 장수(최대 3명)가 병사를 데리고 성 밖으로 나가는 거예요. 전쟁은 결국 <b>병사 수</b> 싸움이에요.</> },
     { title: '🧑‍✈️ 장수 고르고 내보내기', target: (n) => { const go = document.querySelector('.sortie-go'); if (n < 3) go?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return (go?.parentElement || document.querySelector('.h14-panel .act-card'))?.getBoundingClientRect(); }, before: () => { tourBase.current.units = myUnitN; setSheet(true); if (!sortieOpen) setSortieOpen(true); }, wait: () => myUnitN > (tourBase.current.units ?? myUnitN), doIt: '장수를 고르고 아래 「출진」을 누르세요', body: <>무력·통솔이 높은 장수가 잘 싸워요. 장수가 많을수록(최대 3명) 더 많은 병사를 데려가고 공·방이 오릅니다. 막대로 데려갈 병사 수를 정해요.</> },
-    { title: '🎯 적 성 공략', target: foeC ? mapRect(foeC.tile, 170, 130) : null, before: () => { setSheet(false); focusOn(foeC?.tile); if (sel?.type !== 'unit' || game.units.find((u) => u.id === sel.id)?.nation !== pid) { const mine = game.units.filter((u) => u.nation === pid && !u.order); if (mine.length) setSel({ type: 'unit', id: mine[mine.length - 1].id }); } }, wait: () => game.units.some((u) => u.nation === pid && u.order && (u.order.kind !== 'castle' || game.castles[u.order.id]?.owner !== pid)), doIt: foeC ? `부대가 골라진 채로 ${foeC.name} 성(${game.nations[foeC.owner]?.name})을 누르세요` : '지도에서 갈 곳을 누르세요', body: <>부대(깃발)를 고른 뒤 지도를 누르면: 빈 땅은 <b>이동</b>, 적 부대는 <b>공격</b>, 적 성은 <b>공략</b>. 진로 끝 <b>○일</b>이 도착 예정일이고, 지나간 칸은 내 땅이 됩니다.</> },
+    { title: '🎯 적 성 공략', target: foeC ? mapRect(foeC.tile, 170, 130) : null, before: () => { setSortieOpen(false); setSheet(false); focusOn(foeC?.tile); if (sel?.type !== 'unit' || game.units.find((u) => u.id === sel.id)?.nation !== pid) { const mine = game.units.filter((u) => u.nation === pid && !u.order); if (mine.length) setSel({ type: 'unit', id: mine[mine.length - 1].id }); } }, wait: () => game.units.some((u) => u.nation === pid && u.order && (u.order.kind !== 'castle' || game.castles[u.order.id]?.owner !== pid)), doIt: foeC ? `부대가 골라진 채로 ${foeC.name} 성(${game.nations[foeC.owner]?.name})을 누르세요` : '지도에서 갈 곳을 누르세요', body: <>부대(깃발)를 고른 뒤 지도를 누르면: 빈 땅은 <b>이동</b>, 적 부대는 <b>공격</b>, 적 성은 <b>공략</b>. 진로 끝 <b>○일</b>이 도착 예정일이고, 지나간 칸은 내 땅이 됩니다.</> },
     { title: '▶ 시간 진행', target: '.end-turn-box', before: () => { tourBase.current.day = nowDay; setSheet(false); }, wait: () => nowDay > (tourBase.current.day ?? nowDay) && !playing, doIt: '「하루 진행」을 눌러 보세요', body: <>누를 때마다 모든 나라가 하루씩 동시에 움직여요. <b>－/＋</b>로 한 번에 며칠(최대 10일), <b>⏩ 순 끝까지</b>는 이번 순 끝까지. PC는 <kbd>Space</kbd>.</> },
     { title: '✅ 할 일 목록', target: '.todo-btn', body: <>위험한 성, 멈춘 부대, 등용할 인재, 끝나가는 약조, 빈 담당처럼 <b>챙길 일</b>을 모아 줘요. 줄을 누르면 그곳으로, 버튼으로 바로 처리. 새 순이 되면 이 버튼이 반짝여요.</> },
     { title: '📋 세력·외교·인재 탭', target: '.tabs-top', before: () => { setSel(null); setTab('home'); setSheet(true); }, body: <><b>세력</b>: 빠른 작업·내 성 표·정책 · <b>외교</b>: 정전·동맹·친선 · <b>인재</b>: 장수 목록·등용·포로 · <b>기록</b>: 지난 소식. PC는 <kbd>1</kbd>~<kbd>5</kbd>.</> },
@@ -2135,6 +2144,19 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   useEffect(() => { if (booted && game.tutorial && !game.spectator) setTourOn(true); }, [booted]); // eslint-disable-line react-hooks/exhaustive-deps
   // 튜토리얼 동안은 사신·사건 창을 띄우지 않음 (설명에만 집중) — 그리기 전에 비워서 깜박이지 않게
   useLayoutEffect(() => { if (game.tutorial && tourOn && (game.inbox?.length || game.eventsQ?.length)) setGame((g) => ({ ...g, inbox: [], eventsQ: [] })); }, [game, tourOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!sheet || !isPhone() || !sel || (sel.type !== 'castle' && sel.type !== 'unit')) return;
+    const id = setTimeout(() => {
+      const el = wrap.current, v = view.current, pn = document.querySelector('.h14-panel.open');
+      const tile = sel.type === 'castle' ? game.castles[sel.id]?.tile : game.units.find((u) => u.id === sel.id)?.tile;
+      if (!el || !v || !pn || tile == null) return;
+      const seen = pn.getBoundingClientRect().top - el.getBoundingClientRect().top, y = grid.center(tile)[1];
+      const at = (y - v.y) * v.k;
+      if (seen < 60 || (at > 50 && at < seen - 40)) return;
+      v.y = y - seen / 2 / v.k; draw();
+    }, 240);
+    return () => clearTimeout(id);
+  }, [sheet, sel?.type, sel?.id]);
   const goTo = (c) => {
     const el = wrap.current, v = view.current;
     if (!el || !v) return;
@@ -2804,14 +2826,14 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         </div>
         <button className="icon tb-more" aria-label="메뉴 (저장·소리·속도·나가기)" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>⋯</button>
         <div className="tb-btns" onClick={(e) => e.stopPropagation()}>
-          {!game.tutGame && <button className="icon" title="저장·불러오기" disabled={playing} onClick={() => { setMoreOpen(false); setSavesOpen(true); }}>💾</button>}
-          <button className="icon" title="배경음악" onClick={() => { unlockAudio(); setAudio('bgm', !aud.bgm); setAud(audioOpt()); }}>{aud.bgm ? '🎵' : '🔇'}</button>
-          <button className="icon" title="효과음" onClick={() => { unlockAudio(); setAudio('sfx', !aud.sfx); setAud(audioOpt()); }}>{aud.sfx ? '🔔' : '🔕'}</button>
-          <button className="icon" title={stopIdle ? "순 끝까지 넘길 때 내 부대가 도착하면 멈춤 (켬)" : "순 끝까지 넘길 때 부대가 도착해도 멈추지 않음 (끔)"} style={{ opacity: stopIdle ? 1 : 0.45 }} onClick={() => setStopIdle((v) => { try { localStorage.setItem('h14.stopIdle', v ? '0' : '1'); } catch {} return !v; })}>⏸️</button>
-          <button className="icon" title={motion ? '날씨·깃발 움직임 효과 (켬) — 끄면 배터리·발열이 줄어요' : '날씨·깃발 움직임 효과 (끔)'} aria-pressed={motion} style={{ opacity: motion ? 1 : 0.45 }} onClick={() => { const v = !motion; setPref('motion', v); setMotion(v); }}>🌦️</button>
-          {canVibrate() && <button className="icon" title={vibe ? '진동 알림 (켬) — 성을 얻거나 잃을 때, 적이 내 성을 노릴 때' : '진동 알림 (끔)'} aria-pressed={vibe} style={{ opacity: vibe ? 1 : 0.45 }} onClick={() => { const v = !vibe; setPref('vibe', v); setVibe(v); if (v) buzz(60); }}>📳</button>}
-          <button className="icon" title="진행 속도" onClick={() => setSpeed((v) => (v > 250 ? 170 : 420))}>{speed > 250 ? '▶' : '⏩'}</button>
-          <button className="icon" title="나가기" onClick={onExit}>🚪</button>
+          {!game.tutGame && <button className="icon" title="저장·불러오기" disabled={playing} onClick={() => { setMoreOpen(false); setSavesOpen(true); }}>💾<span className="tb-lb">저장·불러오기</span></button>}
+          <button className="icon" title="배경음악" onClick={() => { unlockAudio(); setAudio('bgm', !aud.bgm); setAud(audioOpt()); }}>{aud.bgm ? '🎵' : '🔇'}<span className="tb-lb">배경음악 {aud.bgm ? '켬' : '끔'}</span></button>
+          <button className="icon" title="효과음" onClick={() => { unlockAudio(); setAudio('sfx', !aud.sfx); setAud(audioOpt()); }}>{aud.sfx ? '🔔' : '🔕'}<span className="tb-lb">효과음 {aud.sfx ? '켬' : '끔'}</span></button>
+          <button className="icon" title={stopIdle ? "순 끝까지 넘길 때 내 부대가 도착하면 멈춤 (켬)" : "순 끝까지 넘길 때 부대가 도착해도 멈추지 않음 (끔)"} style={{ opacity: stopIdle ? 1 : 0.45 }} onClick={() => setStopIdle((v) => { try { localStorage.setItem('h14.stopIdle', v ? '0' : '1'); } catch {} return !v; })}>⏸️<span className="tb-lb">도착하면 멈춤 {stopIdle ? '켬' : '끔'}</span></button>
+          <button className="icon" title={motion ? '날씨·깃발 움직임 효과 (켬) — 끄면 배터리·발열이 줄어요' : '날씨·깃발 움직임 효과 (끔)'} aria-pressed={motion} style={{ opacity: motion ? 1 : 0.45 }} onClick={() => { const v = !motion; setPref('motion', v); setMotion(v); }}>🌦️<span className="tb-lb">움직임 효과 {motion ? '켬' : '끔'}</span></button>
+          {canVibrate() && <button className="icon" title={vibe ? '진동 알림 (켬) — 성을 얻거나 잃을 때, 적이 내 성을 노릴 때' : '진동 알림 (끔)'} aria-pressed={vibe} style={{ opacity: vibe ? 1 : 0.45 }} onClick={() => { const v = !vibe; setPref('vibe', v); setVibe(v); if (v) buzz(60); }}>📳<span className="tb-lb">진동 {vibe ? '켬' : '끔'}</span></button>}
+          <button className="icon" title="진행 속도" onClick={() => setSpeed((v) => (v > 250 ? 170 : 420))}>{speed > 250 ? '▶' : '⏩'}<span className="tb-lb">속도 {speed > 250 ? '보통' : '빠름'}</span></button>
+          <button className="icon" title="나가기" onClick={onExit}>🚪<span className="tb-lb">나가기</span></button>
         </div>
       </div>
       <CModal open={savesOpen} title="💾 저장·불러오기" onClose={() => setSavesOpen(false)}>
@@ -3114,7 +3136,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
               const up = (ev) => {
                 window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
                 const h = h0 - ((ev.clientY - y0) / window.innerHeight) * 100;
-                if (!moved) setSheetH(h0 > 40 ? 28 : 60);
+                if (!moved) setSheetH(h0 > 65 ? 55 : 80);
                 else if (h < 12) { setSheet(false); setSheetH(h0); }
               };
               window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);

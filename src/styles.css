@@ -440,7 +440,7 @@ button.ord-row:hover:not(:disabled) { background: var(--panel2); }
 /* ── 폰 화면 정리 (v90) ── */
 @media (max-width: 760px) {
   /* 아래 진행 버튼: 화면 맨 아래 한 줄 막대, 글자는 한 줄로 */
-  .end-turn-box { left: 0; right: 0; bottom: 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 6px; background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 1px solid var(--line2); }
+  .end-turn-box { left: 0; right: 0; bottom: 0; padding: 6px 8px calc(6px + var(--sab)); gap: 6px; background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 1px solid var(--line2); }
   .end-turn-box > button { white-space: nowrap; }
   .end-turn-box > button.sm { flex: 0 0 auto; padding: 10px 12px; font-size: 13px; }
   .end-turn-box .end-turn { flex: 1; padding: 11px 10px; font-size: 15px; }
@@ -775,7 +775,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .h14-panel .tabs-top { top: 30px; margin-top: -4px; }
   /* 시트를 보는 동안엔 진행 막대를 숨김 (진행할 땐 어차피 지도를 봄) */
   .h14.sheet-open .end-turn-box { display: none; }
-  .h14.sheet-open .h14-panel { bottom: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .h14.sheet-open .h14-panel { bottom: 0; padding-bottom: calc(12px + var(--sab)); }
   /* 알림(계략 결과 등): 시트에 가려지지 않게 화면 위쪽에 */
   .h14 .h14-map .toast { position: fixed; top: 48px; bottom: auto; z-index: 60; max-width: calc(100% - 24px); text-align: center; }
 }
@@ -793,7 +793,7 @@ body:has(.cmodal-bg) .modal-bg:not(.cmodal-bg) { z-index: 90; } /* 작업 창 �
 .cmodal-body { padding: 10px 14px 14px; overflow: auto; }
 .cmodal-body > .card { background: transparent !important; border: 0; padding: 0; box-shadow: none; }
 @media (max-width: 760px) {
-  .cmodal { width: 100%; max-height: 82vh; border-radius: 20px 20px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .cmodal { width: 100%; max-height: 82vh; border-radius: 20px 20px 0 0; padding-bottom: var(--sab); }
   .act-grid { gap: 5px; }
   .act-tile { padding: 8px 8px; font-size: 12.5px; }
 }
@@ -863,4 +863,74 @@ b.hl, .hl { color: var(--accent, #ffb347); }
 @media (hover: none) { button, [role="button"], .pill { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }
 
 /* 잠깐 뜨는 알림 (오프라인 준비 끝, 저장 실패) */
-.app-toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 9999; padding: 10px 16px; border-radius: 12px; background: #1b1d22; color: #fff; border: 1px solid #4a4f5a; font-size: 14px; line-height: 1.45; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; pointer-events: none; }
+.app-toast { position: fixed; left: 50%; bottom: calc(20px + var(--sab)); transform: translateX(-50%); z-index: 9999; padding: 10px 16px; border-radius: 12px; background: #1b1d22; color: #fff; border: 1px solid #4a4f5a; font-size: 14px; line-height: 1.45; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; pointer-events: none; }
+
+/* ───────── 폰 맞춤 ─────────
+   노치·홈 막대 여백, 손가락으로 누르기 좋은 크기(40px 안팎), 읽기 좋은 글자(12px 이상) */
+:root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px); }
+#root { box-sizing: border-box; padding: var(--sat) var(--sar) 0 var(--sal); }
+button { touch-action: manipulation; }
+.tb-lb { display: none; }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  body { overscroll-behavior: none; }
+  /* 16px보다 작으면 아이폰이 입력칸을 누를 때 화면을 확대해 버림 */
+  input:not([type='range']):not([type='checkbox']):not([type='radio']), select, textarea { font-size: 16px !important; min-height: 40px; }
+  input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; }
+  input[type='range'] { min-height: 32px; }
+  button.sm { min-height: 40px; padding: 8px 12px; font-size: 13px; }
+  button.xs { min-height: 36px; min-width: 36px; padding: 6px 10px; font-size: 12.5px; }
+  .gen-row button.xs, .job-cand button { min-height: 36px; min-width: 40px; padding: 6px 10px; }
+  .gsort { gap: 5px; } .gsort .xs { flex: 1 1 auto; min-height: 36px; padding: 6px 4px; }
+  .seg button { min-height: 40px; }
+  .help-q { position: relative; width: 22px; height: 22px; min-width: 22px; }
+  .help-q::after { content: ''; position: absolute; inset: -9px; }
+  summary { padding: 8px 0; }
+  .city-table td { padding: 9px 4px; } .city-table th { padding: 8px 4px; font-size: 12px; }
+  .pol-row { padding: 8px 0; }
+  .map-ctrl { gap: 8px; } .map-ctrl button { width: 46px; height: 46px; font-size: 20px; }
+  .cmodal-x { min-width: 44px; min-height: 44px; font-size: 16px; }
+  .cmodal-head { padding: 6px 6px 6px 14px; font-size: 16px; }
+  /* 글자 */
+  .h14-panel small, .modal small, .h14-todo small, .h14-over small, .h14-panel .muted small, .tb-stats small { font-size: 12px; }
+  [style*='font-size: 11px'], [style*='font-size: 12px'] { font-size: 13px !important; }
+  [style*='font-size: 12.5px'] { font-size: 13.5px !important; }
+  .stat-tiles small, .stat-tiles.two b i, .qa small, .act-tile small, .job-eff small, .pol-row .pol-tx small, .job-badge, .offer-badge, .pact-pill { font-size: 12px; }
+  .stat-tiles b { font-size: 15px; }
+  .gen-line, .gen-main .gen-line .stats, .gen-top small, .trait, .job-eff1, .job-none { font-size: 12.5px; }
+  .city-table, .job-eff, .pol-row, .trait-row, .log-line, .h14-orders, .tip-more, .tip-more > div, .sec-h, .oo-kind, .todo-tx small { font-size: 13px; }
+  .act-tile, .qa, .oo-desc, .job-cand, .offer-opt { font-size: 13.5px; }
+  .act-tile, .qa { min-height: 54px; }
+  .todo-gl, .todo-head .todo-auto { font-size: 12.5px; }
+  .ord-row { min-height: 38px; }
+  .news-card .xs { min-height: 36px; }
+}
+@media (max-width: 760px) {
+  .h14 .h14-top { padding: 3px 3px 3px 8px; }
+  .h14-top .tb-stats .pill { font-size: 12.5px; padding: 4px 5px; } .h14-top .tb-stats .pill small { font-size: 11.5px; } .h14-top .tb-stats { gap: 2px; mask-image: none; -webkit-mask-image: none; }
+  .h14-top .tb-nation { max-width: 56px; }
+  .h14-top .tb-more { width: 38px; height: 38px; font-size: 20px; }
+  .h14-top.more-open .tb-btns { display: grid; grid-template-columns: 1fr 1fr; width: min(340px, calc(100vw - 12px)); gap: 6px; padding: 8px; }
+  .h14-top.more-open .tb-btns button.icon { width: auto; height: 46px; display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 10px; font-size: 18px; }
+  .tb-lb { display: inline; font-size: 13px; white-space: nowrap; }
+  .h14-sheethead { height: 40px; }
+  .h14-sheethead .h14-close { top: 0; right: 4px; width: 44px; height: 40px; min-height: 0; font-size: 17px; }
+  .h14-panel .tabs-top { top: 40px; }
+  .h14-panel .tabs-top button { padding: 8px 2px; min-height: 42px; }
+  .end-turn-box button { min-height: 46px; }
+  .news-stack { bottom: calc(76px + var(--sab)); }
+  .h14-todo { right: 64px; }
+  /* 알림: 시트가 열렸으면 위쪽, 닫혔으면 진행 막대 위 (할 일·부대 안내를 가리지 않게) */
+  .h14 .h14-map .toast { top: calc(52px + var(--sat)); }
+  .h14:not(.sheet-open) .h14-map .toast { top: auto; bottom: calc(72px + var(--sab)); }
+  .modal { padding-bottom: calc(18px + var(--sab)); max-height: calc(92vh - var(--sat)); }
+  .modal.cmodal { padding-bottom: var(--sab); max-height: calc(88vh - var(--sat)); }
+  .setup .start-bar { padding-bottom: calc(10px + var(--sab)); }
+}
+@media (max-width: 374px) { .h14-top .tb-wic { display: none; } }
+@media (max-width: 374px), (pointer: coarse) and (max-height: 500px) { .stat-tiles { gap: 4px; } .stat-tiles > div { padding: 6px 5px; } .stat-tiles small, .stat-tiles.two b i { letter-spacing: -0.04em; } }
+/* 폰을 눕혔을 때: 확대 버튼은 숨기고(두 손가락으로), 진행 버튼은 한 줄 */
+@media (pointer: coarse) and (max-height: 500px) {
+  .map-ctrl .zoom-btn { display: none; }
+  .end-turn-box .lbl-long { display: none; } .end-turn-box button { white-space: nowrap; }
+}
+@media (max-width: 760px) { .install-card { padding-right: 48px; } .install-card .install-x { top: 0; right: 0; min-width: 44px; min-height: 40px; } }
