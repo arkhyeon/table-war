@@ -1,6 +1,5 @@
 // ───────── 도시·관문 그림: 성벽(톱니)·모서리 망루·성문 누각·안쪽 전각·나라 깃발 ─────────
-// 한 장(가로 W)에 그려 두고 지도에서는 줄여서 씀. 나라 색이 바뀌면 그 색으로 새로 그림
-const cache = new Map();
+// 나라 색이 바뀌면 그 색으로 새로 그림
 
 // 기와지붕: 처마 끝이 살짝 들린 지붕 (가운데 x, 처마 높이 y, 너비 w, 높이 h)
 function roof(ctx, x, y, w, h, col, edge = '#1e1a16') {
@@ -121,17 +120,5 @@ function drawPass(ctx, W, col) {
   flag(ctx, R - W * 0.04, base - wallH, W * 0.22, col);
 }
 
-export function citySprite(kind, capital, col, px = 160) {
-  const key = `${kind}|${capital ? 1 : 0}|${col}|${px}`;
-  let cv = cache.get(key);
-  if (!cv) {
-    cv = document.createElement('canvas');
-    cv.width = cv.height = px;
-    const ctx = cv.getContext('2d');
-    ctx.lineJoin = 'round';
-    if (kind === 'pass') drawPass(ctx, px, col);
-    else drawCity(ctx, px, col, capital);
-    cache.set(key, cv);
-  }
-  return cv;
-}
+// 지도 붓(WebGL)으로 바로 그림: 크기마다 한 번만 그려 두고 다시 씀
+export const drawCastle = (g, kind, capital, col, x, y, w) => g.drawSprite(`${kind === 'pass' ? 'p' : capital ? 'k' : 'c'}${col}`, 160, (c, W) => (kind === 'pass' ? drawPass(c, W, col) : drawCity(c, W, col, capital)), x, y, w);

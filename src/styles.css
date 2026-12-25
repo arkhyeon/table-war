@@ -922,6 +922,7 @@ button { touch-action: manipulation; }
   /* 알림: 시트가 열렸으면 위쪽, 닫혔으면 진행 막대 위 (할 일·부대 안내를 가리지 않게) */
   .h14 .h14-map .toast { top: auto; bottom: calc(var(--sheet-h) + 12px); }
   .h14:not(.sheet-open) .h14-map .toast { top: auto; bottom: calc(72px + var(--sab)); }
+  .h14:not(.sheet-open) .h14-map:has(.news-card) .toast { bottom: calc(146px + var(--sab)); } /* 소식 카드 위로 */
   .modal { padding-bottom: calc(18px + var(--sab)); max-height: calc(92vh - var(--sat)); }
   .modal.cmodal { padding-bottom: var(--sab); max-height: calc(88vh - var(--sat)); }
   .setup .start-bar { padding-bottom: calc(10px + var(--sab)); }

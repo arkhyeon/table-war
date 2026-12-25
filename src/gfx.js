@@ -2,18 +2,19 @@
 import { pref, setPref } from './prefs.js';
 
 export const LEVELS = [['auto', '자동'], ['low', '저'], ['mid', '중'], ['high', '고']];
-export const LEVEL_DESC = { auto: '이 기기에 맞춰 고르고, 끊기면 알아서 한 단계 내려요', low: '옛날 폰·배터리 아끼기. 해상도를 낮추고 움직임을 멈춰요', mid: '보통 폰. 또렷함은 조금 줄이고 가벼운 움직임만', high: '새 폰·PC. 가장 또렷하고 모든 효과' };
+export const LEVEL_DESC = { auto: '기기에 맞춰 고르고 끊기면 한 단계 내려요', low: '옛날 폰·배터리 아끼기. 해상도를 낮추고 움직임을 멈춰요', mid: '보통 폰. 또렷함은 조금 줄이고 가벼운 움직임만', high: '새 폰·PC. 가장 또렷하고 모든 효과' };
 // [이름, 표시, 설명, 켜지는 가장 가벼운 단계(0 고 · 1 중 · 2 저)]
 export const EFFECTS = [
   ['weather', '비·눈·바람', '날씨가 화면에 내림. 꺼도 날씨의 규칙은 그대로', 1], ['water', '바다·강 물결', '물이 일렁이고 반짝임', 1], ['clouds', '구름 그림자', '땅 위로 구름 그림자가 지나감', 0],
   ['flags', '깃발 흔들림', '부대 깃발이 바람에 흔들림', 1], ['fire', '불·연기·먼지', '공격받는 성의 불길, 행군 먼지', 1], ['fog', '안개 일렁임', '가려진 땅의 안개가 흐름', 0], ['ui', '단추 반짝임', '단추 빛과 알림 깜빡임', 1],
 ];
-const DPR = [2, 1.5, 1.25], DPR_PC = [3, 2, 1.25], DPR_UI = [3, 2, 1.5], FPS = [30, 15, 10];
+const DPR = [2.5, 1.75, 1.25], DPR_PC = [3, 2, 1.25], DPR_UI = [3, 2, 1.5], FPS = [30, 15, 10];
 // 처음 볼 때 기기 짐작: 0 새 기기 · 1 보통 · 2 오래된 기기 (메모리·코어 수·그래픽 칩 이름)
 const guess = (() => {
   try {
     const mem = navigator.deviceMemory || 8, core = navigator.hardwareConcurrency || 8; let gpu = '';
     const gl = document.createElement('canvas').getContext('webgl'); if (gl) { const x = gl.getExtension('WEBGL_debug_renderer_info'); gpu = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); gl.getExtension('WEBGL_lose_context')?.loseContext(); }
+    if (/Apple/i.test(gpu)) return 0; // 아이폰·아이패드·맥은 코어 수를 적게 알려 줘 「중」으로 잘못 짐작했음 (느리면 알아서 내려감)
     if (mem <= 2 || /Adreno.{0,6} [2-4]\d\d\b|Mali-(4|T)|PowerVR.*(SGX|G6|GE8)/i.test(gpu)) return 2;
     return mem <= 4 || core <= 4 || /Adreno.{0,6} (5\d\d|60\d|61\d)\b|Mali-G(31|5[127])|PowerVR/i.test(gpu) ? 1 : 0;
   } catch { return 0; }

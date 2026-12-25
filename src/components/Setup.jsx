@@ -1,5 +1,6 @@
 import { RANKS, rankNations } from '../game/nationRank.js';
-import GfxPanel from './GfxPanel.jsx';
+import GfxPanel, { useGfx } from './GfxPanel.jsx';
+import CModal from './CModal.jsx';
 import { document } from '../gl/host.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BUILD, versionText } from '../version.js';
@@ -38,7 +39,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   const [showSaves, setShowSaves] = useState(false);
   const [cloudHas, setCloudHas] = useState(false); // 클라우드에 저장이 있으면 이어하기 버튼을 보임
   useEffect(() => { let on = true; cloudList(SLOT_COUNT).then((m) => on && setCloudHas(Object.keys(m).length > 0)); return () => { on = false; }; }, []);
-  const [gfxOpen, setGfxOpen] = useState(false);
+  const [gfxOpen, setGfxOpen] = useState(false), G = useGfx();
   const [vibe, setVibe] = useState(() => pref('vibe', true));
   const [rules0, setRules] = useState({ revealMap: true, revealTroops: true, rememberExplored: true, showBattles: true, showArmy: true, histStats: null, difficulty: 'normal' }); // histStats null = 고르지 않음: 역사 판은 역사 능력치, 랜덤 지도는 무작위
   const [names, setNames] = useState({});
@@ -237,7 +238,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
           </span>
         </div>
         <h3>2. 게임 옵션</h3>
-        <div className="setup-gfx"><button aria-expanded={gfxOpen} onClick={() => setGfxOpen((v) => !v)}>⚙️ 그래픽 설정 {gfxOpen ? '접기' : '(저·중·고, 움직임)'}</button>{gfxOpen && <div style={{ marginTop: 10 }}><GfxPanel /></div>}</div>
+        <div className="setup-gfx"><button onClick={() => setGfxOpen(true)}>⚙️ 그래픽 설정 (지금: {G.mode === 'auto' ? `자동 · ${['고', '중', '저'][G.q]}` : ['고', '중', '저'][G.q]})</button></div>
         <div className="setup-opts">
           {[
             ['revealMap', '🗺️ 지도 전체 공개', '끄면 내 성 둘레 5칸·내 부대 둘레 4칸 밖은 안개로 가려지고 적 부대·못 본 성이 안 보임'],
@@ -333,6 +334,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
           </div>
         </details>
       </div>
+      <CModal open={gfxOpen} title="⚙️ 그래픽 설정" onClose={() => setGfxOpen(false)}><GfxPanel /></CModal>
     </div>
   );
 }

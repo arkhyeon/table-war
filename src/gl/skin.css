@@ -50,9 +50,10 @@ input[type="checkbox"] { vertical-align: middle; }
 .event-card { animation: pop 0.22s ease-out; }
 .gfx { display: flex; flex-direction: column; gap: 8px; }
 .gfx .seg button { min-height: 42px; font-size: 15px; }
-.gfx-desc { font-size: 12.5px; }
+.gfx .seg button.on { background: linear-gradient(#f3cf78, #c98a2e); color: #2a1804; font-weight: 800; }
+.gfx-desc { font-size: 13.5px; color: #cfc3ab; }
 .gfx-head { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
 .gfx-row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 4px 2px; border-top: 1px solid rgba(200, 160, 90, 0.18); }
 .gfx-row span { display: flex; flex-direction: column; gap: 1px; }
-.gfx-row small { font-size: 12px; }
+.gfx-row small { font-size: 13px; color: #bfb39b; }
 .setup-gfx { margin-bottom: 14px; }

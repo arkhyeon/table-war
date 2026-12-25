@@ -2,6 +2,7 @@ import { document, window, createPortal } from '../gl/host.js';
 import { capturesFx, battleFx, startFx, crisisFx, cardFx, hitFx, endFx } from './scenes.js';
 import { clearFx } from '../gl/fx.js';
 import { MapGL, textWidth } from '../gl/mapgl.js';
+import { bakeTerrain, bakeOwners, seaColor } from '../gl/terrain.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { inLeague } from '../game/hex14league.js';
 import { answerOffer, answerAll, nextMerit, traitName, offerOpts, MERIT_STEPS } from '../game/hex14merit.js';
@@ -27,13 +28,14 @@ import { fmtTroops, fmtGold } from '../game/format.js';
 import Slider from './Slider.jsx';
 import { fixJosa } from '../game/josa.js';
 import { onPortrait, portraitCanvas, portraitURL } from '../game/portrait.js';
-import { citySprite } from '../game/citysprite.js';
+import { drawCastle } from '../game/citysprite.js';
 import { weatherText, weatherAt, weatherShare, warmWeather, uniqueOf } from '../game/hex14extra.js';
 import { BUILDINGS, canBuild, startBuild, cancelBuild, lv, slotsOf, usedSlots, foundCity, foundCheck, foundSpots, FOUND_COST, FOUND_TURNS, buildCost, FORTS, fortCheck, startFort, castleFortCheck } from '../game/hex14build.js';
 import { POLICIES, POLICY_COST, POLICY_UPKEEP, policySlots, adoptPolicy, dropPolicy } from '../game/hex14policy.js';
 import { pref, setPref } from '../prefs.js';
 import { gfx, mapDpr, restMs, stepDown } from '../gfx.js';
 import GfxPanel, { useGfx } from './GfxPanel.jsx';
+import CModal from './CModal.jsx';
 import { buzz, BUZZ, canVibrate } from '../haptics.js';
 
 // ───────── 삼국지14식 화면: 육각 칸 지도 + 도시·관문 + 부대 깃발 + 10일 진행 ─────────
@@ -41,482 +43,13 @@ const NEUTRAL = '#b9b2a0';
 const clone = (s) => structuredClone(s);
 const ownerColor = (s, o) => (o !== null && o >= 0 && s.nations[o] ? s.nations[o].color : NEUTRAL);
 
-// 칸마다 같은 값이 나오는 작은 난수
-const hash = (i, k = 0) => { let x = (i * 374761393 + k * 668265263) | 0; x = (x ^ (x >>> 13)) * 1274126177; x ^= x >>> 16; return ((x >>> 0) % 10000) / 10000; };
 const isPhone = () => window.innerWidth <= 760; // 폰 화면 (아래 시트 배치)
 // 굵은 글자 폭: 글자마다 한 번만 재고 크기에 비례해 씀 (매 장면 수백 번 재면 확대·끌기가 끊겼음 — 프로파일)
 const textW = (text, px) => textWidth('bold 100px sans-serif', text) * px / 100;
 // 폰은 그림 메모리를 아낌: 바탕 지도 2048점, 화면 배율 2까지, 확대 조각 36장까지 (폰 브라우저가 메모리가 모자라면 페이지를 꺼 버려 처음 화면으로 돌아갔음)
 const mapScale = (grid) => Math.min(3, (isPhone() ? 1600 : 4096) / Math.max(grid.W, grid.H));
-const newLayer = (grid, sc) => { const cv = document.createElement('canvas'); cv.width = Math.ceil(Math.max(grid.W, grid.wrap ? grid.period + grid.size * 2 : 0) * sc); cv.height = Math.ceil(grid.H * sc); const ctx = cv.getContext('2d'); ctx.scale(sc, sc); return [cv, ctx]; };
-const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const c = (v) => Math.max(0, Math.min(255, Math.round(v * f))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; };
+const OWN_SC = 0.5; // 전체 영토 그림은 바탕의 절반 해상도 (메모리 4분의 1)
 
-// 둥근 세계 지도: 홀수 줄 맨 왼쪽 반 칸 틈을, 같은 줄 맨 오른쪽 칸이 넘쳐 그려진 부분으로 채움 (이음매가 점선처럼 보이지 않게)
-function seamFix(grid, cv, sc) {
-  if (!grid.wrap) return;
-  const ctx = cv.getContext('2d'), hw = grid.size * Math.sqrt(3), P = grid.period;
-  const sx = P * sc, w = Math.ceil((hw / 2) * sc);
-  if (sx + w > cv.width) return;
-  // 같은 그림에 자기 자신을 줄마다 옮겨 그리면 매번 그림 전체를 복사해 몹시 느림 → 이음매 띠를 작은 그림에 한 번 떠 두고 거기서 옮김
-  const strip = document.createElement('canvas'); strip.width = w; strip.height = cv.height;
-  strip.getContext('2d').drawImage(cv, sx, 0, w, cv.height, 0, 0, w, cv.height);
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-  for (let r = 1; r < grid.rows; r += 2) {
-    const cy = grid.size * 1.5 * r + grid.size, y0 = (cy - grid.size * 0.75) * sc, h = grid.size * 1.5 * sc;
-    ctx.drawImage(strip, 0, y0, w, h, 0, y0, w, h);
-  }
-  ctx.restore(); strip.width = 0; strip.height = 0; // 쓴 그림 바로 돌려줌 (폰 메모리)
-}
-
-// ── 지형 그림 (한 번만): 바다·해안·강·산·구릉·숲·사막을 칸마다 작은 그림으로 ──
-// 메모리 절약: 강 그림을 지형 바탕에 합치고 강 전용 큰 캔버스는 버림 (영토 색은 옅어서 강이 그대로 보임)
-const OWN_SC = 0.5; // 영토 색 그림은 바탕의 절반 해상도 (색 면과 굵은 경계뿐이라 차이가 거의 안 보임) — 메모리 4분의 1
-function bakeRivers(B) {
-  if (B.rcv && B.rcv.width) { const c = B.cv.getContext('2d'); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(B.rcv, 0, 0); c.restore(); B.rcv.width = 0; B.rcv.height = 0; }
-  B.rcv = null;
-  return B;
-}
-// chunk가 있으면: 그 사각형(지도 좌표)만, 주어진 배율로 새로 그림 (확대했을 때 흐려지지 않게)
-// 사각형(지도 좌표) 둘레 m 안의 칸들: 줄·열 범위로 바로 셈
-function tilesIn(grid, r, m) {
-  const out = [], hw = grid.size * Math.sqrt(3), m2 = m + grid.size * 2;
-  const r0 = Math.max(0, Math.floor((r.y - m2) / (1.5 * grid.size)) - 1), r1 = Math.min(grid.rows - 1, Math.ceil((r.y + r.h + m2) / (1.5 * grid.size)) + 1);
-  const c0 = Math.max(0, Math.floor((r.x - m2) / hw) - 1), c1 = Math.min(grid.cols - 1, Math.ceil((r.x + r.w + m2) / hw) + 1);
-  for (let y = r0; y <= r1; y++) for (let x = c0; x <= c1; x++) { const i = y * grid.cols + x; const [cx, cy] = grid.center(i); if (cx > r.x - m && cx < r.x + r.w + m && cy > r.y - m && cy < r.y + r.h + m) out.push(i); }
-  return out;
-}
-// 해안선: 전체 경로는 한 번만 만들고, 토막(선분)은 칸 64짜리 바구니에 나눠 담아 둠
-const coastCache = new WeakMap();
-function coastData(world) {
-  let c = coastCache.get(world);
-  if (c) return c;
-  const B = 64, segs = [], buckets = new Map();
-  let px = 0, py = 0, sx = 0, sy = 0;
-  const re = /([MLZ])\s*([-\d.]*)\s*([-\d.]*)/g; let m;
-  const add = (x1, y1, x2, y2) => { const id = segs.length; segs.push(x1, y1, x2, y2); const bx0 = Math.floor(Math.min(x1, x2) / B), bx1 = Math.floor(Math.max(x1, x2) / B), by0 = Math.floor(Math.min(y1, y2) / B), by1 = Math.floor(Math.max(y1, y2) / B); for (let bx = bx0; bx <= bx1; bx++) for (let by = by0; by <= by1; by++) { const k = bx * 100000 + by; let l = buckets.get(k); if (!l) buckets.set(k, (l = [])); l.push(id); } };
-  while ((m = re.exec(world.paths.land))) {
-    if (m[1] === 'M') { px = sx = +m[2]; py = sy = +m[3]; }
-    else if (m[1] === 'L') { const x = +m[2], y = +m[3]; add(px, py, x, y); px = x; py = y; }
-    else { if (px !== sx || py !== sy) add(px, py, sx, sy); px = sx; py = sy; }
-  }
-  c = { B, segs, buckets, full: null };
-  coastCache.set(world, c);
-  return c;
-}
-const coastFull = (world) => { const c = coastData(world); return c.full || (c.full = new Path2D(world.paths.land)); };
-function coastNear(world, r, m, period) {
-  const c = coastData(world), p = new Path2D(), seen = new Set();
-  for (const ox of period ? [0, -period, period] : [0]) {
-    const x0 = r.x - m - ox, x1 = r.x + r.w + m - ox, y0 = r.y - m, y1 = r.y + r.h + m;
-    for (let bx = Math.floor(x0 / c.B); bx <= Math.floor(x1 / c.B); bx++) for (let by = Math.floor(y0 / c.B); by <= Math.floor(y1 / c.B); by++) {
-      const l = c.buckets.get(bx * 100000 + by); if (!l) continue;
-      for (const id of l) { const key = id * 4 + (ox > 0 ? 1 : ox < 0 ? 2 : 0); if (seen.has(key)) continue; seen.add(key); const o = id * 4; p.moveTo(c.segs[o] + ox, c.segs[o + 1]); p.lineTo(c.segs[o + 2] + ox, c.segs[o + 3]); }
-    }
-  }
-  return p;
-}
-const spriteCaches = new WeakMap();
-function spriteCacheFor(grid, sc) { let m = spriteCaches.get(grid); if (!m) spriteCaches.set(grid, (m = new Map())); const k = sc.toFixed(3); if (!m.has(k)) { if (m.size > (isPhone() ? 3 : 6)) { for (const sm of m.values()) for (const sp of sm.values()) { sp.cv.width = 0; sp.cv.height = 0; } m.clear(); } m.set(k, new Map()); } return m.get(k); }
-function paintTerrain(grid, world, chunk = null) {
-  const sc = chunk ? chunk.sc : mapScale(grid);
-  const layer = () => { if (!chunk) return newLayer(grid, sc); const c2 = document.createElement('canvas'); c2.width = Math.ceil(chunk.w * sc); c2.height = Math.ceil(chunk.h * sc); const x = c2.getContext('2d'); x.scale(sc, sc); x.translate(-chunk.x, -chunk.y); return [c2, x]; };
-  const [cv, ctx0] = layer();
-  let ctx = ctx0; // 나무 그림을 작은 그림(스프라이트)에 미리 그릴 때 잠깐 바꿔 씀
-  const m = grid.size * 3;
-  // 조각에 드는 칸: 줄·열 범위로 바로 셈 (칸 전체를 훑지 않게)
-  const TILES = chunk ? (() => {
-    const out = [], hw = grid.size * Math.sqrt(3), m2 = m + grid.size * 2;
-    const r0 = Math.max(0, Math.floor((chunk.y - m2) / (1.5 * grid.size)) - 1), r1 = Math.min(grid.rows - 1, Math.ceil((chunk.y + chunk.h + m2) / (1.5 * grid.size)) + 1);
-    const c0 = Math.max(0, Math.floor((chunk.x - m2) / hw) - 1), c1 = Math.min(grid.cols - 1, Math.ceil((chunk.x + chunk.w + m2) / hw) + 1);
-    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const i = r * grid.cols + c; const [x, y] = grid.center(i); if (x > chunk.x - m && x < chunk.x + chunk.w + m && y > chunk.y - m && y < chunk.y + chunk.h + m) out.push(i); }
-    return out;
-  })() : null;
-  const ALL = { [Symbol.iterator]: function* () { for (let i = 0; i < grid.N; i++) yield i; } };
-  const each = (fn) => { if (TILES) for (const i of TILES) fn(i); else for (let i = 0; i < grid.N; i++) fn(i); };
-  const sz = grid.size;
-  const hexPath = (i, k = 1) => {
-    const [cx, cy] = grid.center(i);
-    ctx.beginPath();
-    for (let d = 0; d < 6; d++) { const [px, py] = corner(cx, cy, sz * k, d); if (d) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
-    ctx.closePath();
-  };
-  // 같은 색 칸끼리 모아 칠함 (색 바꾸기를 줄임). 칸들을 한 경로로 합치면 겹친 가장자리 계산이 오히려 느려서 칸마다 칠함
-  const fillGroups = (groups, k) => {
-    for (const [col, list] of groups) {
-      ctx.fillStyle = col;
-      for (const i of list) { const [cx, cy] = grid.center(i); ctx.beginPath(); for (let e = 0; e < 6; e++) { const [px, py] = corner(cx, cy, sz * k, e); if (e) ctx.lineTo(px, py); else ctx.moveTo(px, py); } ctx.fill(); }
-    }
-  };
-  const add = (m, key, i) => { let l = m.get(key); if (!l) m.set(key, (l = [])); l.push(i); };
-  // 아주 큰 지도(바탕에서 칸 반지름 3.5점 미만): 바다·땅 바탕색을 칸마다 육각형으로 칠하지 않고, 화면 점마다 어느 칸인지 셈해 색을 바로 씀
-  // (43만 칸을 하나하나 칠하면 몇 초 걸림 — 점마다 가장 가까운 칸 중심을 고르므로 육각형 모양은 그대로)
-  const raster = !chunk && sz * sc < 3.5;
-  const rasterLayer = (pick) => {
-    // pick(i) → [r, g, b] 또는 null(비움). 칸마다 자기 육각형이 덮는 점 줄(가로 구간)만 바로 채움 — 점마다 가장 가까운 칸을 찾는 것보다 훨씬 빠름
-    const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height;
-    const octx = out.getContext('2d'), Wp = cv.width, Hp = cv.height, R = sz, SQ = Math.sqrt(3);
-    const img = octx.createImageData(Wp, Hp), dd = img.data;
-    for (let i = 0; i < grid.N; i++) {
-      const v = pick(i); if (!v) continue;
-      const [cx, cy] = grid.center(i), r0 = v[0], g0 = v[1], b0 = v[2];
-      const pyA = Math.max(0, Math.floor((cy - R) * sc)), pyB = Math.min(Hp - 1, Math.ceil((cy + R) * sc));
-      for (let py = pyA; py <= pyB; py++) {
-        const dy = Math.abs((py + 0.5) / sc - cy); if (dy > R) continue;
-        const half = (dy <= R / 2 ? (R * SQ) / 2 : (R - dy) * SQ) + 0.6 / sc; // 0.6점 넉넉히 (이웃 칸 사이 틈 없게)
-        const pxA = Math.max(0, Math.ceil((cx - half) * sc - 0.5)), pxB = Math.min(Wp - 1, Math.floor((cx + half) * sc - 0.5));
-        for (let px = pxA, o = (py * Wp + pxA) * 4; px <= pxB; px++, o += 4) { dd[o] = r0; dd[o + 1] = g0; dd[o + 2] = b0; dd[o + 3] = 255; }
-      }
-    }
-    octx.putImageData(img, 0, 0);
-    return out;
-  };
-  const drawRaster = (img) => { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(img, 0, 0); ctx.restore(); img.width = 0; img.height = 0; };
-  const rgbOf = (str) => { const m = str.match(/\d+/g); return m ? [+m[0], +m[1], +m[2]] : [0, 0, 0]; };
-  // 바다: 뭍에서 멀수록 짙게 (10칸까지 부드럽게 단계), 먼바다 바탕
-  ctx.fillStyle = '#1a4064';
-  ctx.fillRect(0, 0, grid.W, grid.H);
-  // 둥근 세계 지도: 북극 얼음 띠 바탕을 먼저 깔아 칸 사이 틈(지그재그)이 바다색 점선으로 보이지 않게
-  if (grid.wrap) { ctx.fillStyle = '#e6eef2'; ctx.fillRect(0, 0, grid.W, grid.size * 1.5 * 2); }
-  const isLand = (i) => i !== undefined && grid.terrain[i] !== 0;
-  if (!grid.seaDepth) {
-    const dd = new Uint8Array(grid.N).fill(255), q = [];
-    for (let i = 0; i < grid.N; i++) if (grid.terrain[i] !== 0) { dd[i] = 0; q.push(i); }
-    for (let k = 0; k < q.length; k++) { const x = q[k]; if (dd[x] >= 10) continue; for (const j of grid.nb[x]) if (dd[j] === 255 && grid.terrain[j] === 0) { dd[j] = dd[x] + 1; q.push(j); } }
-    grid.seaDepth = dd;
-  }
-  const SEA_NEAR = [92, 156, 182], SEA_FAR = [26, 64, 100]; // 얕은 바다 → 먼 바다 (너무 하늘색이지 않게)
-  // 깊이·밝기 단계가 같은 칸끼리 모아 칠함 (색 바꾸기를 줄임)
-  if (raster) drawRaster(rasterLayer((i) => { if (grid.terrain[i] !== 0) return null; const d = Math.min(10, grid.seaDepth[i]); if (d >= 10) return SEA_FAR; const f = Math.pow((d - 1) / 9, 0.7), n = 0.97 + ((Math.min(7, Math.floor(hash(i, 5) * 8))) + 0.5) / 8 * 0.06; return SEA_NEAR.map((a, k) => Math.round((a + (SEA_FAR[k] - a) * f) * n)); }));
-  else {
-    const groups = new Map();
-    for (const i of (TILES || ALL)) {
-      if (grid.terrain[i] !== 0) continue;
-      const d = Math.min(10, grid.seaDepth[i]);
-      if (d >= 10) continue;
-      const key = d * 8 + Math.min(7, Math.floor(hash(i, 5) * 8));
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(i);
-    }
-    for (const [key, list] of groups) {
-      const d = key >> 3, f = Math.pow((d - 1) / 9, 0.7), n = 0.97 + ((key & 7) + 0.5) / 8 * 0.06;
-      ctx.fillStyle = `rgb(${SEA_NEAR.map((a, k) => Math.round((a + (SEA_FAR[k] - a) * f) * n)).join(',')})`;
-      for (const i of list) { hexPath(i, 1.06); ctx.fill(); }
-    }
-  }
-  // 파도 거품: 실제 해안선 바깥쪽에 흰 띠 (땅 칸이 안쪽을 덮음)
-  if (world.geo && world.paths?.land) {
-    try {
-      // 조각(타일)을 그릴 땐 그 둘레 해안선 토막만 모아 그림 (세계 해안선 전체는 116만 글자라 타일마다 통째로 그리면 몹시 느림)
-      const coast = chunk ? coastNear(world, chunk, sz * 1.5, grid.wrap ? grid.period : 0) : coastFull(world);
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      for (const ox of grid.wrap && !chunk ? [0, -grid.period, grid.period] : [0]) {
-        ctx.save(); ctx.translate(ox, 0);
-        ctx.strokeStyle = 'rgba(255,255,255,0.13)'; ctx.lineWidth = sz * 1.2; ctx.stroke(coast);
-        ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = sz * 0.55; ctx.stroke(coast);
-        ctx.restore();
-      }
-      ctx.lineCap = 'butt';
-    } catch { /* 거품 없이 */ }
-  }
-  // 물결
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-  ctx.lineWidth = sz * 0.07;
-  for (const i of (raster ? [] : (TILES || ALL))) { // 칸이 아주 작으면 물결(1점 미만)은 안 보여 건너뜀
-    if (grid.terrain[i] !== 0 || hash(i, 1) > 0.18) continue;
-    const [cx, cy] = grid.center(i);
-    const x = cx + (hash(i, 2) - 0.5) * sz, y = cy + (hash(i, 3) - 0.5) * sz;
-    ctx.beginPath(); ctx.arc(x - sz * 0.25, y, sz * 0.25, Math.PI * 1.1, Math.PI * 1.9); ctx.arc(x + sz * 0.25, y, sz * 0.25, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
-  }
-  // 세계 지도 북쪽 끝: 북극 바다는 얼음(해빙)으로 — 지도가 잘린 게 아니라 얼어붙은 바다로 보이게
-  const bb = getScenario(world.scenarioId)?.bbox;
-  if (bb && bb[2] - bb[0] >= 359) {
-    for (const i of (TILES || ALL)) {
-      if (grid.terrain[i] !== 0) continue;
-      const c = i % grid.cols;
-      const edge = grid.ice[i] && grid.nb[i].some((j) => !grid.ice[j]);
-      // 얼음 가장자리 밖 바다: 떠다니는 유빙 몇 개
-      const floe = !grid.ice[i] && grid.nb[i].some((j) => grid.ice[j]) && hash(i, 83) < 0.45;
-      if (!grid.ice[i] && !floe) continue;
-      // 가장자리는 깨진 얼음(옅게), 안쪽은 두꺼운 얼음 — 둥근 지도는 이음매 쪽 칸을 반대편에도 한 번 더 (틈이 안 보이게)
-      ctx.fillStyle = floe ? `rgba(226,238,244,${0.35 + hash(i, 84) * 0.3})` : edge ? `rgba(226,238,244,${0.75 + hash(i, 78) * 0.2})` : shade('#e6eef2', 0.95 + hash(i, 79) * 0.08);
-      hexPath(i, floe ? 0.6 + hash(i, 85) * 0.3 : 1.06); ctx.fill();
-      if (grid.wrap && (c === 0 || c === grid.cols - 1)) { ctx.save(); ctx.translate(c === 0 ? grid.period : -grid.period, 0); hexPath(i, 1.06); ctx.fill(); ctx.restore(); }
-      if (grid.ice[i] && !edge && hash(i, 80) < 0.25) { ctx.strokeStyle = 'rgba(150,180,200,0.6)'; ctx.lineWidth = sz * 0.06; const [cx, cy] = grid.center(i); ctx.beginPath(); ctx.moveTo(cx - sz * 0.5, cy + (hash(i, 81) - 0.5) * sz); ctx.lineTo(cx + sz * 0.1, cy); ctx.lineTo(cx + sz * 0.5, cy + (hash(i, 82) - 0.5) * sz); ctx.stroke(); }
-    }
-  }
-  // 모래톱: 바다와 맞닿은 땅
-  if (!raster) { const g = new Map(); for (const i of (TILES || ALL)) { if (!isLand(i) || !grid.nb[i].some((j) => grid.terrain[j] === 0)) continue; add(g, grid.terrain[i] === 5 ? '#cfd9de' : '#e8d9a8', i); } fillGroups(g, 1.18); } // 동토 해안은 모래 대신 회색 자갈
-  // 땅 바탕: 지형 색에 칸마다 살짝 다른 밝기
-  if (!raster) { const g = new Map(); for (const i of (TILES || ALL)) { const t = grid.terrain[i]; if (t === 0) continue; add(g, shade(TERRAIN[t]?.color || '#d6dfa6', 0.94 + (Math.floor(hash(i, 4) * 8) + 0.5) / 8 * 0.1), i); } fillGroups(g, 1.04); }
-  // 입체감: 북서쪽에서 빛이 비친다고 보고, 높은 땅(산·구릉·숲) 둘레에 빛·그림자를 칠함
-  {
-    const HT = [0, 0, 0.6, 1.3, 0.1, 0.2, 2.4, 3.2];
-    if (!grid.relief) {
-      const h0 = new Float32Array(grid.N);
-      for (let i = 0; i < grid.N; i++) h0[i] = grid.terrain[i] ? HT[grid.terrain[i]] ?? 0 : -0.3;
-      const h1 = new Float32Array(grid.N);
-      for (let i = 0; i < grid.N; i++) { let s2 = h0[i] * 2, c = 2; for (const j of grid.nb[i]) { s2 += h0[j]; c++; } h1[i] = s2 / c; }
-      const lit = new Float32Array(grid.N);
-      for (let i = 0; i < grid.N; i++) {
-        if (!grid.terrain[i]) continue;
-        const [x0, y0] = grid.center(i);
-        let gx = 0, gy = 0;
-        for (const j of grid.nb[i]) { const [x1, y1] = grid.center(j); const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1; if (L > sz * 3) continue; gx += ((h1[j] - h1[i]) * dx) / L; gy += ((h1[j] - h1[i]) * dy) / L; }
-        lit[i] = (gx + gy) * 0.7; // 북서쪽(-x,-y)이 낮으면 빛을 받음
-      }
-      grid.relief = lit;
-    }
-    if (raster) {
-      // 땅 바탕색 + 빛·그림자를 한 번에 섞어 찍음
-      drawRaster(rasterLayer((i) => {
-        const t = grid.terrain[i]; if (t === 0) return null;
-        let c = rgbOf(shade(TERRAIN[t]?.color || '#d6dfa6', 0.94 + (Math.floor(hash(i, 4) * 8) + 0.5) / 8 * 0.1));
-        const l = grid.relief[i];
-        if (Math.abs(l) >= 0.05) { const a = Math.round((l > 0 ? Math.min(0.22, l * 0.16) : Math.min(0.28, -l * 0.18)) * 50) / 50, to = l > 0 ? [255, 248, 225] : [20, 25, 40]; c = c.map((v, k) => Math.round(v * (1 - a) + to[k] * a)); }
-        return c;
-      }));
-    }
-    const g = new Map();
-    for (const i of (raster ? [] : (TILES || ALL))) {
-      const l = grid.relief[i];
-      if (!grid.terrain[i] || Math.abs(l) < 0.05) continue;
-      const a = l > 0 ? Math.min(0.22, l * 0.16) : Math.min(0.28, -l * 0.18), aq = (Math.round(a * 50) / 50).toFixed(2); // 투명도를 0.02 단위로 묶음
-      add(g, l > 0 ? `rgba(255,248,225,${aq})` : `rgba(20,25,40,${aq})`, i);
-    }
-    fillGroups(g, 1.04);
-  }
-  // 풀·모래 무늬 — 전체 바탕에서 칸이 아주 작으면(반지름 3.5점 미만, 아주 잘게 세계판) 풀잎·모래결은 1점도 안 돼 안 보이므로 건너뜀 (확대 타일엔 그대로 그림)
-  const tiny = raster;
-  for (const i of (tiny ? [] : (TILES || ALL))) {
-    const t = grid.terrain[i];
-    const [cx, cy] = grid.center(i);
-    if (t === 1) {
-      ctx.strokeStyle = 'rgba(95,125,55,0.55)';
-      ctx.lineWidth = sz * 0.06;
-      for (let k = 0; k < 3; k++) {
-        if (hash(i, 10 + k) > 0.6) continue;
-        const x = cx + (hash(i, 20 + k) - 0.5) * sz * 1.3, y = cy + (hash(i, 30 + k) - 0.5) * sz * 1.2;
-        ctx.beginPath(); ctx.moveTo(x - sz * 0.1, y); ctx.lineTo(x - sz * 0.05, y - sz * 0.18); ctx.moveTo(x, y); ctx.lineTo(x + sz * 0.02, y - sz * 0.22); ctx.moveTo(x + sz * 0.1, y); ctx.lineTo(x + sz * 0.08, y - sz * 0.16); ctx.stroke();
-      }
-    } else if (t === 4) {
-      ctx.strokeStyle = 'rgba(170,130,60,0.6)';
-      ctx.lineWidth = sz * 0.08;
-      for (let k = 0; k < 2; k++) { const x = cx + (hash(i, 40 + k) - 0.5) * sz, y = cy + (hash(i, 50 + k) - 0.5) * sz; ctx.beginPath(); ctx.arc(x, y + sz * 0.3, sz * 0.4, Math.PI * 1.2, Math.PI * 1.8); ctx.stroke(); }
-    } else if (t === 5) {
-      // 동토: 눈 더미 결과 마른 풀포기
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(cx + (hash(i, 60 + k) - 0.5) * sz * 1.4, cy + (hash(i, 70 + k) - 0.5) * sz * 1.4, sz * 0.08, 0, 7); ctx.fill(); }
-      ctx.strokeStyle = 'rgba(140,165,180,0.55)'; ctx.lineWidth = sz * 0.07;
-      for (let k = 0; k < 2; k++) { if (hash(i, 90 + k) > 0.55) continue; const x = cx + (hash(i, 92 + k) - 0.5) * sz * 1.2, y = cy + (hash(i, 94 + k) - 0.5) * sz; ctx.beginPath(); ctx.arc(x, y + sz * 0.25, sz * 0.35, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); }
-      if (hash(i, 96) < 0.3) { ctx.strokeStyle = 'rgba(120,130,90,0.6)'; ctx.lineWidth = sz * 0.05; const x = cx + (hash(i, 97) - 0.5) * sz, y = cy + (hash(i, 98) - 0.5) * sz; ctx.beginPath(); ctx.moveTo(x - sz * 0.08, y); ctx.lineTo(x - sz * 0.04, y - sz * 0.14); ctx.moveTo(x + sz * 0.06, y); ctx.lineTo(x + sz * 0.05, y - sz * 0.15); ctx.stroke(); }
-    }
-  }
-  // 칸 테두리 (아주 옅게)
-  ctx.strokeStyle = 'rgba(0,0,0,0.07)';
-  ctx.lineWidth = sz * 0.05;
-  if (!tiny) for (const i of (TILES || ALL)) if (grid.passable(i)) { hexPath(i, 0.98); ctx.stroke(); }
-  // 강: 실제 강줄기를 부드럽게 (짙은 테두리 + 밝은 물빛)
-  const rivers = (world.rivers || []).filter((r) => r.pts?.length > 1);
-  // 강은 영토 색에 덮이지 않게 따로 한 장에 그림
-  const [rcv, rctx] = layer();
-  {
-    const ctx = rctx;
-    const curveR = (pts) => { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let k = 1; k < pts.length - 1; k++) { const mx = (pts[k][0] + pts[k + 1][0]) / 2, my = (pts[k][1] + pts[k + 1][1]) / 2; ctx.quadraticCurveTo(pts[k][0], pts[k][1], mx, my); } const l = pts[pts.length - 1]; ctx.lineTo(l[0], l[1]); };
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const [w, col] of [[0.62, '#2b5f86'], [0.42, '#4d93c2'], [0.16, 'rgba(200,235,255,0.6)']]) {
-      ctx.strokeStyle = col;
-      ctx.lineWidth = sz * w;
-      for (const r of rivers) { curveR(r.pts); ctx.stroke(); }
-    }
-  }
-  // 산·구릉·숲: 위에서부터 차례로 그려야 앞의 것이 뒤를 가림
-  const order = [];
-  each((i) => { if ([2, 3, 6, 7].includes(grid.terrain[i])) order.push(i); });
-  order.sort((a, b) => grid.center(a)[1] - grid.center(b)[1]);
-  // ── 지형 그림 (수채화풍): 빛은 북서쪽에서 — 밝은 면은 따뜻하게, 그림자 면은 차갑게 ──
-  const shadowBlob = (x, y, w, h, a = 0.22) => { ctx.beginPath(); ctx.ellipse(x + w * 0.12, y + h * 0.15, w, h, 0, 0, 7); ctx.fillStyle = `rgba(30,25,20,${a})`; ctx.fill(); };
-  // 산: 봉우리 + 능선 + 바위 결 + (높으면) 눈
-  const peak = (x, y, w, h, snow, seed) => {
-    const r = (k) => hash(seed, k);
-    const apx = x + (r(1) - 0.5) * w * 0.35, apy = y - h;
-    const sx = x + w * (0.05 + r(2) * 0.15); // 능선이 내려오는 자리
-    shadowBlob(x, y, w * 1.05, h * 0.12, 0.25);
-    // 밝은 면
-    let g = ctx.createLinearGradient(x - w, apy, sx, y);
-    g.addColorStop(0, snow ? '#d9d2c4' : '#d8bf92'); g.addColorStop(1, snow ? '#a59a8a' : '#b29468');
-    ctx.beginPath(); ctx.moveTo(x - w, y); ctx.quadraticCurveTo(x - w * 0.55, y - h * 0.45, apx, apy); ctx.lineTo(sx, y); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
-    // 그림자 면
-    g = ctx.createLinearGradient(apx, apy, x + w, y);
-    g.addColorStop(0, snow ? '#7d7887' : '#86694c'); g.addColorStop(1, snow ? '#575466' : '#5f4a37');
-    ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(apx, apy); ctx.quadraticCurveTo(x + w * 0.6, y - h * 0.4, x + w, y); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
-    // 바위 결 (그림자 면에 짧은 사선)
-    ctx.strokeStyle = 'rgba(40,28,20,0.35)'; ctx.lineWidth = sz * 0.04;
-    for (let k = 0; k < 3; k++) { const f = 0.3 + k * 0.2; const px = apx + (x + w - apx) * f * 0.6, py = apy + (y - apy) * f; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + w * 0.18, py + h * 0.16); ctx.stroke(); }
-    // 눈 덮인 꼭대기
-    if (snow || h > sz * 1.45) {
-      const sh = h * (snow ? 0.42 : 0.24);
-      ctx.beginPath(); ctx.moveTo(apx, apy);
-      ctx.lineTo(apx - w * 0.36 * (sh / h) * 2, apy + sh); ctx.lineTo(apx - w * 0.12, apy + sh * 0.72); ctx.lineTo(apx + w * 0.05, apy + sh * 0.95); ctx.lineTo(apx + w * 0.2, apy + sh * 0.7); ctx.lineTo(apx + w * 0.36 * (sh / h) * 2, apy + sh); ctx.closePath();
-      ctx.fillStyle = '#f7f9fb'; ctx.fill();
-      ctx.beginPath(); ctx.moveTo(apx, apy); ctx.lineTo(apx + w * 0.05, apy + sh * 0.95); ctx.lineTo(apx + w * 0.2, apy + sh * 0.7); ctx.lineTo(apx + w * 0.36 * (sh / h) * 2, apy + sh); ctx.closePath(); ctx.fillStyle = '#c9d3e0'; ctx.fill();
-    }
-    // 윤곽
-    ctx.beginPath(); ctx.moveTo(x - w, y); ctx.quadraticCurveTo(x - w * 0.55, y - h * 0.45, apx, apy); ctx.quadraticCurveTo(x + w * 0.6, y - h * 0.4, x + w, y);
-    ctx.strokeStyle = 'rgba(45,32,22,0.7)'; ctx.lineWidth = sz * 0.06; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(apx, apy); ctx.lineTo(sx, y); ctx.strokeStyle = 'rgba(45,32,22,0.3)'; ctx.lineWidth = sz * 0.04; ctx.stroke();
-  };
-  // 침엽수 (북쪽·산지)
-  const pine = (x, y, h, seed) => {
-    shadowBlob(x, y, h * 0.32, h * 0.09, 0.22);
-    ctx.fillStyle = '#5a4026'; ctx.fillRect(x - h * 0.05, y - h * 0.18, h * 0.1, h * 0.2);
-    const tiers = [[0.18, 0.4], [0.45, 0.31], [0.7, 0.22]];
-    for (const [yy, ww] of tiers) {
-      ctx.beginPath(); ctx.moveTo(x - h * ww, y - h * yy); ctx.lineTo(x, y - h * (yy + 0.42)); ctx.lineTo(x + h * ww, y - h * yy); ctx.closePath();
-      ctx.fillStyle = '#2d5e36'; ctx.fill();
-      ctx.beginPath(); ctx.moveTo(x - h * ww, y - h * yy); ctx.lineTo(x, y - h * (yy + 0.42)); ctx.lineTo(x - h * ww * 0.1, y - h * yy); ctx.closePath();
-      ctx.fillStyle = '#4f8f4a'; ctx.fill();
-    }
-  };
-  // 활엽수 (둥근 수관 + 빛)
-  const leafy = (x, y, h, seed) => {
-    const r = (k) => hash(seed, k);
-    shadowBlob(x, y, h * 0.42, h * 0.11, 0.24);
-    ctx.fillStyle = '#5d4128'; ctx.fillRect(x - h * 0.05, y - h * 0.3, h * 0.1, h * 0.32);
-    const base = ['#3f7a3a', '#4a8540', '#56893b', '#3c7246'][Math.floor(r(1) * 4)];
-    const cy0 = y - h * 0.55;
-    for (const [dx, dy, rr] of [[-0.18, 0.05, 0.27], [0.18, 0.06, 0.26], [0, -0.12, 0.32]]) {
-      ctx.beginPath(); ctx.arc(x + dx * h, cy0 + dy * h, rr * h, 0, 7); ctx.fillStyle = base; ctx.fill();
-    }
-    const g = ctx.createRadialGradient(x - h * 0.15, cy0 - h * 0.2, h * 0.02, x, cy0, h * 0.45);
-    g.addColorStop(0, 'rgba(210,240,150,0.55)'); g.addColorStop(1, 'rgba(210,240,150,0)');
-    ctx.beginPath(); ctx.arc(x, cy0 - h * 0.04, h * 0.38, 0, 7); ctx.fillStyle = g; ctx.fill();
-    ctx.beginPath(); ctx.arc(x + h * 0.1, cy0 + h * 0.08, h * 0.3, 0.1, 2.2); ctx.strokeStyle = 'rgba(20,45,20,0.35)'; ctx.lineWidth = sz * 0.04; ctx.stroke();
-  };
-  // 나무는 크기 5단계 × 모양별로 한 번만 작은 그림에 그려 두고 찍어 냄 (세계판은 나무가 수만 그루라 하나하나 그리면 몇 초 걸림)
-  const sprites = spriteCacheFor(grid, sc); // 같은 배율이면 조각끼리 나무 그림을 같이 씀
-  const tree = (isPine, x, y, h, seed) => {
-    const hq = Math.max(0, Math.min(4, Math.round(((h / sz - 0.7) / 0.32) * 4)));
-    const v = isPine ? 0 : 1 + Math.floor(hash(seed, 1) * 4);
-    const key = v * 8 + hq;
-    let sp = sprites.get(key);
-    if (!sp) {
-      const H = sz * (0.7 + (hq / 4) * 0.32), W = H * 1.1, ox = W / 2, oy = H * 1.2, Ht = H * 1.45;
-      const c2 = document.createElement('canvas'); c2.width = Math.ceil(W * sc) + 2; c2.height = Math.ceil(Ht * sc) + 2;
-      const x2 = c2.getContext('2d'); x2.scale(sc, sc);
-      ctx = x2;
-      if (isPine) pine(ox, oy, H, seed); else leafy(ox, oy, H, seed);
-      ctx = ctx0;
-      sp = { cv: c2, ox, oy, w: c2.width / sc, h: c2.height / sc };
-      sprites.set(key, sp);
-    }
-    ctx.drawImage(sp.cv, x - sp.ox, y - sp.oy, sp.w, sp.h);
-  };
-  // 구릉: 둥근 언덕 + 빛 + 풀 포기
-  const mound = (x, y, w, h, seed) => {
-    shadowBlob(x, y, w * 0.95, h * 0.18, 0.2);
-    const g = ctx.createLinearGradient(x - w, y - h, x + w * 0.6, y);
-    g.addColorStop(0, '#dcc591'); g.addColorStop(0.55, '#bf9f68'); g.addColorStop(1, '#94764c');
-    ctx.beginPath(); ctx.moveTo(x - w, y); ctx.bezierCurveTo(x - w * 0.6, y - h * 1.05, x + w * 0.5, y - h * 1.05, x + w, y); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x - w, y); ctx.bezierCurveTo(x - w * 0.6, y - h * 1.05, x + w * 0.5, y - h * 1.05, x + w, y); ctx.strokeStyle = 'rgba(70,50,28,0.5)'; ctx.lineWidth = sz * 0.05; ctx.stroke();
-    ctx.strokeStyle = 'rgba(90,120,50,0.6)'; ctx.lineWidth = sz * 0.035;
-    for (let k = 0; k < 2; k++) { const gx = x - w * 0.3 + hash(seed, 40 + k) * w * 0.6, gy = y - h * (0.35 + hash(seed, 50 + k) * 0.3); ctx.beginPath(); ctx.moveTo(gx - sz * 0.05, gy); ctx.lineTo(gx - sz * 0.02, gy - sz * 0.12); ctx.moveTo(gx + sz * 0.04, gy); ctx.lineTo(gx + sz * 0.05, gy - sz * 0.13); ctx.stroke(); }
-  };
-  for (const i of order) {
-    const t = grid.terrain[i];
-    const [cx, cy] = grid.center(i);
-    const j = (k) => (hash(i, k) - 0.5) * sz;
-    if (t === 7) { peak(cx + j(1) * 0.3, cy + sz * 0.55, sz * 1.15, sz * (1.9 + hash(i, 2) * 0.5), true, i); }
-    else if (t === 6) {
-      peak(cx - sz * 0.35 + j(3) * 0.2, cy + sz * 0.3, sz * 0.75, sz * (1.1 + hash(i, 4) * 0.45), false, i * 3 + 1);
-      peak(cx + sz * 0.35 + j(5) * 0.2, cy + sz * 0.6, sz * 0.8, sz * (1.2 + hash(i, 6) * 0.45), false, i * 3 + 2);
-    } else if (t === 3) {
-      mound(cx - sz * 0.3 + j(7) * 0.2, cy + sz * 0.2, sz * 0.55, sz * 0.45, i * 2);
-      mound(cx + sz * 0.3 + j(8) * 0.2, cy + sz * 0.5, sz * 0.6, sz * 0.5, i * 2 + 1);
-    } else if (t === 2) {
-      // 북쪽(지도 위쪽)이나 산 옆은 침엽수, 남쪽은 활엽수 많게
-      const north = cy / grid.H < 0.35 || grid.nb[i].some((n) => grid.terrain[n] === 6 || grid.terrain[n] === 7);
-      const pts = [];
-      for (let k = 0; k < 5; k++) pts.push([cx + (hash(i, 11 + k) - 0.5) * sz * 1.4, cy + (hash(i, 21 + k) - 0.3) * sz * 0.95, sz * (0.7 + hash(i, 31 + k) * 0.32), hash(i, 41 + k)]);
-      pts.sort((a, b) => a[1] - b[1]);
-      for (const [x, y, h, rr] of pts) tree(rr < (north ? 0.75 : 0.25), x, y, h, i * 7 + Math.round(rr * 100));
-    }
-  }
-  // 외지: 무대 밖 땅은 회색으로 흐리게 (지나갈 수 없음)
-  if (grid.outside) {
-    ctx.fillStyle = 'rgba(110,110,120,0.55)';
-    for (const i of (TILES || ALL)) if (grid.outside[i]) { hexPath(i, 1.02); ctx.fill(); }
-  }
-  if (!chunk) { seamFix(grid, cv, sc); seamFix(grid, rcv, sc); }
-  return { cv, rcv, sc };
-}
-
-// ── 영토 덧칠 (주인이 바뀔 때만): 나라 색을 옅게 + 관할 경계(점선) + 나라 경계(굵게) ──
-// 나라 땅 색·경계 그리기 (tiles: 그릴 칸 목록)
-function drawOwnerTiles(grid, s, ctx, tiles) {
-  const sz = grid.size;
-  const byColor = new Map();
-  for (const i of tiles) {
-    if (!grid.passable(i)) continue;
-    const col = ownerColor(s, s.owner[i]);
-    if (!byColor.has(col)) byColor.set(col, []);
-    byColor.get(col).push(i);
-  }
-  ctx.globalAlpha = 0.24; // 영토 색은 옅게 (지형 그림이 비쳐 보이게)
-  // 아주 큰 경로 하나(세계판은 칸 수만 개)는 그리기가 몹시 느려서 1,500칸씩 나눠 칠함
-  for (const [col, list] of byColor) {
-    ctx.fillStyle = col;
-    for (let b = 0; b < list.length; b += 1500) {
-      ctx.beginPath();
-      for (let q = b; q < Math.min(list.length, b + 1500); q++) { const [cx, cy] = grid.center(list[q]); for (let d = 0; d < 6; d++) { const [px, py] = corner(cx, cy, sz * 1.03, d); if (d) ctx.lineTo(px, py); else ctx.moveTo(px, py); } } // 칠하기는 열린 도형을 저절로 닫으므로 closePath 안 함 (세계판 아주 잘게에서 그것만 1.5초)
-      ctx.fill();
-    }
-  }
-  ctx.globalAlpha = 1;
-  const edge = (i, j) => {
-    const [cx, cy] = grid.center(i), [jx, jy] = grid.center(j);
-    const mx = (cx + jx) / 2, my = (cy + jy) / 2, dx = jy - cy, dy = cx - jx, L = Math.hypot(dx, dy) || 1, h = sz * 0.58;
-    ctx.moveTo(mx - (dx / L) * h, my - (dy / L) * h);
-    ctx.lineTo(mx + (dx / L) * h, my + (dy / L) * h);
-  };
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (const i of tiles) if (grid.passable(i)) for (const j of grid.nb[i]) if (grid.passable(j) && s.owner[j] === s.owner[i] && s.district[j] !== s.district[i]) edge(i, j);
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.lineWidth = sz * 0.1;
-  ctx.setLineDash([sz * 0.3, sz * 0.25]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  // 나라 경계: 바깥은 나라 색, 안쪽은 짙은 선
-  const borders = new Map();
-  for (const i of tiles) if (grid.passable(i)) for (const j of grid.nb[i]) if (grid.passable(j) && s.owner[j] !== s.owner[i]) { const c = ownerColor(s, s.owner[i]); if (!borders.has(c)) borders.set(c, []); borders.get(c).push([i, j]); }
-  ctx.beginPath();
-  for (const list of borders.values()) for (const [i, j] of list) edge(i, j);
-  ctx.strokeStyle = 'rgba(20,14,10,0.85)';
-  ctx.lineWidth = sz * 0.22;
-  ctx.stroke();
-  // 경계 안쪽에 나라 색 띠
-  for (const [col, list] of borders) {
-    ctx.beginPath();
-    for (const [i, j] of list) {
-      const [cx, cy] = grid.center(i), [jx, jy] = grid.center(j);
-      const mx = cx + (jx - cx) * 0.38, my = cy + (jy - cy) * 0.38, dx = jy - cy, dy = cx - jx, L = Math.hypot(dx, dy) || 1, h = sz * 0.5;
-      ctx.moveTo(mx - (dx / L) * h, my - (dy / L) * h);
-      ctx.lineTo(mx + (dx / L) * h, my + (dy / L) * h);
-    }
-    ctx.strokeStyle = col;
-    ctx.lineWidth = sz * 0.22;
-    ctx.globalAlpha = 0.85;
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-}
-function paintOwners(grid, s, sc) {
-  const [cv, ctx] = newLayer(grid, sc);
-  drawOwnerTiles(grid, s, ctx, Array.from({ length: grid.N }, (_, i) => i));
-  seamFix(grid, cv, sc);
-  return cv;
-}
 // 바뀐 칸이 있는 구역(블록)만 지우고 다시 그림 — 세계 지도처럼 칸이 많을 때 매일 전체를 다시 칠하지 않게
 const BLK = 8; // 작게 잡아야 바뀐 칸 몇 개 때문에 수백 칸을 다시 칠하지 않음
 // 바뀐 칸들이 든 구역(블록) 사각형들 (지도 좌표) — 영토 그림·합친 그림·확대 조각을 그 부분만 고칠 때 씀
@@ -527,29 +60,10 @@ function ownerBlocks(grid, changed) {
   for (const key of blocks) {
     const [bc, br] = key.split(',').map(Number);
     const c0 = bc * BLK, c1 = Math.min(grid.cols - 1, c0 + BLK - 1), r0 = br * BLK, r1 = Math.min(grid.rows - 1, r0 + BLK - 1);
-    const tiles = [];
-    for (let r = Math.max(0, r0 - 2); r <= Math.min(grid.rows - 1, r1 + 2); r++) for (let c = Math.max(0, c0 - 2); c <= Math.min(grid.cols - 1, c1 + 2); c++) tiles.push(r * grid.cols + c);
-    out.push({ x0: c0 * hw, x1: (c1 + 1.5) * hw, y0: r0 * grid.size * 1.5, y1: (r1 + 1) * grid.size * 1.5 + grid.size, tiles, edge: c0 === 0 || c1 === grid.cols - 1 });
+    out.push({ x0: (c0 - 1) * hw, x1: (c1 + 2.5) * hw, y0: (r0 - 1) * grid.size * 1.5, y1: (r1 + 2) * grid.size * 1.5 + grid.size }); // 한 칸 넉넉히: 꼭짓점 색이 이웃까지 번짐
   }
   return out;
 }
-// 영토 그림에서 그 사각형들만 지우고 다시 그림 (ctx는 이미 지도 좌표로 맞춰져 있음)
-function repaintOwnerRects(grid, s, ctx, rects) {
-  for (const r of rects) {
-    ctx.save();
-    ctx.beginPath(); ctx.rect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0); ctx.clip();
-    ctx.clearRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
-    drawOwnerTiles(grid, s, ctx, r.tiles);
-    ctx.restore();
-  }
-}
-function repaintOwners(grid, s, cv, sc, changed) {
-  const rects = ownerBlocks(grid, changed);
-  repaintOwnerRects(grid, s, cv.getContext('2d'), rects);
-  if (rects.some((r) => r.edge)) seamFix(grid, cv, sc);
-  return rects;
-}
-
 // 일기토 장면: 소개 → 합마다 두 장수가 달려들어 부딪치고(피해 숫자·회심의 일격) → 승부 — 화면을 누르면 결과로 건너뜀
 export const DUEL_T = { intro: 1500, round: 1250, end: 2600 };
 export const DUEL_Q = { intro: 700, round: 1100, end: 1600 }; // 같은 순의 두 번째부터: 마지막 합과 승부만 짧게
@@ -656,25 +170,6 @@ export function battleRows(s, pid, turn) {
   }).sort((a, b) => b.myLoss + b.foeLoss - (a.myLoss + a.foeLoss));
 }
 
-// 성 작업 창(출진·징병·병력 받기·내정·시설·야전 시설): 패널 밖(문서 맨 위)에 띄움 — 폰에선 아래에서 올라오는 창
-function CModal({ open, title, onClose, children }) {
-  useEffect(() => {
-    if (!open) return undefined;
-    const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
-    window.addEventListener('keydown', k, true);
-    return () => window.removeEventListener('keydown', k, true);
-  }, [open, onClose]);
-  if (!open) return null;
-  return createPortal(
-    <div className="modal-bg cmodal-bg" onClick={onClose}>
-      <div className="modal cmodal" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} onClick={(e) => e.stopPropagation()}>
-        <div className="cmodal-head"><b>{title}</b><button className="sm cmodal-x" aria-label="닫기" onClick={onClose}>✕</button></div>
-        <div className="cmodal-body">{children}</div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
 
 export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const grid = useMemo(() => buildGrid(world), [world]);
@@ -821,7 +316,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   // 게임 화면을 나갈 때 큰 그림(캔버스) 메모리를 바로 돌려줌 (폰 브라우저는 늦게 치워서 다음 판에서 메모리가 모자라 꺼지곤 함)
   useEffect(() => () => {
     const L = land.current;
-    L.gl?.end(); for (const c of [L.base?.cv, L.over, L.snow, L.fog]) if (c) { c.width = 0; c.height = 0; }
+    cancelAnimationFrame(L.wxT); L.gl?.end(); for (const c of [L.snow, L.fog]) if (c) { c.width = 0; c.height = 0; }
     L.tiles?.clear();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const selRef = useRef(sel);
@@ -846,6 +341,16 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     v.x = fit(v.x, grid.W, cw / k, 40 / k, 70 / k);
     v.y = fit(v.y, grid.H, ch / k, 100 / k, (40 + low) / k);
   };
+  const weather = (t) => { // 날씨가 바뀌면 서서히 그치고 서서히 내림
+    const L = land.current, G = L.gl, cv = canvas.current; cancelAnimationFrame(L.wxT); if (!G || G.lost || !cv) return;
+    const X = (L.wx = L.wx || { k: L.wk, a: 0, t }), dt = Math.min(100, t - X.t); X.t = t; if (X.k === L.wk) X.a = Math.min(1, X.a + dt / 500); else { X.a -= dt / 500; if (X.a <= 0) { X.a = 0; X.k = L.wk; } }
+    if (X.k && !G.show((t / 1000) % 3600)) return;
+    if (!X.k) { if (G.show(0)) G.flush(); L.wx = null; return; }
+    const dpr = mapDpr(isPhone()); G.setTransform(dpr, 0, 0, dpr, 0, 0); G.globalAlpha = 1;
+    G.fxq(X.k === 'snow' ? 8 : X.k === 'rain' ? 9 : 10, 0, 0, cv.width / dpr, cv.height / dpr, '#fff', (X.k === 'snow' ? 0.95 : 0.7) * X.a); G.flush();
+    let n = document.querySelector('.modal-bg') ? 6 : gfx().q > 1 || restMs() > 120 ? 2 : 1; // 오래 손대지 않거나 창에 가려지면 덜 그림
+    const step = (x) => { if (--n > 0) L.wxT = requestAnimationFrame(step); else weather(x); }; L.wxT = requestAnimationFrame(step);
+  };
   const draw = () => {
     const cv = canvas.current, el = wrap.current, s = gameRef.current, sl = selRef.current;
     if (!cv || !el) return;
@@ -859,14 +364,21 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const [x, y] = cap ? grid.center(cap.tile) : [grid.W / 2, grid.H / 2];
       view.current = { k, x: x - cw / k / 2, y: y - ch / k / 2 };
     }
-    // 지도 그리는 이 (WebGL). 화면이 꺼졌다 돌아와 그래픽이 새로 시작되면 확대 조각만 다시 만듦 (바탕 그림은 들고 있음)
-    if (!land.current.gl) { const L = land.current, G = (L.gl = new MapGL(cv)); G.ws = 10 / grid.size; G.onRestore = () => { L.tiles?.clear(); L.statC = null; draw(); }; }
+    // 지도 그리는 이 (WebGL). 화면이 꺼졌다 돌아와 그래픽이 새로 시작되면 그림을 모두 다시 만듦
+    if (!land.current.gl) { const L = land.current, G = (L.gl = new MapGL(cv)); G.ws = 10 / grid.size; G.onRestore = () => { L.tiles?.clear(); L.statC = null; L.base = L.over = L.ref = null; draw(); }; }
     const ctx = land.current.gl;
     if (ctx.lost) return;
     // 땅 그림: 주인 배열이 바뀌었을 때만 새로
     // 처음 지도 그림은 큰 지도에서 몇 초 걸리므로 로딩 화면을 먼저 보여 준 뒤 그림
     if (!land.current.base) {
-      if (!land.current.booting) { land.current.booting = true; setTimeout(() => { const t0 = performance.now(); land.current.base = bakeRivers(paintTerrain(grid, world)); land.current.paintMs = Math.round(performance.now() - t0); warmAI(gameRef.current, grid); warmWeather(grid); setBooted(true); }, 40); }
+      if (!land.current.booting) {
+        land.current.booting = true;
+        setTimeout(() => {
+          const L = land.current, t0 = performance.now(), sc = mapScale(grid);
+          L.base = { cv: bakeTerrain(L.gl, grid, world, sc), sc }; L.paintMs = Math.round(performance.now() - t0); L.booting = false;
+          if (!L.warm) { L.warm = true; warmAI(gameRef.current, grid); warmWeather(grid); setBooted(true); } else draw();
+        }, 40);
+      }
       return;
     }
     if (land.current.ref !== s.owner) {
@@ -874,16 +386,16 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       // 조금 바뀌면 그 구역만 영토 그림·합친 그림·확대 조각에서 고침 (예전엔 날마다 큰 그림 세 장을 통째로 다시 합치고 확대 조각도 버렸음 → 날 바뀔 때 끊김)
       const L = land.current, prev = L.prev;
       const dPrev = L.dprev, dSame = dPrev && dPrev.length === s.district.length && s.district.every((v, i) => v === dPrev[i]);
-      const full = () => { L.ownVer = (L.ownVer || 0) + 1; ctx.drop(L.over); L.over = paintOwners(grid, s, L.base.sc * OWN_SC); for (const t of L.tiles?.values() || []) t.stale = true; };
+      const full = () => { L.ownVer = (L.ownVer || 0) + 1; ctx.drop(L.over); L.over = bakeOwners(ctx, grid, world, s, ownerColor, L.base.sc * OWN_SC); for (const t of L.tiles?.values() || []) t.stale = true; };
       if (!prev || !dSame || !L.over) full();
       else {
         const changed = [];
         for (let i = 0; i < grid.N; i++) if (prev[i] !== s.owner[i]) changed.push(i);
         if (changed.length > grid.N * 0.2) full();
         else if (changed.length) {
-          const sc = L.base.sc, B0 = L.base;
-          const rects = repaintOwners(grid, s, L.over, sc * OWN_SC, changed);
-          { const o = L.over, z = sc * OWN_SC; o._ver = (o._ver || 0) + 1; o._rects = [...(o._rects || []), ...rects.map((r) => [r.x0 * z - 2, r.y0 * z - 2, (r.x1 - r.x0) * z + 4, (r.y1 - r.y0) * z + 4])]; if (o._rects.length > 40) o._rects = null; }
+          const sc = L.base.sc;
+          const rects = ownerBlocks(grid, changed);
+          bakeOwners(ctx, grid, world, s, ownerColor, sc * OWN_SC, null, L.over, rects);
           L.ownVer = (L.ownVer || 0) + 1;
           // 확대 그림 타일: 바뀐 구역에 걸린 타일만 '다시 그릴 것'으로 표시 (새로 그릴 때까지는 옛 그림을 보여 줌)
           for (const t of L.tiles?.values() || []) if (rects.some((r) => r.x1 > t.x && r.x0 < t.x + t.w && r.y1 > t.y && r.y0 < t.y + t.h)) t.stale = true;
@@ -906,7 +418,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     // (예전엔 화면 크기 조각을 한 번에 0.3~0.6초 들여 그려서, 끌다가 조각 밖으로 나가면 흐렸다가 멈칫하며 선명해졌음)
     const TL = (() => {
       const L = land.current, B0 = L.base, want = k * dpr, vx0 = view.current.x, vw = cw / k, vh = ch / k;
-      const need = want > B0.sc * 1.6 && !(grid.wrap && vx0 + vw > grid.period);
+      const need = want > B0.sc * 1.1 && !(grid.wrap && vx0 + vw > grid.period);
       if (!need) { if (L.tileQ) L.tileQ.list = []; return null; } // 축소하면 남은 확대 조각 그리기를 멈춤 (예전엔 안 보이는 조각을 계속 그려 축소가 끊겼음)
       L.tiles = L.tiles || new Map();
       const lv = Math.round(Math.log2(want / B0.sc) * 2) / 2, sc = Math.min(B0.sc * 2 ** lv, 12), TW = 512 / sc; // 배율은 √2 단계로 (확대 중 조금씩 바뀔 때마다 새로 그리지 않게)
@@ -931,24 +443,20 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           const Q = L.tileQ; if (!Q || !Q.list.length) return;
           // 조각 하나 그릴 때마다 화면 전체를 다시 그리지 않고 다음 화면 갱신 때 한 번만
           const pumpDraw = () => { if (!L.pumpRaf) L.pumpRaf = requestAnimationFrame(() => { L.pumpRaf = 0; draw(); }); };
-          // 손가락으로 끌거나 확대하는 동안엔 조각을 그리지 않음 (조각 하나 그리는 데 폰에서 0.1~0.4초 — 그동안 화면이 멈춰 뚝뚝 끊겼음)
-          if (pointers.current.size || performance.now() - (L.gestureT || 0) < 220) { L.tileT = setTimeout(pump, 150); return; }
+          // 손가락으로 끌거나 확대하는 동안: 조각 하나가 금방 그려지는 기기에서만 이어서 그림 (느린 폰은 손을 뗀 뒤에)
+          const busy = pointers.current.size || performance.now() - (L.gestureT || 0) < 220;
+          if (busy && (L.tileMs || 0) > 7) { L.tileT = setTimeout(pump, 150); return; }
           // 타일마다 가장자리를 4점씩 더 그려 이웃 타일과 겹치게 함: 딱 맞대면 점 아래 자리에서 맞닿아 바탕색 실선이 비쳐 보임
           const pad = 4 / Q.sc;
           const job = Q.list.shift(), r = { x: job.tx * Q.TW - pad, y: job.ty * Q.TW - pad, w: Q.TW + pad * 2, h: Q.TW + pad * 2, sc: Q.sc };
-          const s2 = gameRef.current;
-          // 영토 그림: 타일마다 따로 둠 → 땅 주인이 바뀌면 이것만 다시 그림 (지형은 그대로 — 예전엔 지형까지 통째로 다시 그려 느렸음)
-          const ownLayer = (old) => { const oc = old || document.createElement('canvas'); oc.width = Math.ceil(r.w * r.sc); oc.height = Math.ceil(r.h * r.sc); const ox = oc.getContext('2d'); ox.setTransform(1, 0, 0, 1, 0, 0); ox.clearRect(0, 0, oc.width, oc.height); ox.scale(r.sc, r.sc); ox.translate(-r.x, -r.y); drawOwnerTiles(grid, s2, ox, tilesIn(grid, r, grid.size * 3)); return oc; };
-          const oldT = L.tiles.get(job.key);
-          if (oldT && oldT.comp && oldT.own) { ownLayer(oldT.own); oldT.own._ver = (oldT.own._ver || 0) + 1; oldT.stale = false; oldT.used = L.frame || 0; pumpDraw(); if (Q.list.length) L.tileT = setTimeout(pump, Q.list[0].slow ? 120 : 0); return; }
-          const T = paintTerrain(grid, world, r);
-          const cx3 = T.cv.getContext('2d'); cx3.setTransform(1, 0, 0, 1, 0, 0); cx3.drawImage(T.rcv, 0, 0); T.rcv.width = 0; T.rcv.height = 0; // 강은 지형에 합침
-          ctx.drop(oldT?.comp); ctx.drop(oldT?.own); T.cv._once = true; // 그래픽 메모리에 올린 뒤 원본은 버림
-          L.tiles.set(job.key, { ...r, comp: T.cv, own: ownLayer(null), used: L.frame || 0, stale: false });
+          const s2 = gameRef.current, G = L.gl, t0 = performance.now(), osc = r.sc * (gfx().q ? 0.6 : 1); if (!G || G.lost) return;
+          // 영토 그림: 타일마다 따로 둠 → 땅 주인이 바뀌면 이것만 다시 그림
+          const oldT = L.tiles.get(job.key), next = () => { L.tileMs = (L.tileMs || 0) * 0.7 + (performance.now() - t0) * 0.3; pumpDraw(); if (Q.list.length) L.tileT = setTimeout(pump, busy ? 24 : 0); };
+          if (oldT) { bakeOwners(G, grid, world, s2, ownerColor, oldT.osc, r, oldT.own); oldT.stale = false; oldT.used = L.frame || 0; next(); return; }
+          L.tiles.set(job.key, { ...r, osc, comp: bakeTerrain(G, grid, world, r.sc, r), own: bakeOwners(G, grid, world, s2, ownerColor, osc, r), used: L.frame || 0, stale: false });
           // 너무 많이 쌓이면 오래 안 본 것부터 버림 (타일 하나 약 1MB)
           const MAXT = Math.max(isPhone() ? 24 : 72, (L.tileNeed || 0) + 6); if (L.tiles.size > MAXT) { const old = [...L.tiles].sort((a, b) => a[1].used - b[1].used).slice(0, L.tiles.size - MAXT); for (const [k2] of old) { const o3 = L.tiles.get(k2); ctx.drop(o3?.comp); ctx.drop(o3?.own); L.tiles.delete(k2); } }
-          pumpDraw();
-          if (Q.list.length) L.tileT = setTimeout(pump, 0);
+          next();
         }, 0);
       }
       const all = vis.every((key) => { const t = L.tiles.get(key); return t && (!t.stale || !!t.own); });
@@ -982,7 +490,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     if (TL) { const dt2 = (t) => { ctx.layer(t.comp, t.x, t.y, t.w, t.h, on.water ? 3 : 2); if (t.own) ctx.layer(t.own, t.x, t.y, t.w, t.h); }; for (const t of TL.fallback) dt2(t); for (const key of TL.vis) { const t = land.current.tiles.get(key); if (t) dt2(t); } }
     // 지역 지도 가장자리: 땅이 칼로 자른 듯 끊기지 않게 안개처럼 바다색으로 흐려지게
     if (!polar) {
-      const m = grid.size * 5, W = grid.W, Hh = grid.H, sea = 'rgb(26,64,100)';
+      const m = grid.size * 5, W = grid.W, Hh = grid.H, sea = seaColor;
       // 화면에 보이는 부분만 칠함 (예전엔 매 장면 지도 전체 길이를 그러데이션으로 칠해 그림 시간의 20%를 썼음 — 프로파일)
       const edge = (x0, y0, x1, y1, rx, ry, rw, rh) => {
         const ax = Math.max(rx, vx - 2), ay = Math.max(ry, vy - 2), bx = Math.min(rx + rw, vx1 + 2), by = Math.min(ry + rh, vy1 + 2);
@@ -1012,7 +520,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           const sn = weatherShare(s, grid, i, 'snow'), rn = sn ? 0 : weatherShare(s, grid, i, 'rain');
           if (!sn && !rn) continue;
           const c = i % grid.cols, r = (i / grid.cols) | 0, px = c * 2 + (r & 1);
-          const [R, G, Bl, A] = sn ? [255, 255, 255, sn * 255] : [30, 48, 80, rn * 0.55 * 255];
+          const [R, G, Bl, A] = sn ? [255, 255, 255, sn * 190] : [30, 48, 80, rn * 0.55 * 255];
           for (const x of [px, px + 1]) { const o = (r * tw + x) * 4; d[o] = R; d[o + 1] = G; d[o + 2] = Bl; d[o + 3] = A; }
         }
         tctx.putImageData(img, 0, 0);
@@ -1144,7 +652,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const baseY = cy + sz * 0.7;
       if (on) { ctx.fillStyle = 'rgba(255,224,102,0.45)'; ctx.beginPath(); ctx.ellipse(cx, baseY - sz * 0.2, S * 0.55, S * 0.2, 0, 0, 7); ctx.fill(); }
       if (c.founding) ctx.globalAlpha = 0.45;
-      ctx.drawImage(citySprite(c.kind, c.capital, col), cx - S / 2, baseY - S * 0.8, S, S);
+      drawCastle(ctx, c.kind, c.capital, col, cx - S / 2, baseY - S * 0.8, S);
       ctx.globalAlpha = 1;
       if (c.founding || c.build) {
         // 공사 중: 비계와 망치
@@ -1436,13 +944,11 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     // 날씨 효과 (화면 기준): 비 줄기·눈송이·바람
     // 날씨 효과는 화면 가운데 구역 날씨로
     const wk = (() => { const v = view.current; if (!v || !s.wx) return s.weather?.kind; let x = v.x + cw / v.k / 2; if (grid.wrap) x = ((x % grid.period) + grid.period) % grid.period; const t = pixelToCell(grid.size, grid.cols, grid.rows, x, v.y + ch / v.k / 2); return t >= 0 ? weatherAt(s, grid, t) : s.weather?.kind; })();
-    if (on.weather && (wk === 'rain' || wk === 'snow' || wk === 'wind')) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fxq(wk === 'snow' ? 8 : wk === 'rain' ? 9 : 10, 0, 0, cw, ch, '#fff', wk === 'snow' ? 0.95 : 0.7);
-    }
     ctx.flush();
     // 움직임이 있을 때(부대 이동·글자·충돌)는 매 프레임, 가만히 있는 부대 깃발·날씨만 있을 땐 초당 약 12번만 다시 그림 (가만히 있어도 화면을 쉼 없이 그리지 않게)
     const lively = !!spotsRef.current || f < 1 || fx.current.length || pulses.current.length || (s.fx || []).some((e) => e.type === 'clash' || e.type === 'arrow');
+    // 비·눈·바람: 장면을 잡아 두고 날씨만 매 화면 새로 얹음 (지도 전체는 쉴 때 초당 8~30번만 그리는데, 비까지 그 박자로 내려 끊겨 보였음)
+    { const L = land.current; L.wk = on.weather && (wk === 'rain' || wk === 'snow' || wk === 'wind') ? wk : null; if (L.wk || L.wx?.a > 0) { ctx.hold(); weather(performance.now()); } else L.wx = null; }
     const ambient = !lively && LIVE; // 물결·구름·깃발
     const busy = lively || ambient;
     cancelAnimationFrame(raf.current); clearTimeout(ambT.current);
@@ -1509,10 +1015,10 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       showDuel: (d) => setDuel(d), // 시험용: 일기토 장면 띄우기
       showCaptures: (s, before, o) => capturesFx(s, before, s.playerId, screenAt, o), // 시험용: 함락 장면 띄우기
       paintMs: () => land.current.paintMs,
-      canvasParts: () => { const L = land.current, mb = (c) => Math.round(((c?.width || 0) * (c?.height || 0) * 4) / 1e5) / 10; return { base: mb(L.base?.cv), river: mb(L.base?.rcv), owners: mb(L.over), comp: mb(L.comp), screen: mb(canvas.current), tiles: Math.round([...(L.tiles?.values() || [])].reduce((a, t) => a + mb(t.comp) + mb(t.own), 0)), maxCv: Math.max(L.base?.cv?.width || 0, L.base?.cv?.height || 0), tileN: L.tiles?.size || 0, stat: Math.round(Object.values(L.statC || {}).reduce((a, c) => a + mb(c?.cv), 0)), snow: mb(L.snow), fog: mb(L.fog), baseSize: `${L.base?.cv?.width}x${L.base?.cv?.height}` }; },
+      tileMs: () => land.current.tileMs,
       gpuMB: () => land.current.gl?.texMB(), // 시험용: 지도 텍스처 메모리(MB)
       mapGL: () => land.current.gl,
-      canvasMB: () => { const L = land.current, px = (c) => (c?.width || 0) * (c?.height || 0); let t = px(L.base?.cv) + px(L.base?.rcv) + px(L.over) + px(L.comp) + px(canvas.current); for (const x of L.tiles?.values() || []) t += px(x.comp) + px(x.own); for (const c of Object.values(L.statC || {})) t += px(c?.cv); return Math.round((t * 4) / 1e6); }, // 시험용: 지도 그림 메모리(MB) // 시험용: 처음 지도 그림에 걸린 시간
+      canvasMB: () => land.current.gl?.texMB(), // 시험용: 지도 그림 메모리(MB)
       sfx: (k) => sfx(k),
       mood: (m) => { setMood(m); setMood(m); },
       grid: () => grid,
@@ -2115,7 +1621,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       out.push({ id: 'jobs', sev: 'todo', icon: '👔', title: `담당 빈 성 ${jobRows.length}곳 — 놀고 있는 장수로 채울 수 있음`, sub: jobRows.slice(0, 4).map((r) => `${r.c.name}←${r.best.g.name}`).join(' · ') + (jobRows.length > 4 ? ' …' : ''), act: { label: '추천대로 모두 부르기', primary: true, tip: '장수마다 한 곳씩, 걸어와 도착하면 비어 있는 업무를 맡습니다', fn: () => callJobsAll(jobRows) } });
     } else for (const { c, role, miss, best } of jobRows) {
       const kv = role === 'draft' ? `통${best.g.lead}` : `정${best.g.pol}`;
-      out.push({ id: 'job' + c.id, sev: 'todo', icon: '👔', title: `${c.name} ${miss.map((r) => ROLES[r]).join('·')} 담당 없음`, sub: `추천: ${best.g.name}(${kv}) — ${g.castles[best.g.castle].name}에서 놀고 있음`, go: goC(c), act: { label: `${best.g.name} 부르기`, tip: `${g.castles[best.g.castle].name}에서 걸어와 도착하면 ${ROLES[role]}을 맡습니다`, fn: () => callForJob(c.id, role, best.g.id) } });
+      out.push({ id: 'job' + c.id, sev: 'todo', icon: '👔', title: `${c.name} ${miss.map((r) => ROLES[r]).join('·')} 담당 없음`, sub: `추천: ${best.g.name}(${kv}) — ${g.castles[best.g.castle].name}에서 놀고 있음`, go: goC(c), act: { label: '부르기', tip: `${g.castles[best.g.castle].name}에서 걸어와 도착하면 ${ROLES[role]}을 맡습니다`, fn: () => callForJob(c.id, role, best.g.id) } });
     }
     // 할 일: 특성이 가득 찬 장수가 새 특성을 익힐 수 있음 (무엇을 잊을지 고르기)
     // 특성 고르기가 셋 넘게 밀리면 한 줄로 묶음 (위급한 일이 묻히지 않게)
