@@ -106,6 +106,8 @@ export function outlawDay(s, grid, rng) {
     if (best && order(s, grid, u, best[0], best[1]).ok) continue;
     const c0 = o?.kind === 'castle' ? s.castles[o.id] : null;
     if (c0 && c0.owner !== null && c0.owner >= 0 && !isOutlaw(s, c0.owner) && u.path.length) continue; // 성으로 가는 중
+    // 난세 도전의 고비 무리: 우리 성을 찾아다님
+    if (u.hunt !== undefined) { const t = s.castles.filter((c) => c.owner === u.hunt).sort((a, b) => grid.dist(a.tile, u.tile) - grid.dist(b.tile, u.tile)).slice(0, 3).find((c) => order(s, grid, u, 'castle', c.id).ok); if (t) continue; }
     if (o?.kind === 'tile' && u.path.length) continue; // 떠도는 중
     bd = Infinity; best = null;
     for (const c of s.castles) { if (c.owner === null || c.owner < 0 || isOutlaw(s, c.owner)) continue; const d = grid.dist(c.tile, u.tile); if (d <= 6 && d < bd) { bd = d; best = ['castle', c.id]; } }
@@ -118,7 +120,7 @@ export function outlawDay(s, grid, rng) {
 // 도적 무리가 이길 때마다 세를 불림: 흩어진 병사·백성이 모여들고 사기가 오르며 두목이 단련됨
 export function outlawGrow(s, u, add, morale, stat, why, nations = []) {
   if (!u || u.dead) return;
-  const cap = 40000;
+  const cap = Math.max(40000, u.troops);
   const before = u.troops;
   u.troops = Math.min(cap, Math.round((u.troops + add) / 100) * 100);
   u.max = Math.max(u.max || 0, u.troops);

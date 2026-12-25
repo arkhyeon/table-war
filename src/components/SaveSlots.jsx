@@ -1,6 +1,6 @@
 import { uiConfirm, uiAlert } from '../dialog.js';
 import { useEffect, useState } from 'react';
-import { SLOT_COUNT, loadSlot, writeSlot, deleteSlot } from '../storage.js';
+import { SLOT_COUNT, ROGUE, loadSlot, writeSlot, deleteSlot } from '../storage.js';
 import { cloud, cloudList, cloudLoad, cloudSave, cloudDelete } from '../cloud.js';
 import { getScenario } from '../game/scenarios.js';
 import { fmtYear, yearOf } from '../game/weather.js';
@@ -17,6 +17,7 @@ export function describe(d) {
   if (st.mode === 'hex14') {
     const cities = (st.castles || []).filter((c) => c.kind !== 'pass');
     const mine = cities.filter((c) => c.owner === st.playerId).length;
+    if (st.rogue) return { title: `🎲 ${me?.name || '?'} · 난세 ${st.rogue.lv}단계`, sub: `${Math.min(st.turn, 48)}/48순 · 성 ${mine}/${st.rogue.goal}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
     return { title: `🏯 ${title}`, sub: `${dateOf(st, st.startYear)} · 도시 ${mine}/${cities.length}${st.over ? ' · 종료됨' : ''}${when ? ` · ${when}` : ''}` };
   }
   const regions = st.regions || [];
@@ -34,7 +35,7 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
   const [busy, setBusy] = useState(false);
   const refresh = () => cloudList(SLOT_COUNT).then(setCloudMeta);
   useEffect(() => { refresh(); }, []);
-  const ids = [0, ...Array.from({ length: SLOT_COUNT }, (_, i) => i + 1)];
+  const ids = [0, ...(loadSlot(ROGUE) ? [ROGUE] : []), ...Array.from({ length: SLOT_COUNT }, (_, i) => i + 1)];
   return (
     <div className="slots">
       {ids.map((k) => {
@@ -47,7 +48,7 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
         return (
           <div key={k} className="slot">
             <div className="info">
-              <b>{k === 0 ? '⏱️ 자동 저장' : `💾 슬롯 ${k}`}{useCloud ? ' ☁️' : ''}</b>
+              <b>{k === 0 ? '⏱️ 자동 저장' : k === ROGUE ? '🎲 난세 도전' : `💾 슬롯 ${k}`}{useCloud ? ' ☁️' : ''}</b>
               <small>{info ? `${info.title} — ${info.sub}` : has ? '저장됨' : '비어 있음'}</small>
             </div>
             {current && k > 0 && (
@@ -82,14 +83,14 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
                 {busy ? '불러오는 중…' : '불러오기'}
               </button>
             )}
-            {has && k > 0 && (
+            {has && k !== 0 && (
               <button
                 className="sm"
                 title="슬롯 비우기"
                 onClick={async () => {
-                  if (!(await uiConfirm(`슬롯 ${k}를 지울까요?`))) return;
+                  if (!(await uiConfirm(k === ROGUE ? '하던 난세 도전을 지울까요?' : `슬롯 ${k}를 지울까요?`))) return;
                   deleteSlot(k);
-                  await cloudDelete(k);
+                  if (k !== ROGUE) await cloudDelete(k);
                   bump((v) => v + 1);
                   refresh();
                 }}

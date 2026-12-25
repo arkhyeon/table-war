@@ -4,14 +4,18 @@ import { inLeague } from '../game/hex14league.js';
 import { answerOffer, answerAll, nextMerit, traitName, offerOpts, MERIT_STEPS } from '../game/hex14merit.js';
 import { uiConfirm, uiAlert } from '../dialog.js';
 import SaveSlots from './SaveSlots.jsx';
+import Result from './Result.jsx';
+import { RogueHud, CardPick } from './RogueHud.jsx';
+import { pickCard, rerollCard } from '../game/hex14rogue.js';
+import { settle } from '../game/achievements.js';
 import HexTour from './HexTour.jsx';
 import { BUILD, versionText } from '../version.js';
-import { buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, noteDraft, draftAgain, draftAgainPlan, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, sortieAfford, SIEGE_COST, moveCost, speedOf, capOf, convoyDays, besieged, draftLeft14, planGenSpread, doGenSpread, fogOn, troopsHidden, sightOf, siegeStuck } from '../game/hex14.js';
+import { buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, noteDraft, draftAgain, draftAgainPlan, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, sortieAfford, siegeCost, moveCost, speedOf, capOf, convoyDays, besieged, draftLeft14, planGenSpread, doGenSpread, fogOn, troopsHidden, sightOf, siegeStuck } from '../game/hex14.js';
 import { aiTurn14, STRATS, warmAI } from '../game/hex14ai.js';
 import { unlockAudio, setAudio, audioOpt, sfx, setMood, holdSfx } from '../audio.js';
 import { lordOf, vassalChance, protectChance, surrenderChance, demandVassal, askProtection, urgeSurrender, surrWait, VASSAL_WAIT, declareIndependence, vassalInboxText } from '../game/hex14vassal.js';
 import { guardOk, guardsOf } from '../game/hex14guard.js';
-import { pactCost, ROLES, jobGen, autoJobs, goldOf, popGold, harvestOf, foodUse, relOf, pactOf, PACT, acceptChance, gift, propose, renewPact, ransomValue, ransomChance, offerRansom, renewChance, RENEW_WINDOW, answerInbox, recruit, recruitChance, release, execute, powerOf, HARVEST_MONTH, trade, MARKET, isRuler, envoyOf, giftSizes, giftGain } from '../game/hex14gov.js';
+import { pactFull, pactMax, pactCost, ROLES, jobGen, autoJobs, goldOf, popGold, harvestOf, foodUse, relOf, pactOf, PACT, acceptChance, gift, propose, renewPact, ransomValue, ransomChance, offerRansom, renewChance, RENEW_WINDOW, answerInbox, recruit, recruitChance, release, execute, powerOf, HARVEST_MONTH, trade, MARKET, isRuler, envoyOf, giftSizes, giftGain } from '../game/hex14gov.js';
 import { TERRAIN } from '../game/rules.js';
 import { tlabel, tdesc, TIER_NAME, T14 } from '../game/hex14traits.js';
 import { corner, pixelToCell } from '../game/hex.js';
@@ -840,7 +844,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
     if (!view.current) {
       // 처음엔 내 수도 쪽을 크게
-      const k = Math.max(cw / grid.W, ch / grid.H) * 2;
+      const k = Math.max(cw / grid.W, ch / grid.H) * (s.rogue ? 1.25 : 2); // 난세 도전은 작은 대륙이라 이웃까지 보이게
       const cap = s.castles.find((c) => c.owner === pid && c.capital) || s.castles.find((c) => c.owner === pid);
       const [x, y] = cap ? grid.center(cap.tile) : [grid.W / 2, grid.H / 2];
       view.current = { k, x: x - cw / k / 2, y: y - ch / k / 2 };
@@ -1596,6 +1600,11 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   };
   const onWheel = (e) => zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.15 : 1 / 1.15);
 
+  // 판이 끝나면 한 번: 점수·업적·명성을 셈해 상태에 담음 (다시 열어도 같은 결산)
+  useEffect(() => { if (game.over && !game.result && !game.spectator && !game.tutGame) { const r = settle(game); setGame((g) => (g.over && !g.result ? { ...g, result: r } : g)); } }, [game]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 난세 도전: 새 카드가 오면 고르기 창을 엶
+  const [cardOpen, setCardOpen] = useState(true);
+  useEffect(() => { if (game.rogue?.offers.length) setCardOpen(true); }, [game.turn]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = (fn) => {
     const s = clone(game);
     const r = fn(s);
@@ -2538,7 +2547,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                   <button onClick={() => act((s) => { const u = s.units.find((x) => x.id === selUnit.id); u.path = []; u.order = null; return { ok: true, msg: '정지' }; })}>✋ 정지</button>
                 </div>
                 <div className="row" style={{ marginTop: 6, gap: 6, flexWrap: 'wrap' }}>
-                  {!selUnit.siege && <button className="sm" disabled={me.gold < SIEGE_COST} title="성벽 5배로 깎음 · 느려지고 들판 싸움에 약함 · 함락하면 부서짐" onClick={() => act((s) => buildSiege(s, selUnit.id))}>⚙️ 공성병기 만들기 {fmtGold(SIEGE_COST)}</button>}
+                  {!selUnit.siege && <button className="sm" disabled={me.gold < siegeCost(game, pid)} title="성벽 5배로 깎음 · 느려지고 들판 싸움에 약함 · 함락하면 부서짐" onClick={() => act((s) => buildSiege(s, selUnit.id))}>⚙️ 공성병기 만들기 {fmtGold(siegeCost(game, pid))}</button>}
                   {gs.length > 1 && <button className="sm" title="장수마다 한 부대씩, 병력을 똑같이 나눔" onClick={() => act((s) => splitAll(s, grid, selUnit.id))}>✂️ 모두 나누기 ({gs.length}부대)</button>}
                 </div>
                 {(() => {
@@ -2628,6 +2637,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           )}
           {tab === 'diplo' && (
             <div className="card" style={{ fontSize: 13 }}>
+              {game.rogue && <div className={'rg-line' + (pactFull(game) ? ' hl' : ' muted')}>🎲 난세 도전에서는 동맹·정전·공동 방어를 {pactMax(game)}곳까지만 맺을 수 있어요{pactFull(game) ? ' — 지금 가득 참' : ''}</div>}
               {(() => {
                 const e = envoyOf(game, pid);
                 return <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>🕊️ 사신 {e.g ? <><Face g={e.g} col={me.color} /> {e.g.name} (정치 {e.pol})</> : '없음'} — 제안 성공률 {e.bonus >= 0 ? '+' : ''}{Math.round(e.bonus * 100)}%, 친선 효과 ×{e.mult.toFixed(2)} <small>(정치 높은 장수가 성에 있으면 맡음)</small></div>;
@@ -2865,7 +2875,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         </div>
         <button className="icon tb-more" aria-label="메뉴 (저장·소리·속도·나가기)" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>⋯</button>
         <div className="tb-btns" onClick={(e) => e.stopPropagation()}>
-          {!game.tutGame && <button className="icon" title="저장·불러오기" disabled={playing} onClick={() => { setMoreOpen(false); setSavesOpen(true); }}>💾<span className="tb-lb">저장·불러오기</span></button>}
+          {!game.tutGame && !game.rogue && <button className="icon" title="저장·불러오기" disabled={playing} onClick={() => { setMoreOpen(false); setSavesOpen(true); }}>💾<span className="tb-lb">저장·불러오기</span></button>}
           <button className="icon" title="배경음악" onClick={() => { unlockAudio(); setAudio('bgm', !aud.bgm); setAud(audioOpt()); }}>{aud.bgm ? '🎵' : '🔇'}<span className="tb-lb">배경음악 {aud.bgm ? '켬' : '끔'}</span></button>
           <button className="icon" title="효과음" onClick={() => { unlockAudio(); setAudio('sfx', !aud.sfx); setAud(audioOpt()); }}>{aud.sfx ? '🔔' : '🔕'}<span className="tb-lb">효과음 {aud.sfx ? '켬' : '끔'}</span></button>
           <button className="icon" title={stopIdle ? "순 끝까지 넘길 때 내 부대가 도착하면 멈춤 (켬)" : "순 끝까지 넘길 때 부대가 도착해도 멈추지 않음 (끔)"} style={{ opacity: stopIdle ? 1 : 0.45 }} onClick={() => setStopIdle((v) => { try { localStorage.setItem('h14.stopIdle', v ? '0' : '1'); } catch {} return !v; })}>⏸️<span className="tb-lb">도착하면 멈춤 {stopIdle ? '켬' : '끔'}</span></button>
@@ -2873,7 +2883,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           <button className="icon" title="지도 화질 — 자동: 끊기면 알아서 가볍게 · 선명: 늘 또렷하게 · 가볍게: 느린 폰·배터리 아끼기" onClick={() => { const v = { mode: { auto: 'high', high: 'low', low: 'auto' }[gfx.mode], lv: 0, at: Date.now() }; setPref('gfx', v); setGfx(v); }}>🖼️<span className="tb-lb">화질 {{ auto: gfx.lv ? '자동(가볍게)' : '자동', high: '선명', low: '가볍게' }[gfx.mode]}</span></button>
           {canVibrate() && <button className="icon" title={vibe ? '진동 알림 (켬) — 성을 얻거나 잃을 때, 적이 내 성을 노릴 때' : '진동 알림 (끔)'} aria-pressed={vibe} style={{ opacity: vibe ? 1 : 0.45 }} onClick={() => { const v = !vibe; setPref('vibe', v); setVibe(v); if (v) buzz(60); }}>📳<span className="tb-lb">진동 {vibe ? '켬' : '끔'}</span></button>}
           <button className="icon" title="진행 속도" onClick={() => setSpeed((v) => (v > 250 ? 170 : 420))}>{speed > 250 ? '▶' : '⏩'}<span className="tb-lb">속도 {speed > 250 ? '보통' : '빠름'}</span></button>
-          <button className="icon" title="나가기" onClick={onExit}>🚪<span className="tb-lb">나가기</span></button>
+          <button className="icon" title="나가기" onClick={() => onExit()}>🚪<span className="tb-lb">나가기</span></button>
         </div>
       </div>
       <CModal open={savesOpen} title="💾 저장·불러오기" onClose={() => setSavesOpen(false)}>
@@ -2965,6 +2975,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
               </div>
             );
           })()}
+          {game.rogue && !game.over && <RogueHud game={game} Modal={CModal} onCards={() => setCardOpen(true)} onReward={() => act((s) => rewardAll(s, pid))} onFocus={(t) => { focusTile(t); pulses.current.push({ tile: t, t0: performance.now(), col: '#ff9d7a' }); draw(); }} />}
           <div className={'h14-left' + (placeFort || sendFrom !== null || sendGen || founding || (selUnit && selUnit.nation === pid && !playing) ? ' below-hint' : '')}>
           {(() => {
             // 내 명령: 부대 목적지·남은 날, 수송, 공사, 포로
@@ -3151,16 +3162,8 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
             return <div className="tip-pop" role="tooltip" style={{ left, width: W, ...(below ? { top: tip.y + 6 } : { bottom: window.innerHeight - tip.top + 6 }) }}>{tip.text}</div>;
           })(), document.body)}
           {tourOn && <HexTour steps={tourSteps} paused={!playing && !game.over && !!(game.inbox?.length || game.eventsQ?.length || (report && reportOpen))} onClose={() => { setTourOn(false); setSel(null); setTab('home'); if (game.tutorial) { setGame((g) => ({ ...g, tutorial: false })); toast('튜토리얼 끝! 이 판은 연습용이라 자동 저장되지 않아요. 🚪 나가서 원하는 나라로 새로 시작하세요.'); } }} />}
-          {game.over && (
-            <div className="h14-over">
-              {game.over.winner === pid ? '🏆 천하통일!' : game.over.lost ? '💀 멸망' : `${game.nations[game.over.winner]?.name} 천하통일`}
-              {!game.over.lost && !game.over.final && <div className="muted" style={{ fontSize: 13, fontWeight: 'normal' }}>성의 80%를 차지했습니다. 남은 나라까지 계속 싸울 수도 있습니다.</div>}
-              <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
-                {!game.over.lost && !game.over.final && <button className="primary" onClick={() => act((s) => { s.keepPlaying = { ...s.over, turn: s.turn }; s.over = null; return { ok: true, msg: '계속 진행합니다 — 남은 나라를 모두 꺾으면 끝납니다' }; })}>▶ 계속 진행</button>}
-                <button onClick={onExit}>메인 화면으로</button>
-              </div>
-            </div>
-          )}
+          {game.over && game.result && <Result game={game} onExit={onExit} onContinue={() => act((s) => { s.keepPlaying = { ...s.over, turn: s.turn }; s.over = null; s.famed = true; s.result = null; return { ok: true, msg: '계속 진행합니다 — 남은 나라를 모두 꺾으면 완전한 통일!' }; })} />}
+          {game.rogue && !game.over && cardOpen && !playing && !game.eventsQ?.length && !game.inbox?.length && <CardPick game={game} Modal={CModal} onPick={(i) => act((s) => pickCard(s, i))} onReroll={() => act((s) => rerollCard(s))} onClose={() => setCardOpen(false)} />}
         </div>
         {!booted && <div className="boot-loading"><div className="spinner" /><b>지도를 그리는 중…</b><small className="muted">바다·지형·영토를 그리고 있어요 (큰 지도는 몇 초 걸려요)</small></div>}
         <div className={'h14-panel' + (sheet ? ' open' : '') + (sel ? ' has-sel' : '')} style={{ '--sheet-h': `${sheetH}vh` }}>

@@ -48,4 +48,10 @@ export const DIFFICULTY = {
   easy: { name: '쉬움', tax: -0.15, troops: 0.85 },
   normal: { name: '보통', tax: 0, troops: 1 },
   hard: { name: '어려움', tax: 0.2, troops: 1.2 },
+  // 난세 도전 1~5단계 (1·2단계는 컴퓨터가 쉬움처럼 생각함)
+  r1: { name: '난세 1', tax: -0.15, troops: 0.85 },
+  r2: { name: '난세 2', tax: 0, troops: 1 },
+  r3: { name: '난세 3', tax: -0.15, troops: 0.85 },
+  r4: { name: '난세 4', tax: 0, troops: 1 },
+  r5: { name: '난세 5', tax: 0.1, troops: 1.1 },
 };

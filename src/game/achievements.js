@@ -1,34 +1,76 @@
+// 업적·명성·나라별 최고 기록: 판이 끝나면 한 번 계산해 이 기기에 기록 (판을 넘어 이어지는 것)
+import { CARDS, ORIGINS, LEVELS, RUN, cityN } from './hex14rogue.js';
+import { vassalsOf } from './hex14vassal.js';
 
-
-// 업적: 승리했을 때 조건을 검사해 브라우저에 기록
+const won = (s) => s.over?.winner === s.playerId;
 export const ACHIEVEMENTS = [
-  { id: 'first', icon: '🏆', name: '천하통일', desc: '처음으로 승리' },
-  { id: 'fast', icon: '⚡', name: '질풍노도', desc: '60턴 안에 승리' },
-  { id: 'island', icon: '🏝️', name: '바다 건너 천하', desc: '섬에서 시작해 승리' },
-  { id: 'underdog', icon: '🐜', name: '약자의 반란', desc: '시작 국력 하위 3위 안의 나라로 승리' },
-  { id: 'phoenix', icon: '🔥', name: '불사조', desc: '10턴 이후 영토가 3곳 이하로 몰렸다가 승리' },
-  { id: 'hard', icon: '💀', name: '난세의 영웅', desc: '어려움 난이도에서 승리' },
-  { id: 'duelist', icon: '⚔️', name: '만인지적', desc: '한 게임에서 일기토 10승' },
-  { id: 'emperor', icon: '👑', name: '황제', desc: '속국 3개 이상을 거느린 채 승리' },
-  { id: 'veteran', icon: '🎖️', name: '백전노장', desc: '한 게임에서 전투 100승' },
-  { id: 'nofog', icon: '🌫️', name: '안개 속 승리', desc: '지도 전체 공개를 끄고 승리' },
+  { id: 'first', icon: '🏆', name: '천하통일', desc: '통일 모드에서 처음으로 승리', ok: (s) => won(s) && !s.rogue },
+  { id: 'fast', icon: '⚡', name: '질풍노도', desc: '통일 모드에서 150순 안에 승리', ok: (s) => won(s) && !s.rogue && s.turn <= 150 },
+  { id: 'island', icon: '🏝️', name: '바다 건너 천하', desc: '섬에서 시작해 승리', ok: (s) => won(s) && !!s.start?.startIsland },
+  { id: 'underdog', icon: '🐜', name: '약자의 반란', desc: '시작 국력 하위 3위 안의 나라로 통일', ok: (s) => won(s) && !s.rogue && s.start && s.start.startCount > 3 && s.start.startRank >= s.start.startCount - 3 },
+  { id: 'phoenix', icon: '🔥', name: '불사조', desc: '10순 뒤 성이 2곳 이하로 몰렸다가 승리', ok: (s) => won(s) && (s.tally?.low ?? 9) <= 2 },
+  { id: 'hard', icon: '💀', name: '난세의 영웅', desc: '어려움 난이도에서 통일', ok: (s) => won(s) && s.opts?.difficulty === 'hard' },
+  { id: 'duelist', icon: '⚔️', name: '만인지적', desc: '한 판에서 일기토 10승', ok: (s) => (s.tally?.duel || 0) >= 10 },
+  { id: 'emperor', icon: '👑', name: '황제', desc: '속국 3곳 이상을 거느린 채 승리', ok: (s) => won(s) && vassalsOf(s, s.playerId).length >= 3 },
+  { id: 'veteran', icon: '🎖️', name: '백전노장', desc: '한 판에서 성 50곳 함락', ok: (s) => (s.tally?.cap || 0) >= 50 },
+  { id: 'nofog', icon: '🌫️', name: '안개 속 승리', desc: '지도 전체 공개를 끄고 승리', ok: (s) => won(s) && s.opts?.revealMap === false },
+  { id: 'rogue1', icon: '🎲', name: '난세를 넘다', desc: '난세 도전에서 처음으로 승리', ok: (s) => won(s) && !!s.rogue },
+  { id: 'rogue3', icon: '🌪️', name: '난세의 주인', desc: '난세 3단계에서 승리', ok: (s) => won(s) && s.rogue?.lv >= 3 },
+  { id: 'rogue5', icon: '☄️', name: '하늘이 내린 자', desc: '난세 5단계에서 승리', ok: (s) => won(s) && s.rogue?.lv >= 5 },
+  { id: 'double', icon: '🏰', name: '파죽지세', desc: '난세 도전에서 목표의 1.5배 넘게 성을 갖고 승리', ok: (s) => won(s) && !!s.rogue && cityN(s) >= s.rogue.goal * 1.5 },
 ];
 
-const KEY = 'tablewar-achieve';
+const KEY = 'tablewar-achieve', META = 'tablewar-meta';
+const read = (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } };
+export const loadAchievements = () => read(KEY);
+// fame 쌓인 명성 · top 이긴 가장 높은 난세 단계 · runs/wins 판 수 · best 최고 기록 · done 이미 셈한 판
+export const loadMeta = () => ({ fame: 0, top: 0, runs: 0, wins: 0, best: {}, done: [], ...read(META) });
+export const cardPool = (fame) => Object.keys(CARDS).filter((k) => (CARDS[k].fame || 0) <= fame);
+export const originPool = (fame) => Object.keys(ORIGINS).filter((k) => ORIGINS[k].fame <= fame);
+export const maxLevel = (m) => Math.min(LEVELS, m.top + 1);
+export const UNLOCKS = [...Object.values(CARDS).filter((c) => c.fame).map((c) => ({ ...c, kind: '카드' })), ...Object.values(ORIGINS).filter((c) => c.fame).map((c) => ({ ...c, kind: '출신' }))].sort((a, b) => a.fame - b.fame);
 
-export function loadAchievements() {
-  try {
-    return JSON.parse(localStorage.getItem(KEY) || '{}');
-  } catch {
-    return {};
+export function scoreOf(s) {
+  const n = cityN(s), w = won(s), rows = [];
+  const add = (k, v) => { if (v) rows.push([k, Math.round(v)]); };
+  if (s.rogue) {
+    add(`성 ${n}곳`, n * 60);
+    add(`고비 ${s.rogue.clear}번 넘김`, s.rogue.clear * 150);
+    add(`${Math.min(RUN, s.turn - 1)}순 버팀`, Math.min(RUN, s.turn - 1) * 5);
+    add('목표 달성', w ? 800 : 0);
+    add('목표보다 더', w ? (n - s.rogue.goal) * 40 : 0);
+  } else {
+    const all = s.castles.filter((c) => c.kind !== 'pass').length;
+    add(`성 ${n}/${all}곳`, (n / all) * 1500);
+    add(`함락 ${s.tally?.cap || 0}번`, Math.min(500, (s.tally?.cap || 0) * 5));
+    add(`일기토 ${s.tally?.duel || 0}승`, (s.tally?.duel || 0) * 20);
+    add('천하통일', w ? 1500 : 0);
+    add(`${s.turn}순 만에`, w ? Math.max(0, 400 - s.turn) * 4 : 0);
   }
+  const mult = s.rogue ? 1 + 0.25 * (s.rogue.lv - 1) : { easy: 0.8, hard: 1.3 }[s.opts?.difficulty] || 1;
+  const score = Math.round(rows.reduce((a, r) => a + r[1], 0) * mult);
+  const grade = score >= 3400 ? 'S' : score >= 2500 ? 'A' : score >= 1700 ? 'B' : score >= 900 ? 'C' : 'D';
+  return { rows, mult, score, grade };
 }
 
-function save(a) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(a));
-  } catch {
-    /* 저장 불가 환경 */
+// 판이 끝났을 때 한 번: 점수·업적·명성을 셈하고 저장
+export function settle(s) {
+  const sc = scoreOf(s), me = s.nations[s.playerId], w = won(s), meta = loadMeta(), ach = loadAchievements();
+  const id = s.rogue?.id || `${s.scenarioId}:${s.seed}:${s.playerId}:${s.turn}`, again = meta.done.includes(id);
+  const news = ACHIEVEMENTS.filter((a) => !ach[a.id] && a.ok(s));
+  for (const a of news) ach[a.id] = { nation: me.name, turn: s.turn };
+  if (news.length) save(KEY, ach);
+  const f0 = meta.fame, gain = again ? 0 : s.rogue ? Math.max(1, Math.round(sc.score / 100)) : w && !s.famed ? 40 : 0;
+  const bk = s.rogue ? `난세 ${s.rogue.lv}단계` : `${s.scenarioId}:${me.name}`, old = meta.best[bk];
+  const record = !again && (!old || sc.score > old.score);
+  if (!again) {
+    meta.fame += gain; meta.runs += 1; meta.wins += w ? 1 : 0;
+    if (s.rogue && w) meta.top = Math.max(meta.top, s.rogue.lv);
+    if (record) meta.best[bk] = { score: sc.score, grade: sc.grade, turn: s.turn, nation: me.name, win: w };
+    meta.done = [...meta.done, id].slice(-60);
+    save(META, meta);
   }
+  const heroes = Object.values(s.generals).filter((g) => (g.nation === s.playerId || g.exOf === s.playerId) && g.merit > 0).sort((a, b) => b.merit - a.merit).slice(0, 3).map((g) => g.id);
+  return { ...sc, win: w, fame: [f0, f0 + gain], unlocks: UNLOCKS.filter((u) => u.fame > f0 && u.fame <= f0 + gain).map((u) => [u.icon, u.name, u.kind, u.desc]), news: news.map((a) => a.id), record, best: old?.score || 0, heroes };
 }
-

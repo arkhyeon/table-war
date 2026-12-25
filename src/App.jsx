@@ -6,16 +6,17 @@ import { generateWorld } from './game/mapgen.js';
 import { normalizeHex14 } from './game/hex14.js';
 import { getScenario } from './game/scenarios.js';
 import { buildGrid } from './game/hex14.js';
-import { loadSave, writeSave, writeHistory, hasSave, backupPending } from './storage.js';
+import { loadSave, loadSlot, deleteSlot, ROGUE, writeSave, writeHistory, hasSave, backupPending } from './storage.js';
 import { cloudSave } from './cloud.js';
 import { describe } from './components/SaveSlots.jsx';
 
 // 게임 중이라는 표시 (이 탭에서만 유지). 폰 브라우저가 메모리 때문에 페이지를 다시 열면 처음 화면 대신 이어서 들어감
 const PLAYING = 'tw-playing';
 const ss = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* 무시 */ } }, del: (k) => { try { sessionStorage.removeItem(k); } catch { /* 무시 */ } } };
+const playingSave = () => (ss.get(PLAYING) === ROGUE ? loadSlot(ROGUE) : loadSave());
 // 1분 안에 세 번째로 다시 열리면 이어 들어가지 않음 (들어가자마자 또 꺼지는 경우 처음 화면에서 멈추게)
 const shouldAutoResume = () => {
-  if (ss.get(PLAYING) !== '1' || !loadSave()) return false;
+  if (!ss.get(PLAYING) || !playingSave()) return false;
   const recent = Date.now() - +(ss.get('tw-autores-t') || 0) < 60000, n = recent ? +(ss.get('tw-autores') || 0) + 1 : 1;
   ss.set('tw-autores', String(n)); ss.set('tw-autores-t', String(Date.now()));
   return n <= 2;
@@ -24,6 +25,7 @@ const shouldAutoResume = () => {
 export default function App() {
   const [session, setSession] = useState(null); // { world, scn }
   const [game, setGame] = useState(null);
+  const [again, setAgain] = useState(false); // 결산에서 「한 판 더」
   const [gen, setGen] = useState(0); // 불러올 때마다 게임 화면을 새로 그림
   const cloudKey = useRef(null);
 
@@ -48,21 +50,21 @@ export default function App() {
     writeHistory(game.appearHistory);
     // 클라우드 자동 저장은 턴이 바뀔 때만 (하루마다 쓰면 너무 잦음)
     const key = `${game.turn}:${game.over ? 1 : 0}`;
-    if (cloudKey.current !== key) {
+    if (cloudKey.current !== key && !game.rogue) {
       cloudKey.current = key;
       cloudSave(0, data, describe({ ...data, savedAt: Date.now() }));
     }
   }, [game, session]);
 
   const start = (world, scn, state) => {
-    if (state?.tutGame || state?.spectator) ss.del(PLAYING); else ss.set(PLAYING, '1');
+    if (state?.tutGame || state?.spectator) ss.del(PLAYING); else ss.set(PLAYING, state?.rogue ? ROGUE : '1');
     setSession({ world, scn });
     setGame(state);
     setGen((v) => v + 1);
   };
 
   const resume = (data) => {
-    const save = data || loadSave();
+    const save = data || playingSave();
     if (!save) return false;
     const scn = getScenario(save.scenarioId);
     if (!scn || save.state?.mode !== 'hex14') return false; // 예전 지역 모드 저장은 더 이상 열지 않음
@@ -81,6 +83,6 @@ export default function App() {
     return () => clearTimeout(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (resuming) return <div className="boot-loading"><div className="spinner" /><b>하던 게임으로 돌아가는 중…</b><small className="muted">화면이 다시 열려서 마지막 자동 저장을 불러오고 있어요</small></div>;
-  if (!session || !game) return <><Setup onStart={start} onResume={resume} hasSave={hasSave()} /><TouchTips /></>;
-  return <><Hex14 key={gen} world={session.world} game={game} setGame={setGame} onLoad={resume} onExit={() => { ss.del(PLAYING); setSession(null); setGame(null); }} /><TouchTips /></>;
+  if (!session || !game) return <><Setup onStart={start} onResume={resume} hasSave={hasSave()} openRogue={again} /><TouchTips /></>;
+  return <><Hex14 key={gen} world={session.world} game={game} setGame={setGame} onLoad={resume} onExit={(more) => { if (game.rogue && game.over) deleteSlot(ROGUE); ss.del(PLAYING); setAgain(more === 'rogue'); setSession(null); setGame(null); }} /><TouchTips /></>;
 }

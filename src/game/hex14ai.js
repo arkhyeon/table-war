@@ -15,7 +15,7 @@ import { sortie, order, nearestCastle, commandCap, gensOf, draft14, draftMax14, 
 //   · 함께 닿기: 합동 공격은 먼 부대부터 떠나 같은 무렵 성 앞에 모임
 //   · 한 나라에 집중: 노리는 나라가 있으면 새 전선을 열지 않음
 //   · 성 안에서 버티기: 크게 앞설 때만 들판으로 나감 · 장수 셋씩 큰 부대로 · 출진할 땐 덜 남기고
-const smart = (s, nid) => s.opts?.difficulty !== 'easy' && !s.aiOld?.includes(nid); // aiOld: 겨루기 시험용 (게임에선 안 씀)
+const smart = (s, nid) => !['easy', 'r1', 'r2'].includes(s.opts?.difficulty) && !s.aiOld?.includes(nid); // aiOld: 겨루기 시험용 (게임에선 안 씀)
 
 export const GRACE = 9;
 // 플레이어 숨 돌릴 틈: 보통 9순, 도시 3개 이하 작은 나라로 시작하면 1년(36순)

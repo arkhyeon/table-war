@@ -6,8 +6,9 @@ import { toast } from './toast.js';
 const SAVE = 'tablewar-save';
 const HIST = 'tablewar-history';
 export const SLOT_COUNT = 3; // 수동 저장 슬롯 (자동 저장과 별개)
+export const ROGUE = 'r'; // 난세 도전은 따로 자동 저장 (하던 긴 판을 덮지 않게)
 const keyOf = (k) => (k === 0 ? SAVE : `tablewar-slot-${k}`);
-const KEYS = Array.from({ length: SLOT_COUNT + 1 }, (_, k) => keyOf(k));
+const KEYS = [...Array.from({ length: SLOT_COUNT + 1 }, (_, k) => keyOf(k)), keyOf(ROGUE)];
 
 const mem = new Map(); // key → { raw, savedAt }
 const pending = new Map(); // 아직 다 못 쓴 저장: key → 그 저장
@@ -106,7 +107,7 @@ export const loadSave = () => read(SAVE);
 export const hasSave = () => mem.size > 0;
 let warned = false;
 export async function writeSave(data) {
-  const ok = await write(SAVE, data);
+  const ok = await write(data.state?.rogue ? keyOf(ROGUE) : SAVE, data);
   if (!ok && !warned) toast('⚠️ 저장 공간이 부족해 자동 저장을 못 했어요. 폰의 남은 공간을 확인해 주세요', 9000);
   warned = !ok;
 }

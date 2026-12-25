@@ -6,6 +6,7 @@ import { canVibrate } from '../haptics.js';
 import MapView from './MapView.jsx';
 import EditableName from './EditableName.jsx';
 import SaveSlots from './SaveSlots.jsx';
+import RogueSetup from './RogueSetup.jsx';
 import { cloudList } from '../cloud.js';
 import { SCENARIOS, canWorld, worldVariant } from '../game/scenarios.js';
 import { generateWorld, MAP_DETAIL } from '../game/mapgen.js';
@@ -13,7 +14,7 @@ import { fmtYear } from '../game/weather.js';
 import { createGame } from '../game/setup.js';
 import { createHex14 } from '../game/hex14.js';
 import { CIVS } from '../game/civs.js';
-import { loadHistory, SLOT_COUNT } from '../storage.js';
+import { loadHistory, loadSlot, ROGUE, SLOT_COUNT } from '../storage.js';
 import { ACHIEVEMENTS, loadAchievements } from '../game/achievements.js';
 import { tourSeen } from './HexTour.jsx';
 
@@ -22,7 +23,8 @@ const TUT_SCN = 'threekingdoms200', TUT_SEED = 'tutorial', TUT_NATION = '조조'
 
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
 
-export default function Setup({ onStart, onResume, hasSave }) {
+export default function Setup({ onStart, onResume, hasSave, openRogue }) {
+  const [rogue, setRogue] = useState(!!openRogue); // 난세 도전 고르기 화면
   const [scnId, setScnId] = useState('threekingdoms200');
   const [seed, setSeed] = useState(randomSeed);
   const [nationCount, setNationCount] = useState(8);
@@ -38,6 +40,7 @@ export default function Setup({ onStart, onResume, hasSave }) {
   const [rules, setRules] = useState({ revealMap: true, revealTroops: true, rememberExplored: true, showBattles: true, showArmy: true, histStats: false, difficulty: 'normal' });
   const [names, setNames] = useState({});
   const achieved = useMemo(loadAchievements, []);
+  const run = useMemo(() => { const d = loadSlot(ROGUE); return d?.state && !d.state.over ? d : null; }, []); // 하던 난세 도전
   const baseScn = SCENARIOS.find((s) => s.id === scnId);
   const scn = scope === 'world' && canWorld(baseScn) ? worldVariant(baseScn) : baseScn;
   const opts = useMemo(() => ({ ...(scn.procedural ? { nationCount } : {}), histStats: rules.histStats, difficulty: rules.difficulty }), [scn, nationCount, rules.histStats, rules.difficulty]);
@@ -124,7 +127,8 @@ export default function Setup({ onStart, onResume, hasSave }) {
           <small className="muted">성 배치·장수 배치·지도 그림 — 세계사는 10~20초 걸릴 수 있어요</small>
         </div>
       )}
-      <div className="setup-inner">
+      {rogue && <div className="setup-inner"><RogueSetup onStart={onStart} onClose={() => setRogue(false)} setBusy={setStarting} /></div>}
+      <div className="setup-inner" hidden={rogue}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div>
             <div className="title">⚔️ TABLE WAR</div>
@@ -143,6 +147,14 @@ export default function Setup({ onStart, onResume, hasSave }) {
             <small className="muted">삼국지 200년 조조로 3분 동안 직접 눌러 보며 배워요 — 성 고르기·출진·공략·시간 진행</small>
           </div>
           <button className={tourSeen() ? '' : 'primary'} onClick={startTutorial}>튜토리얼 시작 ▶</button>
+        </div>
+        <div className="tut-card rogue-card">
+          <div>
+            <b>🎲 난세 도전 <span className="tag ally">새 모드</span></b>
+            <small className="muted">48순짜리 짧은 판 — 카드를 골라 나라를 키우고 고비를 넘기세요. 판마다 다른 대륙, 져도 명성이 쌓여요</small>
+          </div>
+          {run && <button className="primary" onClick={() => { setStarting(true); setTimeout(() => { if (!onResume(run)) { setStarting(false); setError('하던 난세 도전을 불러올 수 없습니다.'); } }, 60); }}>이어하기 ({run.state.turn}/48순) ▶</button>}
+          <button className={run ? '' : 'primary'} onClick={() => { setRogue(true); document.querySelector('.setup')?.scrollTo(0, 0); }}>{run ? '새 도전' : '도전하기 ▶'}</button>
         </div>
         <InstallCard />
         {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
@@ -310,7 +322,7 @@ export default function Setup({ onStart, onResume, hasSave }) {
           </summary>
           <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
             {ACHIEVEMENTS.map((a) => (
-              <span key={a.id} className={'tag' + (achieved[a.id] ? ' ally' : '')} title={a.desc + (achieved[a.id] ? ` — ${achieved[a.id].nation}, ${achieved[a.id].turn}턴` : '')} style={{ opacity: achieved[a.id] ? 1 : 0.5 }}>
+              <span key={a.id} className={'tag' + (achieved[a.id] ? ' ally' : '')} title={a.desc + (achieved[a.id] ? ` — ${achieved[a.id].nation}, ${achieved[a.id].turn}순` : '')} style={{ opacity: achieved[a.id] ? 1 : 0.5 }}>
                 {a.icon} {a.name} <small>{a.desc}</small>
               </span>
             ))}
