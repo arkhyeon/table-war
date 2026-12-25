@@ -201,7 +201,7 @@ details.more > .kv { margin-top: 6px; }
 
 /* ── 삼국지14식 ── */
 .h14 { display: grid; grid-template-rows: auto 1fr; height: 100%; }
-.h14-body { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+.h14-body { display: grid; grid-template-columns: 1fr 340px; grid-template-rows: minmax(0, 1fr); min-height: 0; }
 .h14-map { position: relative; overflow: hidden; touch-action: none; user-select: none; }
 .h14-map .toast { position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); pointer-events: none; z-index: 7; }
 .h14-panel { background: var(--panel); border-left: 1px solid var(--line); overflow: auto; position: relative; }

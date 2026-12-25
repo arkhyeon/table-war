@@ -20,6 +20,17 @@ precision highp float; in vec2 uv; in vec4 col; flat in float md; in vec2 q; uni
 // 잡음은 미리 만든 그림에서 한 번만 읽음 (옛날 폰 그래픽 칩에서 셈을 크게 줄임)
 float h(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return textureLod(nz,(i+f+.5)/128.,0.).r; }
+float ne(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.); ivec2 c=ivec2(i); return mix(mix(texelFetch(nz,c&127,0).r,texelFetch(nz,(c+ivec2(1,0))&127,0).r,f.x),mix(texelFetch(nz,(c+ivec2(0,1))&127,0).r,texelFetch(nz,(c+1)&127,0).r,f.x),f.y); }
+// 기울기 잡음 (-1~1)
+vec2 gd(ivec2 c){ float a=texelFetch(nz,c&127,0).r*40.; return vec2(cos(a),sin(a)); }
+float gn(vec2 p){ vec2 i=floor(p),f=p-i,u=f*f*f*(f*(f*6.-15.)+10.); ivec2 c=ivec2(i); return 1.4*mix(mix(dot(gd(c),f),dot(gd(c+ivec2(1,0)),f-vec2(1.,0.)),u.x),mix(dot(gd(c+ivec2(0,1)),f-vec2(0.,1.)),dot(gd(c+1),f-1.),u.x),u.y); }
+// 산 높이: 여기저기 솟은 봉우리(가장 가까운 봉우리까지의 거리) + 갈라져 내려오는 잔능선. w = 점 하나의 크기 (점보다 잔 굴곡은 뺌)
+float ridge(vec2 p, float w, float soft){
+  p+=vec2(gn(p*.55),gn(p*.55+31.7))*.7+vec2(gn(p*1.7+9.),gn(p*1.7+53.))*.16; vec2 q=p*.5, i=floor(q); float h=0.;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ ivec2 c=ivec2(i)+ivec2(x,y); vec2 r=vec2(texelFetch(nz,c&127,0).r,texelFetch(nz,(c+ivec2(37,71))&127,0).r); float t=.72+.28*texelFetch(nz,(c+ivec2(11,5))&127,0).r; vec2 d=q-vec2(c)-.15-.7*r; h=max(h,t-length(d)*mix(.95,.6,soft)); }
+  h=max(h,0.); h=mix(h,h*h*1.15,soft*.6); float s=0.,a=.105,f=1.3; for(int k=0;k<4;k++){ float v=gn(p*f+float(k)*19.); v=mix(1.-2.*abs(v),v,soft); s+=v*a*smoothstep(1.2,3.5,1./(w*f)); a*=.5; f*=2.1; }
+  return h+s*(.35+h)*mix(1.,.5,soft); }
+float shoreN(vec2 q, float w){ return ((ne(q*1.1)-.5)*.30+(ne(q*2.7+5.)-.5)*.16)*smoothstep(.9,.25,w); }
 float fb(vec2 p){ return n(p)*.6+n(p*2.3+7.)*.4; }
 void main(){
   if(md<3.5){ // 지형: 푸른 곳(바다·강)에 물결
@@ -47,6 +58,15 @@ void main(){
     float a2=min(a,1.)*col.a; o=vec4(vec3(.75,.84,1.)*a2,a2); return; }
   if(md<10.5){ // 바람결
     vec2 p=vec2(q.x/340.-t*.9,q.y/34.); float r=floor(p.y); p.x+=h(vec2(r,3.))*7.+sin(q.x/90.+r)*.02; float c=floor(p.x); float f=fract(p.x), y=fract(p.y)-.5+sin(f*6.+r)*.12; float a=step(.72,h(vec2(c,r)))*smoothstep(.05,.0,abs(y))*smoothstep(0.,.3,f)*smoothstep(.8,.4,f)*.34*col.a; o=vec4(a); return; }
+  if(md>11.5&&md<12.5){ // 산·구릉 (텍스처에 구울 때만): uv.x 높이 0~1
+    float w=max(fwidth(q.x),1e-4), m=uv.x, soft=smoothstep(.62,.38,m), e=max(w,.05); float h0=ridge(q,w,soft), hx=ridge(q+vec2(e,0.),w,soft), hy=ridge(q+vec2(0.,e),w,soft);
+    vec2 g=vec2(hx-h0,hy-h0)/e*mix(1.5,2.3,smoothstep(.4,.8,m))*smoothstep(.0,.5,m); float l=dot(normalize(vec3(-g,1.)),normalize(vec3(-.62,-.62,.62)))/.55; float h=h0*m;
+    vec3 low=mix(col.rgb,vec3(.66,.66,.44),.55), rock=mix(vec3(.62,.53,.40),vec3(.56,.54,.53),smoothstep(.7,.95,m)); vec3 c=mix(low,rock,smoothstep(.36,.7,m+(h0-.45)*.35));
+    c=mix(c,vec3(.95,.97,1.),smoothstep(.60,.70,h+(m-.8)*1.1)*smoothstep(.6,.8,m)*.92); float d=l-1.; c=d>0.?mix(c,vec3(1.,.96,.84),min(d*.8,.5)):mix(c,vec3(.13,.14,.24),min(-d*.72,.72));
+    float a=smoothstep(.02,.34,m); o=vec4(c*a,a); return; }
+  if(md>12.5&&md<13.5){ // 해안: uv.x 뭍 1 · 바다 0 — 가운데 값 자리가 물가, 잔물결 → 모래 → 땅
+    float w=fwidth(uv.x)+1e-4, v=uv.x+shoreN(q,fwidth(q.x)); float a=smoothstep(.5-w,.5+w,v), foam=smoothstep(.34,.5,v)*.6; vec3 c=mix(vec3(.93,.87,.68),col.rgb,smoothstep(.53,.64,v)); c=mix(vec3(.80,.92,.94),c,a); a=max(a,foam); o=vec4(c*a,a); return; }
+  if(md>13.5){ float w=fwidth(uv.x)+1e-4, v=uv.x+shoreN(q,fwidth(q.x)); o=vec4(1.-smoothstep(.5-w,.5+w,v)); return; } // 물 자리의 나라 색 지우기
   { // 구름 그림자
     vec2 p=q*.0065; float f=n(p+vec2(t*.02,t*.008))*.68+n(p*2.3+vec2(t*.03,4.))*.22+n(p*4.9+vec2(t*.05,1.))*.1; float a=smoothstep(.5,.72,f)*.17*col.a; float l=smoothstep(.46,.2,f)*.08*col.a; o=vec4(vec3(1.,.96,.82)*l,a); }
 }`;

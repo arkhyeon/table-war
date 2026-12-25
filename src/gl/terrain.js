@@ -81,6 +81,27 @@ const flat = (g, x, y, sz, k, c, al = 1) => { const D = dirs(sz); g.room(12); fo
 const soft = (g, x, y, sz, k, c, cs) => { const D = dirs(sz); g.room(18); for (let d = 0; d < 6; d++) { const e = (d + 1) % 6; g.v(x, y, 0, 0, c, 1, 0, 0, 0); g.v(x + D[d][0] * k, y + D[d][1] * k, 0, 0, cs[d], 1, 0, 0, 0); g.v(x + D[e][0] * k, y + D[e][1] * k, 0, 0, cs[e], 1, 0, 0, 0); } };
 const around = (grid, F, i, fn) => { const c = i % grid.cols, r = (i / grid.cols) | 0, edge = c === 0 || c === grid.cols - 1 || r === 0 || r === grid.rows - 1; for (let d = 0; d < 6; d++) fn(d, edge ? [] : F.pair[r & 1][d]); };
 
+const coastal = (grid, F, i) => { let c = F.coast; if (!c) { c = F.coast = new Uint8Array(grid.N); for (let k = 0; k < grid.N; k++) if (grid.nb[k].some((j) => !grid.terrain[j] !== !grid.terrain[k])) c[k] = 1; } return c[i] === 1; };
+// 물가 칸: 가운데(뭍 1·바다 0)에서 꼭짓점(같이 쓰는 칸들의 평균)으로 이어지는 값을 셰이더에 넘김
+function shoreFans(g, grid, F, cells, mode) {
+  const T = grid.terrain, C = F.col, sz = grid.size, D = dirs(sz), avg = (l) => { let a = 0, b = 0, c = 0, n = 0; for (const j of l) if (T[j]) { a += C[j * 3]; b += C[j * 3 + 1]; c += C[j * 3 + 2]; n++; } return n ? [a / n, b / n, c / n, 1] : null; };
+  for (const [i, x, y] of cells) {
+    const me = T[i] ? [C[i * 3], C[i * 3 + 1], C[i * 3 + 2], 1] : avg(grid.nb[i]), val = [], cs = [], r = grid.size, X = (i2) => i2 / r, [ox, oy] = grid.center(i);
+    around(grid, F, i, (d, P) => { const l = [i, ...P.map((e) => i + e)]; val[d] = l.filter((j) => T[j]).length / l.length; cs[d] = avg(l) || me; });
+    g.room(18, 1); for (let d = 0; d < 6; d++) { const e = (d + 1) % 6; g.v(x, y, T[i] ? 1 : 0, 0, me, 1, mode, X(ox), X(oy)); for (const k of [d, e]) g.v(x + D[k][0], y + D[k][1], val[k], 0, cs[k], 1, mode, X(ox + D[k][0]), X(oy + D[k][1])); }
+  }
+}
+// 산·구릉: 높이를 꼭짓점에서 이어 붙이고 능선과 빛·그림자는 셰이더가 냄
+const UP = [0, 0, 0, 0.42, 0, 0, 0.8, 1];
+function reliefFans(g, grid, F, cells) {
+  const T = grid.terrain, C = F.col, sz = grid.size, D = dirs(sz);
+  for (const [i, x, y] of cells) {
+    if (!T[i] || !(UP[T[i]] || grid.nb[i].some((j) => UP[T[j]]))) continue; const val = [], c = [C[i * 3], C[i * 3 + 1], C[i * 3 + 2], 1], [ox, oy] = grid.center(i);
+    around(grid, F, i, (d, P) => { let a = UP[T[i]], sea = false; for (const e of P) { a += UP[T[i + e]]; if (!T[i + e]) sea = true; } val[d] = sea ? 0 : a / (P.length + 1); });
+    g.room(18, 1); for (let d = 0; d < 6; d++) { const e = (d + 1) % 6; g.v(x, y, UP[T[i]], 0, c, 1, 12, ox / sz, oy / sz); for (const k of [d, e]) g.v(x + D[k][0], y + D[k][1], val[k], 0, c, 1, 12, (ox + D[k][0]) / sz, (oy + D[k][1]) / sz); }
+  }
+}
+
 // 아주 잘게 나뉜 세계판의 전체 그림: 바탕색만 점마다 바로 씀 (칸 43만 개를 삼각형으로 보내면 오래 걸림)
 function rasterBase(grid, F, sc, W, H) {
   const img = new ImageData(W, H), dd = img.data, R = grid.size;
@@ -107,6 +128,7 @@ function paint(g, grid, F, r, sc, base) {
     g.fillStyle = seaColor; g.fillRect(r.x, r.y, r.w, r.h);
     const mix = (i, land) => { // 꼭짓점 색 = 그 꼭짓점을 같이 쓰는 칸들의 평균 (바다는 뭍에 닿으면 거품 색으로)
       const cs = new Array(6); around(grid, F, i, (d, P) => { let a = C[i * 3], b = C[i * 3 + 1], c = C[i * 3 + 2], n = 1, shore = false; for (const e of P) { const j = i + e; if (!T[j] === land) { shore = true; continue; } a += C[j * 3]; b += C[j * 3 + 1]; c += C[j * 3 + 2]; n++; } cs[d] = [a / n, b / n, c / n, 1]; if (shore && !land) cs[d] = cs[d].map((v, k) => (k > 2 ? 1 : v * 0.45 + FOAM[k] * 0.55)); }); return cs; };
+    for (const [, x, y] of cells.filter(([i]) => T[i] && coastal(grid, F, i))) flat(g, x, y, sz, 1.02, [...FOAM.map((v, k) => v * 0.55 + SEA_NEAR[k] * 0.45), 1]);
     for (const [i, x, y] of cells) if (!T[i] && F.dep[i] !== 255) soft(g, x, y, sz, 1.02, rgb(i), mix(i, false));
     // 물결 무늬
     g.strokeStyle = 'rgba(255,255,255,0.3)'; g.lineWidth = sz * 0.07; g.beginPath();
@@ -117,11 +139,9 @@ function paint(g, grid, F, r, sc, base) {
       if (T[i]) continue; const ice = grid.ice[i], edge = ice && grid.nb[i].some((j) => !grid.ice[j]), floe = !ice && hash(i, 83) < 0.45 && grid.nb[i].some((j) => grid.ice[j]);
       if (ice) flat(g, x, y, sz, 1.03, [230, 238, 242, edge ? 0.8 : 1]); else if (floe) flat(g, x, y, sz, 0.6 + hash(i, 85) * 0.3, [226, 238, 244, 0.35 + hash(i, 84) * 0.3]);
     }
-    // 해안: 잔물결 띠 → 모래톱 → 땅
-    const shore = cells.filter(([i]) => T[i] && grid.nb[i].some((j) => !T[j]));
-    for (const [, x, y] of shore) flat(g, x, y, sz, 1.24, [196, 226, 230, 1]);
-    for (const [i, x, y] of shore) flat(g, x, y, sz, 1.13, T[i] === 5 ? [207, 217, 222, 1] : [232, 217, 168, 1]);
-    for (const [i, x, y] of cells) if (T[i]) soft(g, x, y, sz, 1.02, rgb(i), mix(i, true));
+    // 땅, 그리고 물가: 칸 모양이 아니라 칸 사이 값과 잔굴곡으로 해안선을 냄
+    const mixed = []; for (const c of cells) if (coastal(grid, F, c[0])) mixed.push(c); else if (T[c[0]]) soft(g, c[1], c[2], sz, 1.02, rgb(c[0]), mix(c[0], true));
+    shoreFans(g, grid, F, mixed, 13);
     // 풀·모래·눈 무늬
     if (px > 5) {
       const mark = (color, w, fn) => { g.strokeStyle = color; g.lineWidth = sz * w; g.beginPath(); fn(); g.stroke(); };
@@ -131,35 +151,13 @@ function paint(g, grid, F, r, sc, base) {
       for (const [i, cx, cy] of cells) if (T[i] === 5) for (let k = 0; k < 4; k++) flat(g, cx + (hash(i, 60 + k) - 0.5) * sz * 1.4, cy + (hash(i, 70 + k) - 0.5) * sz * 1.4, sz, 0.08, [255, 255, 255, 0.85]);
     }
     // 칸 테두리 (아주 옅게)
-    if (px > 5) { const D = dirs(sz); g.strokeStyle = 'rgba(0,0,0,0.09)'; g.lineWidth = sz * 0.05; g.beginPath(); for (const [i, x, y] of cells) if (grid.passable(i)) { g.moveTo(x + D[0][0], y + D[0][1]); for (let d = 1; d < 4; d++) g.lineTo(x + D[d][0], y + D[d][1]); } g.stroke(); }
+    if (px > 5) { const D = dirs(sz); g.strokeStyle = 'rgba(0,0,0,0.09)'; g.lineWidth = sz * 0.05; g.beginPath(); for (const [i, x, y] of cells) if (grid.passable(i) && !coastal(grid, F, i)) { g.moveTo(x + D[0][0], y + D[0][1]); for (let d = 1; d < 4; d++) g.lineTo(x + D[d][0], y + D[d][1]); } g.stroke(); }
   }
+  reliefFans(g, grid, F, cells);
   strokeRivers(g, F, r, sz * 2, [[sz * 0.6, '#2b5f86'], [sz * 0.42, '#4d9acb'], [sz * 0.13, 'rgba(205,238,255,0.65)']]);
-  // ── 산·구릉·숲: 위에서부터 차례로 (앞의 것이 뒤를 가림). 빛은 북서쪽 — 밝은 면은 따뜻하게, 그림자 면은 차갑게 ──
+  // ── 숲: 위에서부터 차례로 (앞의 나무가 뒤를 가림) ──
   const fine = px > 7, some = px > 3.5;
   const blob = (x, y, w, h, a) => { g.beginPath(); g.ellipse(x + w * 0.12, y + h * 0.15, w, h, 0, 0, 7); g.fillStyle = `rgba(30,25,20,${a})`; g.fill(); };
-  const lin = (x0, y0, x1, y1, ...cs) => { const q = g.createLinearGradient(x0, y0, x1, y1); cs.forEach((c, k) => q.addColorStop(k / (cs.length - 1), c)); return q; };
-  const peak = (x, y, w, h, snow, seed) => {
-    const ax = x + (hash(seed, 1) - 0.5) * w * 0.4, ay = y - h, sx = x + w * (0.05 + hash(seed, 2) * 0.18), tone = Math.floor(hash(seed, 3) * 3);
-    if (some) blob(x, y, w * 1.05, h * 0.12, 0.25);
-    g.beginPath(); g.moveTo(sx, y); g.lineTo(x - w, y); g.quadraticCurveTo(x - w * 0.55, y - h * 0.45, ax, ay);
-    g.fillStyle = snow ? lin(x - w, ay, sx, y, '#dcd6ca', '#a59a8a') : lin(x - w, ay, sx, y, ['#dcc598', '#d3bb90', '#cfc09c'][tone], ['#b29468', '#a98d64', '#a3946f'][tone]); g.fill();
-    g.beginPath(); g.moveTo(sx, y); g.lineTo(ax, ay); g.quadraticCurveTo(x + w * 0.6, y - h * 0.4, x + w, y);
-    g.fillStyle = snow ? lin(ax, ay, x + w, y, '#7d7887', '#575466') : lin(ax, ay, x + w, y, ['#86694c', '#7d6650', '#776a55'][tone], '#5a4738'); g.fill();
-    if (fine) { g.strokeStyle = 'rgba(40,28,20,0.32)'; g.lineWidth = sz * 0.04; g.beginPath(); for (let k = 0; k < 3; k++) { const f = 0.3 + k * 0.2, qx = ax + (x + w - ax) * f * 0.6, qy = ay + (y - ay) * f; g.moveTo(qx, qy); g.lineTo(qx + w * 0.18, qy + h * 0.16); } g.stroke(); }
-    if (snow || h > sz * 1.5) {
-      const s = h * (snow ? 0.42 : 0.24), e = w * 0.72 * (s / h);
-      g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax - e, ay + s); g.lineTo(ax - w * 0.12, ay + s * 0.72); g.lineTo(ax + w * 0.05, ay + s * 0.95); g.fillStyle = '#f7f9fb'; g.fill();
-      g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax + w * 0.05, ay + s * 0.95); g.lineTo(ax + w * 0.2, ay + s * 0.7); g.lineTo(ax + e, ay + s); g.fillStyle = '#c9d3e0'; g.fill();
-    }
-    if (some) { g.beginPath(); g.moveTo(x - w, y); g.quadraticCurveTo(x - w * 0.55, y - h * 0.45, ax, ay); g.quadraticCurveTo(x + w * 0.6, y - h * 0.4, x + w, y); g.strokeStyle = 'rgba(45,32,22,0.62)'; g.lineWidth = sz * 0.06; g.stroke(); }
-  };
-  const mound = (x, y, w, h, seed) => {
-    if (some) blob(x, y, w * 0.95, h * 0.18, 0.2);
-    const arc = () => { g.beginPath(); g.moveTo(x - w, y); g.bezierCurveTo(x - w * 0.6, y - h * 1.05, x + w * 0.5, y - h * 1.05, x + w, y); };
-    arc(); g.fillStyle = lin(x - w, y - h, x + w * 0.6, y, '#e2cd9b', '#c2a46e', '#98794f'); g.fill();
-    if (some) { arc(); g.strokeStyle = 'rgba(70,50,28,0.5)'; g.lineWidth = sz * 0.05; g.stroke(); }
-    if (fine) { g.strokeStyle = 'rgba(90,120,50,0.6)'; g.lineWidth = sz * 0.035; g.beginPath(); for (let k = 0; k < 2; k++) { const gx = x - w * 0.3 + hash(seed, 40 + k) * w * 0.6, gy = y - h * (0.35 + hash(seed, 50 + k) * 0.3); g.moveTo(gx - sz * 0.05, gy); g.lineTo(gx - sz * 0.02, gy - sz * 0.12); g.moveTo(gx + sz * 0.04, gy); g.lineTo(gx + sz * 0.05, gy - sz * 0.1); } g.stroke(); }
-  };
   const pine = (x, y, h) => {
     if (some) { blob(x, y, h * 0.32, h * 0.09, 0.22); g.fillStyle = '#5a4026'; g.fillRect(x - h * 0.05, y - h * 0.18, h * 0.1, h * 0.2); }
     for (const [yy, ww] of some ? [[0.18, 0.4], [0.45, 0.31], [0.7, 0.22]] : [[0.1, 0.42]]) { const t = y - h * (yy + (some ? 0.42 : 1)); g.fillStyle = '#2a5a35'; g.beginPath(); g.moveTo(x - h * ww, y - h * yy); g.lineTo(x, t); g.lineTo(x + h * ww, y - h * yy); g.fill(); g.fillStyle = '#4f8f4a'; g.beginPath(); g.moveTo(x - h * ww, y - h * yy); g.lineTo(x, t); g.lineTo(x - h * ww * 0.1, y - h * yy); g.fill(); }
@@ -172,13 +170,8 @@ function paint(g, grid, F, r, sc, base) {
     g.glow(x - h * 0.1, c0 - h * 0.13, h * 0.3, [210, 240, 150, 0.55]);
     if (fine) { g.beginPath(); g.arc(x + h * 0.1, c0 + h * 0.08, h * 0.3, 0.1, 2.2); g.strokeStyle = 'rgba(20,45,20,0.35)'; g.lineWidth = sz * 0.04; g.stroke(); }
   };
-  for (const [i, cx, cy] of cells.filter(([i]) => T[i] === 2 || T[i] === 3 || T[i] >= 6).sort((a, b) => a[2] - b[2] || a[0] - b[0])) {
-    const t = T[i], j = (k) => (hash(i, k) - 0.5) * sz;
-    if (t === 7) peak(cx + j(1) * 0.3, cy + sz * 0.55, sz * 1.15, sz * (1.75 + hash(i, 2) * 0.8), true, i);
-    else if (t === 6 && hash(i, 9) < 0.42) peak(cx + j(3) * 0.4, cy + sz * 0.55, sz * (1.15 + hash(i, 8) * 0.3), sz * (1.5 + hash(i, 4) * 0.75), false, i * 3 + 1); // 큰 봉우리 하나 (똑같은 톱니처럼 보이지 않게)
-    else if (t === 6) { peak(cx - sz * 0.35 + j(3) * 0.3, cy + sz * 0.3, sz * 0.78, sz * (0.95 + hash(i, 4) * 0.75), false, i * 3 + 1); peak(cx + sz * 0.35 + j(5) * 0.3, cy + sz * 0.6, sz * 0.82, sz * (1 + hash(i, 6) * 0.75), false, i * 3 + 2); }
-    else if (t === 3) { mound(cx - sz * 0.3 + j(7) * 0.2, cy + sz * 0.2, sz * 0.55, sz * 0.45, i * 2); mound(cx + sz * 0.3 + j(8) * 0.2, cy + sz * 0.5, sz * 0.6, sz * 0.5, i * 2 + 1); }
-    else { // 북쪽이나 산 옆은 침엽수, 남쪽은 활엽수 많게
+  for (const [i, cx, cy] of cells.filter(([i]) => T[i] === 2).sort((a, b) => a[2] - b[2] || a[0] - b[0])) {
+    { // 북쪽이나 산 옆은 침엽수, 남쪽은 활엽수 많게
       const north = cy / grid.H < 0.35 || grid.nb[i].some((n) => T[n] >= 6), pts = [];
       for (let k = 0; k < (some ? 5 : 3); k++) pts.push([cx + (hash(i, 11 + k) - 0.5) * sz * 1.4, cy + (hash(i, 21 + k) - 0.3) * sz * 0.95, sz * (0.7 + hash(i, 31 + k) * 0.32), hash(i, 41 + k)]);
       for (const [x, y, h, q] of pts.sort((a, b) => a[1] - b[1])) if (q < (north ? 0.75 : 0.25)) pine(x, y, h); else leafy(x, y, h, i * 7 + Math.round(q * 100));
@@ -203,7 +196,7 @@ function paintOwn(g, grid, F, s, colorOf, r) {
     around(grid, F, i, (d, P) => { let t = base; for (const e of P) if (grid.passable(i + e) && O[i + e] !== O[i]) t = 0.42; a[d] = t; });
     g.room(18); for (let d = 0; d < 6; d++) { const e = (d + 1) % 6; g.v(x, y, 0, 0, c, base, 0, 0, 0); g.v(x + D[d][0], y + D[d][1], 0, 0, c, a[d], 0, 0, 0); g.v(x + D[e][0], y + D[e][1], 0, 0, c, a[e], 0, 0, 0); }
   }
-  g.erase(() => strokeRivers(g, F, r, sz * 2, [[sz * 0.6, '#fff']]));
+  g.erase(() => { strokeRivers(g, F, r, sz * 2, [[sz * 0.6, '#fff']]); shoreFans(g, grid, F, cells.filter(([i]) => grid.terrain[i] && coastal(grid, F, i)), 14); });
   const near = (a, b) => (grid.wrap ? a + Math.round((b - a) / grid.period) * grid.period : a);
   const line = (x, y, j, k, h) => { let [jx, jy] = grid.center(j); jx = near(jx, x); const mx = x + (jx - x) * k, my = y + (jy - y) * k, dx = jy - y, dy = x - jx, L = Math.hypot(dx, dy) || 1; g.moveTo(mx - (dx / L) * h, my - (dy / L) * h); g.lineTo(mx + (dx / L) * h, my + (dy / L) * h); };
   const dist = [], edge = new Map();
