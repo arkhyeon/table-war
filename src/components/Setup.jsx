@@ -39,12 +39,13 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   useEffect(() => { let on = true; cloudList(SLOT_COUNT).then((m) => on && setCloudHas(Object.keys(m).length > 0)); return () => { on = false; }; }, []);
   const [gfxOpen, setGfxOpen] = useState(false);
   const [vibe, setVibe] = useState(() => pref('vibe', true));
-  const [rules, setRules] = useState({ revealMap: true, revealTroops: true, rememberExplored: true, showBattles: true, showArmy: true, histStats: false, difficulty: 'normal' });
+  const [rules0, setRules] = useState({ revealMap: true, revealTroops: true, rememberExplored: true, showBattles: true, showArmy: true, histStats: null, difficulty: 'normal' }); // histStats null = 고르지 않음: 역사 판은 역사 능력치, 랜덤 지도는 무작위
   const [names, setNames] = useState({});
   const achieved = useMemo(loadAchievements, []);
   const run = useMemo(() => { const d = loadSlot(ROGUE); return d?.state && !d.state.over ? d : null; }, []); // 하던 난세 도전
   const baseScn = SCENARIOS.find((s) => s.id === scnId);
   const scn = scope === 'world' && canWorld(baseScn) ? worldVariant(baseScn) : baseScn;
+  const rules = { ...rules0, histStats: rules0.histStats ?? !scn.procedural };
   const opts = useMemo(() => ({ ...(scn.procedural ? { nationCount } : {}), histStats: rules.histStats, difficulty: rules.difficulty }), [scn, nationCount, rules.histStats, rules.difficulty]);
 
   // 지도 생성은 큰 지도에서 몇 초 걸리므로 로딩 표시를 먼저 그린 뒤 만듦
@@ -242,10 +243,10 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
             ['rememberExplored', '🧭 탐색 지역 기억', '한 번 본 땅·성은 옅은 안개로 계속 보임 (지도 전체 공개를 껐을 때)'],
             ['showBattles', '⚔️ 일기토·전법 장면', '내 장수가 낀 일기토 장면과 고유 전법 컷인을 보여 줌'],
             ['showArmy', '💂 이동 애니메이션', '부대가 칸을 따라 움직이는 모습을 보여 줌. 끄면 하루가 바로 넘어감'],
-            ['histStats', '📜 역사 능력치 사용', '끄면(기본) 장수 능력치·특성은 무작위, 나라마다 총합만 공평하게'],
+            ['histStats', '📜 역사 능력치 사용', '켜면 장비 무력 98처럼 역사 속 능력치 그대로 (역사 시나리오의 기본). 끄면 능력치·특성이 무작위, 나라마다 총합만 공평하게 (랜덤 지도의 기본)'],
           ].map(([k, label, tip]) => (
             <label key={k} title={tip}>
-              <input type="checkbox" checked={rules[k]} onChange={(e) => setRules({ ...rules, [k]: e.target.checked })} /> {label}
+              <input type="checkbox" checked={rules[k]} onChange={(e) => setRules({ ...rules0, [k]: e.target.checked })} /> {label}
             </label>
           ))}
           {canVibrate() && (
@@ -255,7 +256,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
           )}
           <label title="컴퓨터 세수·초기 병력 보정">
             🎚️ 난이도{' '}
-            <select value={rules.difficulty} onChange={(e) => setRules({ ...rules, difficulty: e.target.value })}>
+            <select value={rules.difficulty} onChange={(e) => setRules({ ...rules0, difficulty: e.target.value })}>
               <option value="easy">쉬움</option>
               <option value="normal">보통</option>
               <option value="hard">어려움</option>
