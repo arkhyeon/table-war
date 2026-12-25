@@ -1,4 +1,5 @@
 // ───────── 삼국지14식 모드: 컴퓨터 나라 (전략 고르기·출진·공성·요격·귀환) ─────────
+import { inLeague } from './hex14league.js';
 import { foodUse, HARVEST_MONTH, powerOf, trade, pactOf, propose, renewPact, hegemonOf, bordering } from './hex14gov.js';
 import { aiBuild, aiForts } from './hex14build.js';
 import { aiPolicy } from './hex14policy.js';
@@ -279,6 +280,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   const leaderStall = !scope && s.turn - (n.stallSince ?? s.turn) >= 24 && n.strat !== 'blitz' && s.turn - (n.stratAt || 0) >= 12; // 정체한 1등은 결전을 고를 수 있게 다시 생각
   if (!scope && (!n.strat || leaderStall || s.turn - (n.stratAt || 0) >= 36 || Math.abs(citiesOf(s, nid) - (n.stratCities ?? 0)) >= 3)) {
     chooseStrategy(s, grid, nid);
+    if (inLeague(s, nid)) { n.strat = 'coalition'; n.focus = s.playerId; }
     n.stratCities = citiesOf(s, nid);
   }
   const P = STRATS[(!scope && n.strat) || 'expand'];

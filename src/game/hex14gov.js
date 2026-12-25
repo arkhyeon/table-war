@@ -1,3 +1,4 @@
+import { inLeague } from './hex14league.js';
 import { DIFFICULTY } from './rules.js';
 // ───────── 삼국지14식 모드: 내정(농업·상업·징병 담당관), 병량·수확, 관할 땅 넓히기, 외교, 인재 ─────────
 import { makeRng } from './rng.js';
@@ -174,7 +175,17 @@ export function acceptChance(s, a, b, type) {
   // 패권국이 청하는 정전은 잘 받아 주지 않음 (그 나라 속국은 예외)
   const heg = hegemonOf(s);
   const hegPenalty = heg === a && !(s.pacts || []).some((p) => p.type === 'vassal' && p.a === a && p.b === b) ? 0.2 : 0;
-  return Math.max(0, Math.min(0.95, (rel - 25) / 70 + (pa > pb ? 0.2 : -0.1) + calm + env - hegPenalty));
+  return Math.max(0, Math.min(0.95, (rel - 25) / 70 + (pa > pb ? 0.2 : -0.1) + calm + env - hegPenalty - (isMe(s, a) ? (inLeague(s, b) ? 0.25 : 0) + (pressing(s, b, a) ? 0.1 : 0) : 0)));
+}
+
+// 플레이어가 청하는 약조의 값: 순 수입에 맞춰, 상대가 셀수록·우리 성을 치고 있거나 연합 중이면 더 비쌈. 받아들일 때만 냄 (컴퓨터끼리는 예전대로 값 없음)
+const isMe = (s, a) => a === s.playerId && !s.spectator;
+export const pressing = (s, b, a) => s.units.some((u) => u.nation === b && u.order?.kind === 'castle' && s.castles[u.order.id]?.owner === a);
+export function pactCost(s, a, b, type, renew = false) {
+  if (!isMe(s, a)) return 0;
+  const ratio = Math.max(0.5, Math.min(2, powerOf(s, b) / Math.max(1, powerOf(s, a))));
+  const k = 0.6 * ratio * (type === 'ally' ? 1.5 : 1) * (renew ? 0.5 : (pressing(s, b, a) ? 1.5 : 1) * (inLeague(s, b) ? 1.5 : 1));
+  return Math.max(2000, Math.round((incomeOf(s, a) * k) / 1000) * 1000);
 }
 
 export function gift(s, a, b, amt) {
@@ -197,8 +208,11 @@ export function renewPact(s, a, b, rng = Math.random) {
   if (p.until - s.turn > RENEW_WINDOW) return { ok: false, msg: `아직 ${p.until - s.turn}순 남았습니다 (${RENEW_WINDOW}순 이하일 때 연장).` };
   const n = s.nations[a];
   if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
+  const cost = pactCost(s, a, b, p.type, true);
+  if (n.gold < cost) return { ok: false, msg: `예물 금 ${fmtGold(cost)}이 모자랍니다.` };
   n.lastAsk = { ...(n.lastAsk || {}), [b]: s.turn };
   if (rng() < renewChance(s, a, b)) {
+    n.gold -= cost; s.nations[b].gold += cost;
     p.until += p.type === 'ally' ? 36 : 18;
     log(s, `🔁 ${s.nations[a].name}과(와) ${s.nations[b].name}이(가) ${PACT[p.type]}을 연장했습니다 (${p.until - s.turn}순 남음).`, 'diplo', [a, b]);
     return { ok: true, msg: `${PACT[p.type]} 연장! (${p.until - s.turn}순 남음)` };
@@ -210,8 +224,11 @@ export function propose(s, a, b, type, rng = Math.random) {
   if (pactOf(s, a, b)) return { ok: false, msg: '이미 맺은 약조가 있습니다.' };
   const n = s.nations[a];
   if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
+  const cost = pactCost(s, a, b, type);
+  if (n.gold < cost) return { ok: false, msg: `예물 금 ${fmtGold(cost)}이 모자랍니다.` };
   n.lastAsk = { ...(n.lastAsk || {}), [b]: s.turn };
   if (b === s.playerId && !s.spectator) {
+    if (inLeague(s, a)) return { ok: false, msg: '' }; // 우리를 노리는 연합은 먼저 화친을 청하지 않음
     // 플레이어에게는 나라마다 석 달에 한 번, 한 번에 한 통만
     // 모든 나라 합쳐서도 3순에 한 통까지 (나라가 많은 세계 지도에서 사신 창이 쏟아지지 않게)
     if (s.inbox.length || s.turn - (n.askedPlayer ?? -99) < 9 || s.turn - (s.envoyAt ?? -99) < 3) return { ok: false, msg: '' };
@@ -221,7 +238,7 @@ export function propose(s, a, b, type, rng = Math.random) {
     return { ok: true, msg: '제안을 보냈습니다.' };
   }
   const yes = rng() < acceptChance(s, a, b, type);
-  if (yes) makePact(s, a, b, type);
+  if (yes) { n.gold -= cost; s.nations[b].gold += cost; makePact(s, a, b, type); }
   else { addRel(s, a, b, -3); log(s, `✉️ ${s.nations[b].name}이(가) ${n.name}의 ${PACT[type]} 제안을 거절했습니다.`, 'diplo', [a, b]); }
   return { ok: true, accepted: yes, msg: yes ? `${s.nations[b].name}과(와) ${PACT[type]}을 맺었습니다!` : `${s.nations[b].name}이(가) 거절했습니다.` };
 }

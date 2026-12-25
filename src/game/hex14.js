@@ -1,6 +1,7 @@
 // ───────── 삼국지14식 모드: 육각형 칸 위에서 부대가 움직이며 땅을 칠하고, 성을 빼앗는 전쟁 ─────────
 // 지도는 기존 세계(world)의 촘촘한 격자를 굵은 육각 칸으로 다시 뽑아 씀 (칸 = 약 2.5천 개)
 // 한 턴 = 10일. 모든 부대가 하루씩 동시에 움직이고(통제 구역·칠하기), 붙어 있으면 싸우고(협공), 성을 공격함
+import { leagueTurn } from './hex14league.js';
 import { SQRT3, cellCenter, pixelToCell, hexDistance, neighborIndex, neighborIndexWrap, hexDistanceWrap } from './hex.js';
 import { T, DIFFICULTY } from './rules.js';
 import { makeRng } from './rng.js';
@@ -1435,6 +1436,20 @@ function checkFall(s, nid) {
 export const castleIncome = (s, grid, c) => goldOf(s, c);
 export const landShare = (s, c) => { const tiles = districtTiles(s)[c.id]; return tiles.length ? tiles.filter((t) => s.owner[t] === c.owner).length / tiles.length : 1; };
 
+// 플레이어 부대의 공성 기록: 몇 순째인지, 성(성벽+수비)이 줄고 있는지 — 막힌 공성을 알려 주려고
+function siegeTurn(s, grid) {
+  for (const u of s.units) {
+    if (u.nation !== s.playerId) continue;
+    const c = u.order?.kind === 'castle' ? s.castles[u.order.id] : null;
+    if (!c || c.owner === u.nation || u.routed || grid.dist(u.tile, c.tile) > 1) { delete u.siege; continue; }
+    if (u.siege?.id !== c.id) u.siege = { id: c.id, n: 0, h: [] };
+    u.siege.n++;
+    u.siege.h = [...u.siege.h, Math.round(c.dur + c.troops)].slice(-4);
+  }
+}
+// 3순 전보다 15%도 못 줄였으면 막힌 것
+export const siegeStuck = (u) => !!u.siege && u.siege.n >= 4 && u.siege.h[u.siege.h.length - 1] > u.siege.h[0] * 0.85;
+
 // ── 턴 마무리: 수입·징병(자원병)·포로·승리 판정 ──
 export function endTurn14(s, grid) {
   govTurn(s, grid);
@@ -1448,6 +1463,8 @@ export function endTurn14(s, grid) {
   s.day = 0;
   rollWeather(s, grid);
   eventsTurn(s, grid);
+  leagueTurn(s, grid);
+  siegeTurn(s, grid);
   const alive = s.nations.filter((n) => n.alive && !n.horde);
   const cities = s.castles.filter((c) => c.kind !== 'pass');
   // 속국의 도시는 종주국 몫으로 셈 (속국만 남으면 천하통일)

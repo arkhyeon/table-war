@@ -9,9 +9,9 @@ import { makeRng } from './rng.js';
 import { gensOf, log } from './hex14.js';
 import { ROLES, jobGen } from './hex14gov.js';
 
-// 이만큼 공적이 쌓일 때마다 하나 (적 병사 1명 = 공적 1, 내정 담당 1순 = 1,000)
+// 이만큼 공적이 쌓일 때마다 하나 (적 병사 1명 = 공적 1, 내정 담당 1순 = 약 600~1,400: 그 일에 쓰는 능력이 높을수록 빨라 한꺼번에 몰리지 않음)
 export const MERIT_STEPS = [15000, 50000, 150000, 400000, 1000000];
-export const JOB_MERIT = 1000;
+export const jobMerit = (g, role) => 500 + Math.round((role === 'draft' ? g.lead : g.pol) || 0) * 9;
 const ALL = Object.keys(T14);
 const TIER = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ'];
 export const traitName = ([k, t]) => `${k}${TIER[t] || ''}`;
@@ -53,7 +53,7 @@ export function meritCreditCastle(cg, amt) {
 export function meritTurn(s) {
   for (const c of s.castles) {
     if (c.owner === null || c.owner < 0 || c.kind === 'pass') continue;
-    for (const r of Object.keys(ROLES)) { const g = jobGen(s, c, r); if (g) g.merit = (g.merit || 0) + JOB_MERIT; }
+    for (const r of Object.keys(ROLES)) { const g = jobGen(s, c, r); if (g) g.merit = (g.merit || 0) + jobMerit(g, r); }
   }
   for (const g of Object.values(s.generals)) {
     if (g.status !== 'active' || !g.merit || g.boss) continue;
@@ -90,10 +90,29 @@ function grant(s, g) {
     log(s, `✨ ${g.name}이(가) 공적 ${MERIT_STEPS[g.meritLv - 1] / 10000}만을 넘어 새 특성을 고를 수 있습니다 (할 일 목록)`, 'info', [g.nation]);
     return;
   }
-  // 컴퓨터: 올리기가 있으면 가장 높은 등급이 되는 것, 없으면 새 특성 (가득 차면 가장 낮은 것과 바꿈)
+  autoPick(g, opts);
+}
+// 알아서 고르기: 올리기가 있으면 가장 높은 등급이 되는 것, 없으면 새 특성 (가득 차면 가장 낮은 것과 바꿈)
+function autoPick(g, opts) {
   const up = opts.filter((o) => o[2]).sort((a, b) => b[1] - a[1])[0];
   const pick = up || opts[0];
   applyPick(g, pick, g.traits.length >= 3 && !pick[2] ? g.traits.reduce((a, b, i) => (b[1] < g.traits[a][1] ? i : a), 0) : null);
+}
+
+// 내 장수의 밀린 제안을 모두 알아서 (컴퓨터와 같은 기준. 가득 찼는데 더 나은 것이 없으면 그대로 둠)
+export function answerAll(s) {
+  let n = 0;
+  for (const o of s.traitOffers || []) {
+    const g = s.generals[o.gid];
+    if (!g || g.status !== 'active' || g.nation !== s.playerId) continue;
+    g.traits = g.traits || [];
+    // 먼저 고른 것 때문에 이미 가진 특성·등급이 된 후보는 뺌
+    const opts = offerOpts(o).filter(([k, t, up]) => { const own = g.traits.find(([x]) => x === k); return up ? own && own[1] < t : !own; });
+    const low = Math.min(...g.traits.map((t) => t[1])), best = g.traits.length < 3 ? opts : opts.filter((x) => x[2] || x[1] > low);
+    if (best.length) { autoPick(g, best.slice().sort((a, b) => b[1] - a[1])); n++; }
+  }
+  s.traitOffers = [];
+  return { ok: true, msg: n ? `장수들이 특성 ${n}개를 알아서 익혔습니다` : '더 나은 특성이 없어 그대로 두었습니다' };
 }
 
 function applyPick(g, [k, t, up], forget) {
