@@ -936,3 +936,6 @@ button { touch-action: manipulation; }
 }
 @media (max-width: 760px) { .install-card { padding-right: 48px; } .install-card .install-x { top: 0; right: 0; min-width: 44px; min-height: 40px; } }
 @media (max-width: 760px) { .cutin { padding: 8px 14px; max-width: calc(100% - 16px); width: max-content; } .cutin b { font-size: 19px; white-space: nowrap; } }
+
+/* 느린 폰: 뒤가 비치는 흐림 효과는 그릴 때마다 비싸서 끔 */
+.low-gfx * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
