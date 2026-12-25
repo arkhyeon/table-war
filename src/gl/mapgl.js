@@ -33,6 +33,15 @@ float ridge(vec2 p, float w, float soft){
 float shoreN(vec2 q, float w){ return ((ne(q*1.1)-.5)*.30+(ne(q*2.7+5.)-.5)*.16)*smoothstep(.9,.25,w); }
 float fb(vec2 p){ return n(p)*.6+n(p*2.3+7.)*.4; }
 void main(){
+  if(md>14.5){ // 성·나무 (그림판에 한 번 그릴 때만): 결을 입힘
+    vec2 w=fwidth(uv); float fine=smoothstep(.55,.2,max(w.x,w.y)); vec3 c=col.rgb; float a=col.a;
+    if(md<15.5){ vec2 b=uv; float r=floor(b.y); b.x+=.5*mod(r,2.); vec2 f=min(fract(b),1.-fract(b)); float j=1.-min(smoothstep(.03,.05+w.x,f.x),smoothstep(.05,.08+w.y,f.y)); c*=1.+((ne(vec2(floor(b.x),r)*3.7)-.5)*.24-j*.3)*fine+(ne(uv*.4)-.5)*.2; } // 돌·흙
+    else if(md<16.5){ float s=fract(uv.x); c*=1.+((sin(s*6.283)*.2)+smoothstep(.75,1.,fract(uv.y*1.5))*-.16)*fine+(ne(uv*.7)-.5)*.14; } // 기왓골
+    else if(md<17.5){ // 넓은잎나무: 동그란 잎 뭉치 (uv -1~1, q 씨앗)
+      float k=ne(uv*2.6+q)-.5, k2=ne(uv*6.+q*1.7)-.5, r=length(uv)*(1.+k*.34+k2*.16), e=fwidth(r)*1.2; a*=1.-smoothstep(.86-e,.86+e,r); vec2 g=uv+vec2(k,k2)*.75; float l=dot(vec3(g,sqrt(max(.06,1.-dot(g,g)))),vec3(-.62,-.62,.48)); c=l>.2?mix(c,vec3(.86,.9,.5),min((l-.2)*.62,.5)):mix(c,vec3(.06,.13,.16),min((.2-l)*.8,.68)); c*=1.+k2*.3; }
+    else if(md<18.5){ // 바늘잎나무: 층층이 처진 가지 (uv.x -1~1, uv.y 꼭대기 0 → 밑 1)
+      float k=ne(uv*vec2(3.,7.)+q)-.5, y=uv.y, s=fract(y*3.6+.15), wd=y*(.5+.42*s)+k*.16, e=fwidth(uv.x)*1.2; a*=(1.-smoothstep(wd-e,wd+e,abs(uv.x)))*step(.01,y); float l=-uv.x/max(wd,.05)*.55+.12-s*.0+(1.-s)*-.22+k*.5; c=l>0.?mix(c,vec3(.74,.84,.52),min(l*.62,.5)):mix(c,vec3(.04,.10,.15),min(-l*.95,.7)); }
+    o=vec4(c*a,a); return; }
   if(md<3.5){ // 지형: 푸른 곳(바다·강)에 물결
     vec4 s=texture(img,uv); float px=max(fwidth(q.x),1e-4); float w=smoothstep(.1,.2,s.b-s.r)*smoothstep(-.02,.05,s.b-s.g)*s.a;
     if(w>.01&&live>.5){
@@ -66,7 +75,7 @@ void main(){
     float a=smoothstep(.02,.34,m); o=vec4(c*a,a); return; }
   if(md>12.5&&md<13.5){ // 해안: uv.x 뭍 1 · 바다 0 — 가운데 값 자리가 물가, 잔물결 → 모래 → 땅
     float w=fwidth(uv.x)+1e-4, v=uv.x+shoreN(q,fwidth(q.x)); float a=smoothstep(.5-w,.5+w,v), foam=smoothstep(.34,.5,v)*.6; vec3 c=mix(vec3(.93,.87,.68),col.rgb,smoothstep(.53,.64,v)); c=mix(vec3(.80,.92,.94),c,a); a=max(a,foam); o=vec4(c*a,a); return; }
-  if(md>13.5){ float w=fwidth(uv.x)+1e-4, v=uv.x+shoreN(q,fwidth(q.x)); o=vec4(1.-smoothstep(.5-w,.5+w,v)); return; } // 물 자리의 나라 색 지우기
+  if(md>13.5){ float w=fwidth(uv.x)+1e-4, v=uv.x+shoreN(q,fwidth(q.x)); float a=1.-smoothstep(.5-w,.5+w,v); o=vec4(col.rgb*a,a); return; } // 물 자리만 (나라 색 지우기, 강어귀 덮기)
   { // 구름 그림자
     vec2 p=q*.0065; float f=n(p+vec2(t*.02,t*.008))*.68+n(p*2.3+vec2(t*.03,4.))*.22+n(p*4.9+vec2(t*.05,1.))*.1; float a=smoothstep(.5,.72,f)*.17*col.a; float l=smoothstep(.46,.2,f)*.08*col.a; o=vec4(vec3(1.,.96,.82)*l,a); }
 }`;
@@ -136,6 +145,8 @@ export class MapGL {
     gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.bk = false; [this.W, this.H] = back; gl.viewport(0, 0, this.W, this.H); this.fr++; this.pi = -1; this.restore();
   }
   canvasFb(S) { const gl = this.gl, mk = (n) => { const f = gl.createFramebuffer(), r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); if (n) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.RGBA8, S, S); else gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, S, S); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, r); return f; }; return { ms: mk(Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0)), one: mk(0) }; }
+  // 여러 번 겹쳐 그려도 더 짙어지지 않게 (그림자)
+  union(fn) { this.flush(); const gl = this.gl; gl.blendEquation(gl.MAX); fn(); this.flush(); gl.blendEquation(gl.FUNC_ADD); }
   erase(fn) { this.flush(); const gl = this.gl; gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); fn(); this.flush(); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
   // ── 다 그린 장면을 잡아 두기: 비·눈은 그 위에 날씨만 새로 얹어 매끄럽게 움직임 ──
   hold() { this.flush(); const gl = this.gl, w = this.cv.width, h = this.cv.height; let H = this.held; if (!H || H.w !== w || H.h !== h) { if (H) gl.deleteTexture(H.t); H = this.held = { t: this.tex(1), w, h }; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); } else { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, H.t); } this.cur = H; gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h); }
@@ -172,17 +183,17 @@ export class MapGL {
   fillRect(x, y, w, h) { if (this.fillStyle.grad) { const s = this.path; this.path = [{ p: [x, y, x + w, y, x + w, y + h, x, y + h], z: true }]; this.fill(); this.path = s; return; } this.quad(x, y, w, h, 0, 0, 0, 0, col(this.fillStyle), this.globalAlpha, 0); }
   strokeRect(x, y, w, h) { const s = this.path; this.path = [{ p: [x, y, x + w, y, x + w, y + h, x, y + h], z: true }]; this.stroke(); this.path = s; }
   stroke() {
-    const D = this.dash; for (const { p, z } of this.path) {
-      if (p.length < 4) continue; if (!D.length) { this.line(p, z); continue; }
+    const D = this.dash; for (const { p, z, w } of this.path) {
+      if (p.length < 4) continue; if (!D.length) { this.line(p, z, w); continue; }
       const q = z ? [...p, p[0], p[1]] : p; let on = true, k = 0, left = D[0], cur = [q[0], q[1]], guard = 0;
       for (let i = 2; i < q.length; i += 2) { let x = q[i - 2], y = q[i - 1]; const X = q[i], Y = q[i + 1]; let len = Math.hypot(X - x, Y - y); const ux = (X - x) / (len || 1), uy = (Y - y) / (len || 1); while (len > left && guard++ < 1500) { x += ux * left; y += uy * left; len -= left; if (on) { cur.push(x, y); this.line(cur, false); } on = !on; cur = [x, y]; k = (k + 1) % D.length; left = D[k]; } left -= len; if (on) cur.push(X, Y); }
       if (on && cur.length > 2) this.line(cur, false);
     }
   }
-  line(p, z) { // 이어진 선 → 띠 (꺾이는 곳은 뾰족하게, 너무 날카로우면 자름. 텍스처에 그릴 땐 한 점보다 가는 선을 한 점 굵기로 옅게)
+  line(p, z, W) { // 이어진 선 → 띠 (꺾이는 곳은 뾰족하게, 너무 날카로우면 자름. 텍스처에 그릴 땐 한 점보다 가는 선을 한 점 굵기로 옅게)
     const k = p.length / 2, c = col(this.strokeStyle), L = []; let h = this.lineWidth / 2, al = this.globalAlpha; if (this.bk) { const w = h * 2 * this.m[0]; if (w < 1) { h /= w; al *= w; } }
     const N = (i, j) => { const x = p[j * 2] - p[i * 2], y = p[j * 2 + 1] - p[i * 2 + 1], l = Math.hypot(x, y) || 1; return [-y / l, x / l]; };
-    for (let i = 0; i < k; i++) { const a = i > 0 || z ? N((i - 1 + k) % k, i) : null, b = i < k - 1 || z ? N(i, (i + 1) % k) : null; let nx, ny; if (a && b) { nx = a[0] + b[0]; ny = a[1] + b[1]; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l; const s = Math.min(2, 1 / Math.max(0.3, nx * a[0] + ny * a[1])); nx *= s; ny *= s; } else [nx, ny] = a || b; let ex = 0, ey = 0; if (this.lineCap === 'round' && !(a && b)) { const d = a || b, s = a ? 0.8 : -0.8; ex = d[1] * h * s; ey = -d[0] * h * s; } L.push(p[i * 2] + nx * h + ex, p[i * 2 + 1] + ny * h + ey, p[i * 2] - nx * h + ex, p[i * 2 + 1] - ny * h + ey); }
+    const h0 = h; for (let i = 0; i < k; i++) { if (W) h = h0 * W[i]; const a = i > 0 || z ? N((i - 1 + k) % k, i) : null, b = i < k - 1 || z ? N(i, (i + 1) % k) : null; let nx, ny; if (a && b) { nx = a[0] + b[0]; ny = a[1] + b[1]; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l; const s = Math.min(2, 1 / Math.max(0.3, nx * a[0] + ny * a[1])); nx *= s; ny *= s; } else [nx, ny] = a || b; let ex = 0, ey = 0; if (this.lineCap === 'round' && !(a && b)) { const d = a || b, s = a ? 0.8 : -0.8; ex = d[1] * h * s; ey = -d[0] * h * s; } L.push(p[i * 2] + nx * h + ex, p[i * 2 + 1] + ny * h + ey, p[i * 2] - nx * h + ex, p[i * 2 + 1] - ny * h + ey); }
     const e = z ? k : k - 1; this.room(e * 6); for (let i = 0; i < e; i++) { const a = i * 4, b = ((i + 1) % k) * 4; this.v(L[a], L[a + 1], 0, 0, c, al, 0, 0, 0); this.v(L[a + 2], L[a + 3], 0, 0, c, al, 0, 0, 0); this.v(L[b], L[b + 1], 0, 0, c, al, 0, 0, 0); this.v(L[a + 2], L[a + 3], 0, 0, c, al, 0, 0, 0); this.v(L[b + 2], L[b + 3], 0, 0, c, al, 0, 0, 0); this.v(L[b], L[b + 1], 0, 0, c, al, 0, 0, 0); }
   }
   // ── 작은 그림·글자: 한 그림판에 모아 담음 ──
@@ -196,7 +207,7 @@ export class MapGL {
   drawSprite(key, U, paint, x, y, w) {
     const q = Math.max(8, Math.min(480, Math.ceil(2 ** (Math.ceil(Math.log2(w * this.m[0]) * 4) / 4)))), id = `g${key}|${q}`; let e = this.atl.get(id);
     if (!e) { if (this.ax + q + 1 > B) { this.ax = 0; this.ay += this.ah + 1; this.ah = 0; } if (this.ay + q + 1 > B) { this.flush(); this.clearAtlas(); } const X = this.ax, Y = this.ay, k = q / U; this.into({ t: this.at }, [[X, Y, q, q]], (px, py, a, b, S) => { this.m = [k, 0, 0, -k, X - px, S - Y + py]; this.exact = true; this.globalAlpha = 1; this.dash = []; this.lineCap = 'butt'; paint(this, U); this.exact = false; }); e = { u0: X / B, v0: Y / B, u1: (X + q) / B, v1: (Y + q) / B }; this.ax += q + 1; this.ah = Math.max(this.ah, q); this.atl.set(id, e); }
-    this.quad(x, y, w, w, e.u0, e.v0, e.u1, e.v1, [255, 255, 255, 1], this.globalAlpha, 1);
+    { const i = 0.75 / B, d = (0.75 / q) * w; this.quad(x + d, y + d, w - d * 2, w - d * 2, e.u0 + i, e.v0 + i, e.u1 - i, e.v1 - i, [255, 255, 255, 1], this.globalAlpha, 1); } // 가장자리 한 점은 빼고: 판에서 옆 그림이 새어 나와 실선이 보였음
   }
   drawImage(img, x, y, w, h) { // 성·얼굴: 화면에 나올 크기로 줄여 담아 또렷하게
     const px = w * this.m[0], q = Math.max(8, Math.min(img.width * 1.5, 480, Math.ceil(2 ** (Math.ceil(Math.log2(px) * 4) / 4)))); let id = this.srcId.get(img); if (!id) this.srcId.set(img, (id = ++this.ids));

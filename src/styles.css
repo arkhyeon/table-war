@@ -1013,3 +1013,18 @@ button { touch-action: manipulation; }
 .res-btns { justify-content: stretch; gap: 8px; } .res-btns button { flex: 1; min-height: 46px; }
 .rs-lock { font-size: 13px; margin-top: 8px; line-height: 1.6; }
 .rg-raids { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+
+/* 좁은 폰(360): 진행 단추 글이 두 줄로 접히지 않게, 부대 안내줄에 이름이 들어가게, 할 일 글이 단추에 눌리지 않게 */
+@media (max-width: 400px) {
+  .days-step > button.sm { min-width: 34px; padding: 9px 8px; }
+  .end-turn-box > button.sm { padding: 10px 9px; }
+  .end-turn-box .end-turn { padding: 11px 4px; font-size: 14px; }
+  .end-turn .lbl-day { margin-left: 2px; }
+}
+@media (max-width: 760px) {
+  .todo-row.has-act { flex-wrap: wrap; }
+  .todo-row.has-act .todo-tx { flex: 1 1 calc(100% - 40px); } /* 긴 단추(추천대로 모두 부르기)만 글 아래로 */
+  .todo-head b, .todo-head small { white-space: nowrap; }
+  .map-hint.unit-hint { width: auto; right: 62px; max-width: none; } /* ⋯ 옆 단추 앞까지 넓게: 장수 이름이 잘리지 않게 */
+  .todo-row.has-act > button { margin-left: auto; }
+}

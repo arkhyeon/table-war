@@ -28,7 +28,7 @@ import { fmtTroops, fmtGold } from '../game/format.js';
 import Slider from './Slider.jsx';
 import { fixJosa } from '../game/josa.js';
 import { onPortrait, portraitCanvas, portraitURL } from '../game/portrait.js';
-import { drawCastle } from '../game/citysprite.js';
+import { drawCastle, drawFort, GROUND } from '../game/citysprite.js';
 import { weatherText, weatherAt, weatherShare, warmWeather, uniqueOf } from '../game/hex14extra.js';
 import { BUILDINGS, canBuild, startBuild, cancelBuild, lv, slotsOf, usedSlots, foundCity, foundCheck, foundSpots, FOUND_COST, FOUND_TURNS, buildCost, FORTS, fortCheck, startFort, castleFortCheck } from '../game/hex14build.js';
 import { POLICIES, POLICY_COST, POLICY_UPKEEP, policySlots, adoptPolicy, dropPolicy } from '../game/hex14policy.js';
@@ -48,6 +48,7 @@ const isPhone = () => window.innerWidth <= 760; // 폰 화면 (아래 시트 배
 const textW = (text, px) => textWidth('bold 100px sans-serif', text) * px / 100;
 // 폰은 그림 메모리를 아낌: 바탕 지도 2048점, 화면 배율 2까지, 확대 조각 36장까지 (폰 브라우저가 메모리가 모자라면 페이지를 꺼 버려 처음 화면으로 돌아갔음)
 const mapScale = (grid) => Math.min(3, (isPhone() ? 1600 : 4096) / Math.max(grid.W, grid.H));
+const TILE_SC = 40; // 확대 조각의 가장 촘촘한 배율 (12로 묶었더니 끝까지 확대하면 강·국경이 계단처럼 보였음)
 const OWN_SC = 0.5; // 전체 영토 그림은 바탕의 절반 해상도 (메모리 4분의 1)
 
 // 바뀐 칸이 있는 구역(블록)만 지우고 다시 그림 — 세계 지도처럼 칸이 많을 때 매일 전체를 다시 칠하지 않게
@@ -421,7 +422,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const need = want > B0.sc * 1.1 && !(grid.wrap && vx0 + vw > grid.period);
       if (!need) { if (L.tileQ) L.tileQ.list = []; return null; } // 축소하면 남은 확대 조각 그리기를 멈춤 (예전엔 안 보이는 조각을 계속 그려 축소가 끊겼음)
       L.tiles = L.tiles || new Map();
-      const lv = Math.round(Math.log2(want / B0.sc) * 2) / 2, sc = Math.min(B0.sc * 2 ** lv, 12), TW = 512 / sc; // 배율은 √2 단계로 (확대 중 조금씩 바뀔 때마다 새로 그리지 않게)
+      const lv = Math.round(Math.log2(want / B0.sc) * 2) / 2, sc = Math.min(B0.sc * 2 ** lv, TILE_SC), TW = 512 / sc; // 배율은 √2 단계로 (확대 중 조금씩 바뀔 때마다 새로 그리지 않게)
       const tx0 = Math.floor(vx0 / TW), tx1 = Math.floor((vx0 + vw) / TW), ty0 = Math.max(0, Math.floor(vy / TW)), ty1 = Math.floor((vy + vh) / TW);
       const vis = [], want2 = []; let needN = 0; // needN: 지금 화면+둘레에 필요한 조각 수 (이보다 적게 남기면 버렸다 다시 그리기를 끝없이 되풀이함)
       const frame = (L.frame = (L.frame || 0) + 1);
@@ -449,7 +450,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           // 타일마다 가장자리를 4점씩 더 그려 이웃 타일과 겹치게 함: 딱 맞대면 점 아래 자리에서 맞닿아 바탕색 실선이 비쳐 보임
           const pad = 4 / Q.sc;
           const job = Q.list.shift(), r = { x: job.tx * Q.TW - pad, y: job.ty * Q.TW - pad, w: Q.TW + pad * 2, h: Q.TW + pad * 2, sc: Q.sc };
-          const s2 = gameRef.current, G = L.gl, t0 = performance.now(), osc = r.sc * (gfx().q ? 0.6 : 1); if (!G || G.lost) return;
+          const s2 = gameRef.current, G = L.gl, t0 = performance.now(), osc = r.sc * (gfx().q > 1 ? 0.75 : 1); if (!G || G.lost) return;
           // 영토 그림: 타일마다 따로 둠 → 땅 주인이 바뀌면 이것만 다시 그림
           const oldT = L.tiles.get(job.key), next = () => { L.tileMs = (L.tileMs || 0) * 0.7 + (performance.now() - t0) * 0.3; pumpDraw(); if (Q.list.length) L.tileT = setTimeout(pump, busy ? 24 : 0); };
           if (oldT) { bakeOwners(G, grid, world, s2, ownerColor, oldT.osc, r, oldT.own); oldT.stale = false; oldT.used = L.frame || 0; next(); return; }
@@ -464,7 +465,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const fallback = [];
       const gest = pointers.current.size > 0 || performance.now() - (L.gestureT || 0) < 220;
       if (!all && !gest) for (const l2 of [lv - 0.5, lv + 0.5, lv - 1, lv + 1]) {
-        const TW2 = 512 / Math.min(B0.sc * 2 ** l2, 12);
+        const TW2 = 512 / Math.min(B0.sc * 2 ** l2, TILE_SC);
         for (let ty = Math.max(0, Math.floor(vy / TW2)); ty <= Math.floor((vy + vh) / TW2); ty++) for (let tx = Math.floor(vx0 / TW2); tx <= Math.floor((vx0 + vw) / TW2); tx++) { const t = L.tiles.get(`${l2}|${tx}|${ty}`); if (t) fallback.push(t); }
       }
       L.lastFallback = all ? 1 : fallback.length;
@@ -648,11 +649,11 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const on = sl?.type === 'castle' && sl.id === c.id;
       // 도시·관문 그림 (나라 색 깃발), 바닥이 칸 아래쪽에 오게
       // 성 그림 크기: 이웃 성이 가까우면(세계판 중원처럼 2~3칸) 그만큼 작게 그려 서로 겹치지 않게
-      const S = sz * (c.kind === 'pass' ? 4.2 : c.capital ? 5.6 : 4.6) * Math.max(0.42, Math.min(1, ((castleGap[c.id] ?? 5) * 1.15) / 4.6));
+      const S = sz * (c.kind === 'pass' ? 4.6 : c.capital ? 6 : 5) * Math.max(0.42, Math.min(1, ((castleGap[c.id] ?? 5) * 1.15) / 4.6));
       const baseY = cy + sz * 0.7;
       if (on) { ctx.fillStyle = 'rgba(255,224,102,0.45)'; ctx.beginPath(); ctx.ellipse(cx, baseY - sz * 0.2, S * 0.55, S * 0.2, 0, 0, 7); ctx.fill(); }
       if (c.founding) ctx.globalAlpha = 0.45;
-      drawCastle(ctx, c.kind, c.capital, col, cx - S / 2, baseY - S * 0.8, S);
+      drawCastle(ctx, c.kind, c.capital, col, cx - S / 2, cy - S * GROUND, S);
       ctx.globalAlpha = 1;
       if (c.founding || c.build) {
         // 공사 중: 비계와 망치
@@ -661,7 +662,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         ctx.font = `bold ${Math.max(sz * 1.2, 12 * px)}px sans-serif`; ctx.textAlign = 'center';
         ctx.fillText('🔨', cx + S * 0.38, baseY - S * 0.5);
       }
-      if (c.kind !== 'pass' || c.dur < c.maxDur) {
+      if (c.dur < c.maxDur) { // 성벽 막대는 다쳤을 때만
         ctx.fillStyle = 'rgba(40,0,0,0.85)';
         ctx.fillRect(cx - S * 0.32, baseY + sz * 0.1, S * 0.64, sz * 0.28);
         ctx.fillStyle = '#e8c35a';
@@ -716,24 +717,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       ctx.globalAlpha = f.left > 0 ? 0.5 : 1;
       ctx.lineWidth = Math.max(sz * 0.08, px);
       ctx.strokeStyle = '#3a2412';
-      if (f.kind === 'camp') {
-        ctx.fillStyle = '#8a5a2b';
-        for (let q = 0; q < 10; q++) { const a = (q / 10) * Math.PI * 2; const x = cx + Math.cos(a) * sz * 0.85, y = cy + Math.sin(a) * sz * 0.55; ctx.fillRect(x - sz * 0.07, y - sz * 0.45, sz * 0.14, sz * 0.45); }
-        for (const dx of [-0.35, 0.3]) { ctx.beginPath(); ctx.moveTo(cx + dx * sz - sz * 0.3, cy + sz * 0.1); ctx.lineTo(cx + dx * sz, cy - sz * 0.45); ctx.lineTo(cx + dx * sz + sz * 0.3, cy + sz * 0.1); ctx.closePath(); ctx.fillStyle = '#efe6d2'; ctx.fill(); ctx.stroke(); }
-      } else if (f.kind === 'tower') {
-        ctx.fillStyle = '#7a4b22';
-        ctx.fillRect(cx - sz * 0.45, cy - sz * 1.3, sz * 0.12, sz * 1.5); ctx.fillRect(cx + sz * 0.33, cy - sz * 1.3, sz * 0.12, sz * 1.5);
-        ctx.beginPath(); ctx.moveTo(cx - sz * 0.4, cy); ctx.lineTo(cx + sz * 0.4, cy - sz * 1.1); ctx.moveTo(cx + sz * 0.4, cy); ctx.lineTo(cx - sz * 0.4, cy - sz * 1.1); ctx.stroke();
-        ctx.fillStyle = '#a06a35'; ctx.fillRect(cx - sz * 0.6, cy - sz * 1.55, sz * 1.2, sz * 0.32); ctx.strokeRect(cx - sz * 0.6, cy - sz * 1.55, sz * 1.2, sz * 0.32);
-        ctx.beginPath(); ctx.moveTo(cx - sz * 0.75, cy - sz * 1.55); ctx.lineTo(cx, cy - sz * 2.1); ctx.lineTo(cx + sz * 0.75, cy - sz * 1.55); ctx.closePath(); ctx.fillStyle = '#4c5866'; ctx.fill(); ctx.stroke();
-      } else {
-        ctx.fillStyle = '#8a5a2b';
-        for (let q = -3; q <= 3; q++) { const x = cx + q * sz * 0.26; ctx.beginPath(); ctx.moveTo(x - sz * 0.1, cy + sz * 0.3); ctx.lineTo(x - sz * 0.1, cy - sz * 0.4); ctx.lineTo(x, cy - sz * 0.65); ctx.lineTo(x + sz * 0.1, cy - sz * 0.4); ctx.lineTo(x + sz * 0.1, cy + sz * 0.3); ctx.closePath(); ctx.fill(); ctx.stroke(); }
-        ctx.fillRect(cx - sz * 0.95, cy - sz * 0.1, sz * 1.9, sz * 0.1);
-      }
-      // 나라 깃발
-      ctx.fillStyle = '#3a2a1a'; ctx.fillRect(cx + sz * 0.7, cy - sz * 1.3, sz * 0.08, sz * 1.2);
-      ctx.fillStyle = col; ctx.fillRect(cx + sz * 0.78, cy - sz * 1.3, sz * 0.5, sz * 0.35);
+      { const S = sz * 2.9; drawFort(ctx, f.kind, col, cx - S / 2, cy - S * GROUND, S); }
       ctx.globalAlpha = 1;
       if (f.left > 0) { ctx.font = `${Math.max(sz * 0.9, 10 * px)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('🔨', cx, cy - sz * 1.4); }
       if (f.hp < f.maxHp) { ctx.fillStyle = '#300'; ctx.fillRect(cx - sz * 0.8, cy + sz * 0.45, sz * 1.6, sz * 0.2); ctx.fillStyle = '#e8c35a'; ctx.fillRect(cx - sz * 0.8, cy + sz * 0.45, sz * 1.6 * Math.max(0, f.hp / f.maxHp), sz * 0.2); }
@@ -800,26 +784,17 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const g = gensOf(s, u.gens)[0];
       const fw = sz * 1.7, fh = sz * 1.35, top = cy - sz * 3.1;
       // 행군 먼지
-      if (on.fire && f < 1 && !grid.sea[u.tile] && a.prev.get(u.id) !== undefined && a.prev.get(u.id) !== u.tile) ctx.fxq(6, cx - sz * 1.8, cy - sz * 1.1, sz * 3.6, sz * 1.8, '#cbb58c', 0.75, u.id);
+      if (gfx().on.fire && f < 1 && !grid.sea[u.tile] && a.prev.get(u.id) !== undefined && a.prev.get(u.id) !== u.tile) ctx.fxq(6, cx - sz * 1.8, cy - sz * 1.1, sz * 3.6, sz * 1.8, '#cbb58c', 0.75, u.id);
       // 그림자 받침
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
-      ctx.beginPath(); ctx.ellipse(cx, cy + sz * 0.5, sz * 0.95, sz * 0.4, 0, 0, 7); ctx.fill();
-      // 깃대와 나라 깃발 (군주 성씨 한 글자, 펄럭임)
+      ctx.glow(cx + sz * 0.45, cy + sz * 0.5, sz * 1.5, [18, 20, 36, 0.55]);
+      // 깃대와 나라 깃발 (군주 성씨 한 글자, 펄럭임): 천이 접힌 곳은 어둡고 볕 드는 곳은 밝게
       const fx0 = cx - sz * 0.25;
-      ctx.fillStyle = '#3a2a1a';
-      ctx.fillRect(fx0 - sz * 0.08, top, sz * 0.14, sz * 3.2);
-      const wave = on.flags ? Math.sin(now / 260 + u.id) * sz * 0.12 : 0;
-      ctx.beginPath();
-      ctx.moveTo(fx0, top);
-      ctx.lineTo(fx0 + fw, top + wave);
-      ctx.lineTo(fx0 + fw, top + fh + wave);
-      ctx.lineTo(fx0, top + fh);
-      ctx.closePath();
-      ctx.fillStyle = n.color;
-      ctx.fill();
-      ctx.lineWidth = Math.max(sz * 0.1, px);
-      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-      ctx.stroke();
+      ctx.fillStyle = '#3a2a1a'; ctx.fillRect(fx0 - sz * 0.09, top - sz * 0.12, sz * 0.17, sz * 3.3); ctx.fillStyle = '#b98a4a'; ctx.fillRect(fx0 - sz * 0.09, top - sz * 0.12, sz * 0.06, sz * 3.3);
+      ctx.beginPath(); ctx.arc(fx0, top - sz * 0.2, sz * 0.16, 0, 7); ctx.fillStyle = '#e9bf58'; ctx.fill();
+      const tw = gfx().on.flags ? now / 260 + u.id : u.id, wave = Math.sin(tw - 1.4) * sz * 0.1;
+      { const N = 6, c0 = ctx.rgba(n.color), at = (q, e) => { const v = q / N, a = Math.sin(tw - v * 3.4), m = 0.95 + 0.27 * Math.cos(tw - v * 3.4) * (0.35 + v * 0.65), y = top + a * sz * 0.13 * v; return [fx0 + v * fw * (e ? 1 : 1), y, y + fh * (1 - v * 0.06), [Math.min(255, c0[0] * m + (m > 1 ? 22 : 0)), Math.min(255, c0[1] * m + (m > 1 ? 20 : 0)), Math.min(255, c0[2] * m + (m > 1 ? 12 : 0)), 1]]; };
+        ctx.fillStyle = 'rgba(16,12,10,0.8)'; ctx.beginPath(); for (let q = 0; q <= N; q++) { const A = at(q); ctx.lineTo(A[0] + (q === N ? sz * 0.09 : 0), A[1] - sz * 0.09); } for (let q = N; q >= 0; q--) { const A = at(q); ctx.lineTo(A[0] + (q === N ? sz * 0.09 : 0), A[2] + sz * 0.09); } ctx.closePath(); ctx.fill();
+        ctx.room(N * 6); for (let q = 0; q < N; q++) { const A = at(q), B = at(q + 1); for (const [x, y, c, d] of [[A[0], A[1], A[3], 1], [B[0], B[1], B[3], 1], [B[0], B[2], B[3], 0.8], [A[0], A[1], A[3], 1], [B[0], B[2], B[3], 0.8], [A[0], A[2], A[3], 0.8]]) ctx.v(x, y, 0, 0, d === 1 ? c : [c[0] * d, c[1] * d, c[2] * d, 1], ctx.globalAlpha, 0, 0, 0); } }
       ctx.font = `bold ${sz * 1.0}px serif`;
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fff';
@@ -830,9 +805,10 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       ctx.fillText(mark, fx0 + fw / 2, top + fh * 0.75 + wave / 2);
       // 물 위면 배
       if (grid.sea[u.tile]) {
-        ctx.fillStyle = '#6b4423';
-        ctx.beginPath(); ctx.moveTo(cx - sz * 1.4, cy - sz * 0.1); ctx.lineTo(cx + sz * 1.4, cy - sz * 0.1); ctx.lineTo(cx + sz * 1.0, cy + sz * 0.55); ctx.lineTo(cx - sz * 1.0, cy + sz * 0.55); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = '#3a2412'; ctx.lineWidth = sz * 0.1; ctx.stroke();
+        // 뱃전은 볕 드는 왼쪽이 밝고 아래로 갈수록 어둡게, 널빤지 줄
+        const hull = (x) => { const v = (x + 1) / 2, y0 = cy - sz * (0.08 + 0.3 * x * x), y1 = cy + sz * (0.62 - 0.42 * x * x * x * x), m = 1.18 - 0.5 * v; return [cx + x * sz * (1.55 - 0), y0, cx + x * sz * 1.12, y1, [150 * m, 100 * m, 58 * m, 1], [70 * m, 44 * m, 28 * m, 1]]; };
+        ctx.room(60); for (let q = 0; q < 10; q++) { const A = hull(q / 5 - 1), B = hull((q + 1) / 5 - 1), V = (x, y, c) => ctx.v(x, y, 0, 0, c, ctx.globalAlpha, 0, 0, 0); V(A[0], A[1], A[4]); V(B[0], B[1], B[4]); V(B[2], B[3], B[5]); V(A[0], A[1], A[4]); V(B[2], B[3], B[5]); V(A[2], A[3], A[5]); }
+        ctx.strokeStyle = '#e0b878'; ctx.lineWidth = sz * 0.09; ctx.beginPath(); for (let q = 0; q <= 10; q++) { const A = hull(q / 5 - 1); ctx.lineTo(A[0], A[1]); } ctx.stroke();
         ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = sz * 0.08; ctx.beginPath(); ctx.moveTo(cx - sz * 1.6, cy + sz * 0.6); ctx.quadraticCurveTo(cx, cy + sz * 0.9, cx + sz * 1.6, cy + sz * 0.6); ctx.stroke();
       }
       // 대장 초상 (장수마다 다른 얼굴)
@@ -864,13 +840,9 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       if (u.nation === pid && !u.path.length && !u.queue?.length && !(u.order?.kind === 'castle' && s.castles[u.order.id]?.owner !== pid && grid.dist(u.tile, s.castles[u.order.id].tile) <= 1)) { ctx.font = `${sz * 0.8}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('💤', cx + pr * 1.05, cy - sz * 0.55 - pr * 0.7); }
       if (u.gens.length > 1) { ctx.font = `bold ${sz * 0.6}px sans-serif`; ctx.fillStyle = '#ffe066'; ctx.strokeStyle = '#111'; ctx.lineWidth = sz * 0.12; const t = `+${u.gens.length - 1}`; ctx.strokeText(t, cx + pr * 0.95, cy - sz * 0.55 + pr * 0.9); ctx.fillText(t, cx + pr * 0.95, cy - sz * 0.55 + pr * 0.9); }
       // 병력·사기 막대
-      const bw = sz * 2;
-      ctx.fillStyle = 'rgba(0,0,0,0.7)';
-      ctx.fillRect(cx - bw / 2, cy + sz * 0.75, bw, sz * 0.5);
-      ctx.fillStyle = '#6fd37f';
-      ctx.fillRect(cx - bw / 2, cy + sz * 0.75, bw * Math.min(1, u.troops / u.max), sz * 0.25);
-      ctx.fillStyle = '#5fb0ff';
-      if (!u.outlaw) ctx.fillRect(cx - bw / 2, cy + sz * 1.0, bw * Math.min(1, u.morale / 100), sz * 0.25); // 도적은 사기 막대 없음
+      const bw = sz * 2.1, bar = (y, h, v, a, b) => { ctx.fillStyle = b; ctx.fillRect(cx - bw / 2, y, bw * Math.min(1, v), h); ctx.fillStyle = a; ctx.fillRect(cx - bw / 2, y, bw * Math.min(1, v), h * 0.45); };
+      ctx.fillStyle = 'rgba(14,12,12,0.82)'; ctx.beginPath(); ctx.roundRect(cx - bw / 2 - sz * 0.08, cy + sz * 0.72, bw + sz * 0.16, sz * (u.outlaw ? 0.36 : 0.62), sz * 0.12); ctx.fill();
+      bar(cy + sz * 0.8, sz * 0.22, u.troops / u.max, '#9be88c', '#4fae5c'); if (!u.outlaw) bar(cy + sz * 1.06, sz * 0.2, u.morale / 100, '#8cccff', '#3f87d6'); // 도적은 사기 막대 없음
       const mineU = u.nation === pid;
       let lab = mineU || on || k * sz > 7 ? `${g?.name || ''} ${numOf(u.nation, u.tile, u.troops)}` : numOf(u.nation, u.tile, u.troops);
       ctx.font = `bold ${fs * 0.78}px sans-serif`;
@@ -884,14 +856,12 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       }
       const free = on || (!labels.some(([lx, ly, w]) => Math.abs(lx - cx) * 2 < (w || lw) + lw && Math.abs(ly - top) < lh) && (mineU || !hitC));
       if (k * sz > 4.5 && free) {
-        labels.push([cx, top, lw]);
-        ctx.strokeStyle = '#111';
-        ctx.lineWidth = fs * 0.22;
-        ctx.fillStyle = '#fff';
-        ctx.strokeText(lab, cx, top - fs * 0.35 + dy);
-        ctx.fillText(lab, cx, top - fs * 0.35 + dy);
+        labels.push([cx, top + dy, lw, lab, fs]);
       }
     }
+    // 이름표는 부대를 모두 그린 뒤에: 옆 부대 얼굴이 앞 부대 이름을 덮지 않게
+    ctx.textAlign = 'center'; ctx.strokeStyle = '#111'; ctx.fillStyle = '#fff';
+    for (const [x, y, , lab, f] of labels) { ctx.font = `bold ${f * 0.78}px sans-serif`; ctx.lineWidth = f * 0.22; ctx.strokeText(lab, x, y - f * 0.35); ctx.fillText(lab, x, y - f * 0.35); }
     ctx.globalAlpha = 1;
     // 소식 고리: 함락·위협·전멸 자리에 3초 동안 퍼지는 고리
     if (pulses.current.length) {
@@ -911,7 +881,8 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       for (const [t, d] of etas) {
         const [ex, ey] = grid.center(t);
         if (!vis(ex, ey)) continue;
-        const lab = `${d}일`, w = ctx.measureText(lab).width + fs * 0.8, y = ey - sz * 1.3;
+        const lab = `${d}일`, w = ctx.measureText(lab).width + fs * 0.8; let y = ey - sz * 1.3;
+        for (const [lx, ly, lw, , lf] of labels) if (Math.abs(lx - ex) * 2 < lw + w && ly - lf * 1.05 < y + fs * 0.6 && ly > y - fs * 0.75) y = ly - lf * 1.1 - fs * 0.6; // 부대 이름과 겹치면 그 위로
         ctx.fillStyle = 'rgba(20,24,32,0.85)';
         ctx.beginPath(); ctx.roundRect(ex - w / 2, y - fs * 0.75, w, fs * 1.3, fs * 0.4); ctx.fill();
         ctx.fillStyle = '#ffe066'; ctx.fillText(lab, ex, y + fs * 0.3);
@@ -2562,7 +2533,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                     <div key={sev} className={`todo-group ${sev}`}>
                       <div className="todo-gl">{label} <small>{list.length}</small></div>
                       {list.map((t) => (
-                        <div key={t.id} className={'todo-row' + (t.go ? ' clickable' : '')} onClick={() => todoGo(t)} role={t.go ? 'button' : undefined} tabIndex={t.go ? 0 : undefined} onKeyDown={(e) => { if (t.go && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); todoGo(t); } }}>
+                        <div key={t.id} className={'todo-row' + (t.go ? ' clickable' : '') + (t.act?.label.length > 6 ? ' has-act' : '')} onClick={() => todoGo(t)} role={t.go ? 'button' : undefined} tabIndex={t.go ? 0 : undefined} onKeyDown={(e) => { if (t.go && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); todoGo(t); } }}>
                           <span className="todo-ic" aria-hidden>{t.icon}</span>
                           <span className="todo-tx"><b>{t.title}</b>{t.sub ? <small>{t.sub}</small> : null}</span>
                           {t.act && <button className={'sm' + (t.act.primary ? ' primary' : '')} disabled={t.act.disabled} title={t.act.tip} onClick={(e) => { e.stopPropagation(); t.act.fn(); }}>{t.act.label}</button>}
