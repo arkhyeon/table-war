@@ -1453,16 +1453,17 @@ export const landShare = (s, c) => { const tiles = districtTiles(s)[c.id]; retur
 // 플레이어 부대의 공성 기록: 몇 순째인지, 성(성벽+수비)이 줄고 있는지 — 막힌 공성을 알려 주려고
 function siegeTurn(s, grid) {
   for (const u of s.units) {
+    if (typeof u.siege === 'object') delete u.siege; // 예전 판 저장: 공성 기록이 공성병기 표시와 섞였던 것 정리
     if (u.nation !== s.playerId) continue;
     const c = u.order?.kind === 'castle' ? s.castles[u.order.id] : null;
-    if (!c || c.owner === u.nation || u.routed || grid.dist(u.tile, c.tile) > 1) { delete u.siege; continue; }
-    if (u.siege?.id !== c.id) u.siege = { id: c.id, n: 0, h: [] };
-    u.siege.n++;
-    u.siege.h = [...u.siege.h, Math.round(c.dur + c.troops)].slice(-4);
+    if (!c || c.owner === u.nation || u.routed || grid.dist(u.tile, c.tile) > 1) { delete u.sieging; continue; }
+    if (u.sieging?.id !== c.id) u.sieging = { id: c.id, n: 0, h: [] };
+    u.sieging.n++;
+    u.sieging.h = [...u.sieging.h, Math.round(c.dur + c.troops)].slice(-4);
   }
 }
 // 3순 전보다 15%도 못 줄였으면 막힌 것
-export const siegeStuck = (u) => !!u.siege && u.siege.n >= 4 && u.siege.h[u.siege.h.length - 1] > u.siege.h[0] * 0.85;
+export const siegeStuck = (u) => !!u.sieging && u.sieging.n >= 4 && u.sieging.h[u.sieging.h.length - 1] > u.sieging.h[0] * 0.85;
 
 // ── 턴 마무리: 수입·징병(자원병)·포로·승리 판정 ──
 export function endTurn14(s, grid) {
@@ -1494,6 +1495,29 @@ export function endTurn14(s, grid) {
 export const draftCost = (c, s) => (s && hasPolicy(s, c.owner, 'conscript') ? 9 : 10);
 export const draftLeft14 = (s, c) => Math.max(0, Math.floor(((c.pop || 0) - 1) * 1000 / 1000) * 1000);
 export const draftMax14 = (s, c) => Math.max(0, Math.min(Math.floor(s.nations[c.owner].gold / draftCost(c, s) / 1000) * 1000, draftLeft14(s, c)));
+// 지난번처럼 징병: 직접 징병한 성과 인원을 순마다 묶어 기억해 두고, 다음에 한 번에 되풀이
+export function noteDraft(s, castleId, amt) {
+  const n = s.nations[s.playerId];
+  if (n.draftPlan?.turn !== s.turn) n.draftPlan = { turn: s.turn, m: {} };
+  n.draftPlan.m[castleId] = (n.draftPlan.m[castleId] || 0) + amt;
+}
+// 이번에 실제로 뽑을 목록: 금이 모자라면 같은 비율로 줄이고, 인구는 처음의 30%는 남김
+export function draftAgainPlan(s) {
+  const n = s.nations[s.playerId], p = n.draftPlan;
+  if (!p || p.turn === s.turn) return [];
+  const list = Object.entries(p.m).map(([id, amt]) => { const c = s.castles[id]; return { c, amt: c?.owner === n.id ? Math.min(amt, draftLeft14(s, c), Math.max(0, Math.floor(c.pop - (c.pop0 || c.pop) * 0.3) * 1000)) : 0 }; }).filter((x) => x.amt >= 1000);
+  const cost = list.reduce((a, x) => a + x.amt * draftCost(x.c, s), 0), k = Math.min(1, n.gold / Math.max(1, cost));
+  return list.map((x) => ({ ...x, amt: Math.floor((x.amt * k) / 1000) * 1000 })).filter((x) => x.amt > 0);
+}
+export function draftAgain(s) {
+  const p = s.nations[s.playerId].draftPlan, list = draftAgainPlan(s);
+  if (!list.length) return { ok: false, msg: '되풀이할 징병이 없습니다.' };
+  let sum = 0, gold = 0;
+  for (const { c, amt } of list) if (draft14(s, c.id, amt).ok) { sum += amt; gold += amt * draftCost(c, s); }
+  p.turn = s.turn; // 이번 순엔 끝 (다음 순에 같은 목록으로 또 할 수 있음)
+  const want = Object.values(p.m).reduce((a, x) => a + x, 0);
+  return { ok: true, msg: `${list.length}개 성에서 ${fmtTroops(sum)} 징병 (금 -${fmtGold(gold)})${sum < want ? ' · 금이나 인구가 모자라 지난번보다 적게 뽑았습니다' : ''}` };
+}
 export function draft14(s, castleId, amt) {
   const c = s.castles[castleId];
   const n = s.nations[c.owner];

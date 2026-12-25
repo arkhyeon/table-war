@@ -6,7 +6,7 @@ import { uiConfirm, uiAlert } from '../dialog.js';
 import SaveSlots from './SaveSlots.jsx';
 import HexTour from './HexTour.jsx';
 import { BUILD, versionText } from '../version.js';
-import { buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, sortieAfford, SIEGE_COST, moveCost, speedOf, capOf, convoyDays, besieged, draftLeft14, planGenSpread, doGenSpread, fogOn, troopsHidden, sightOf, siegeStuck } from '../game/hex14.js';
+import { buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, noteDraft, draftAgain, draftAgainPlan, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, sortieAfford, SIEGE_COST, moveCost, speedOf, capOf, convoyDays, besieged, draftLeft14, planGenSpread, doGenSpread, fogOn, troopsHidden, sightOf, siegeStuck } from '../game/hex14.js';
 import { aiTurn14, STRATS, warmAI } from '../game/hex14ai.js';
 import { unlockAudio, setAudio, audioOpt, sfx, setMood, holdSfx } from '../audio.js';
 import { lordOf, vassalChance, protectChance, surrenderChance, demandVassal, askProtection, urgeSurrender, declareIndependence, vassalInboxText } from '../game/hex14vassal.js';
@@ -728,8 +728,8 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     setHelpHits(hits);
   });
   const [ransomAsk, setRansomAsk] = useState({}); // 포로별로 부를 몸값
-  const [ordersOpen, setOrdersOpen] = useState(() => { try { return localStorage.getItem('h14.orders') !== '0'; } catch { return true; } });
-  useEffect(() => { try { localStorage.setItem('h14.orders', ordersOpen ? '1' : '0'); } catch { /* 무시 */ } }, [ordersOpen]);
+  const [ordersOpen, setOrdersOpen] = useState(() => { try { const v = localStorage.getItem(isPhone() ? 'h14.ordersP' : 'h14.orders'); return isPhone() ? v === '1' : v !== '0'; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem(isPhone() ? 'h14.ordersP' : 'h14.orders', ordersOpen ? '1' : '0'); } catch { /* 무시 */ } }, [ordersOpen]);
   const [sendAmt, setSendAmt] = useState(5000);
   const [donorsAll, setDonorsAll] = useState(null);
   // 한 번에 진행할 날 수 (1~10일), 이 기기에만 기억
@@ -2029,9 +2029,9 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     }
     // 할 일: 막힌 공성 (3순 동안 성이 거의 줄지 않음)
     for (const u of g.units) {
-      if (u.nation !== pid || u.corps || !siegeStuck(u) || u.order?.id !== u.siege.id) continue;
-      const c = g.castles[u.siege.id];
-      out.push({ id: 'sg' + u.id, sev: 'todo', icon: '🧱', title: `${c.name} 공성이 막힘 — ${gensOf(g, u.gens)[0]?.name} ${fmtTroops(u.troops)}, ${u.siege.n}순째`, sub: `수비 ${fmtTroops(c.troops)} · 성벽 ${Math.round(c.dur)} — 병력을 보태거나 공성병기를 만들거나 물러나세요`, go: () => { setSel({ type: 'unit', id: u.id }); setSheet(true); focusTile(u.tile); } });
+      if (u.nation !== pid || u.corps || !siegeStuck(u) || u.order?.id !== u.sieging.id) continue;
+      const c = g.castles[u.sieging.id];
+      out.push({ id: 'sg' + u.id, sev: 'todo', icon: '🧱', title: `${c.name} 공성이 막힘 — ${gensOf(g, u.gens)[0]?.name} ${fmtTroops(u.troops)}, ${u.sieging.n}순째`, sub: `수비 ${fmtTroops(c.troops)} · 성벽 ${Math.round(c.dur)} — 병력을 보태거나 공성병기를 만들거나 물러나세요`, go: () => { setSel({ type: 'unit', id: u.id }); setSheet(true); focusTile(u.tile); } });
     }
     // 할 일: 등용
     const cand = Object.values(g.generals).filter((x) => x.tried !== g.turn && !isRuler(x) && ((x.status === 'free' && g.castles[x.castle]?.owner === pid) || (x.status === 'prisoner' && x.captor === pid)) && recruitChance(g, x, pid, x.status === 'free' ? x.castle : undefined) >= 0.01);
@@ -2311,7 +2311,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                   <div className="row draft-row">
                     <button className="sm" disabled={draftMax14(game, selCastle) < 1000} onClick={() => setDraftAmt(Math.floor(draftMax14(game, selCastle) / 2000) * 1000)}>절반</button>
                     <button className="sm" disabled={draftMax14(game, selCastle) < 1000} onClick={() => setDraftAmt(draftMax14(game, selCastle))}>최대 {fmtTroops(draftMax14(game, selCastle))}</button>
-                    <button className="primary sm" style={{ marginLeft: 'auto' }} disabled={Math.min(draftAmt, draftMax14(game, selCastle)) < 100} onClick={() => act((s) => draft14(s, selCastle.id, draftAmt))}>💂 {fmtTroops(Math.min(draftAmt, draftMax14(game, selCastle)))} 징병 <small style={{ opacity: 0.85 }}>· 금 {fmtGold(Math.min(draftAmt, draftMax14(game, selCastle)) * draftCost(selCastle, game))}</small></button>
+                    <button className="primary sm" style={{ marginLeft: 'auto' }} disabled={Math.min(draftAmt, draftMax14(game, selCastle)) < 100} onClick={() => act((s) => { const amt = Math.min(draftAmt, draftMax14(s, s.castles[selCastle.id])), r = draft14(s, selCastle.id, draftAmt); if (r.ok) noteDraft(s, selCastle.id, amt); return r; })}>💂 {fmtTroops(Math.min(draftAmt, draftMax14(game, selCastle)))} 징병 <small style={{ opacity: 0.85 }}>· 금 {fmtGold(Math.min(draftAmt, draftMax14(game, selCastle)) * draftCost(selCastle, game))}</small></button>
                   </div>
                   
                 </div>
@@ -2558,6 +2558,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                 <button className="qa" disabled={playing || me.gold < rewardCost(game, pid)} title="충성 35 아래면 다른 나라로 떠날 수 있습니다. 금이 바닥나면 충성이 떨어집니다." onClick={() => act((s) => rewardAll(s, pid))}>🎁 전체 포상<small>금 {fmtGold(rewardCost(game, pid))} · 충성 +12</small></button>
                 <button className="qa" disabled={playing || !spreadPlan.length} title="장수가 몰린 성에서 모자란 성으로 보냅니다 (전선 성 4명·후방 3명 목표, 군주·담당관은 그대로). 무관(무력 75 이상, 또는 무력이 정치보다 10 넘게 높음)은 전선 성으로만, 후방 성에는 문관만 보냅니다. 누르면 어디서 어디로 가는지 먼저 보여 줍니다" onClick={spreadGens}>👥 장수 나누기<small>{spreadPlan.length ? `${spreadPlan.length}명 옮길 수 있음` : '고르게 있음'}</small></button>
                 {(() => { const off = game.castles.filter((c) => c.owner === pid && c.kind !== 'pass' && !c.auto); return <button className="qa" disabled={playing || !off.length} title="모든 내 성의 농업·상업·징병 담당을 머무는 장수 중에서 알아서 고르게 합니다 (새로 얻는 성은 성마다 따로 켬). 상업·농업은 누구든 맡으면 상한까지 오르고, 징병은 통솔이 높을수록 자원병이 많습니다" onClick={() => act((s) => { let k = 0; for (const c of s.castles) if (c.owner === pid && c.kind !== 'pass' && !c.auto) { c.auto = true; autoJobs(s, c); k++; } return { ok: k > 0, msg: `${k}개 성: 업무를 알아서 맡깁니다` }; })}>👔 업무 알아서<small>{off.length ? `${off.length}곳 아직 수동` : '모든 성 켜짐'}</small></button>; })()}
+                {(() => { const pl = draftAgainPlan(game), sum = pl.reduce((a, x) => a + x.amt, 0), done = me.draftPlan?.turn === game.turn; return <button className="qa" disabled={playing || !sum} title="지난번에 징병한 성들에서 같은 수만큼 한 번에 다시 뽑습니다. 금이 모자라면 같은 비율로 줄이고, 인구는 처음의 30%를 남깁니다" onClick={() => act((s) => draftAgain(s))}>💂 지난번처럼 징병<small>{sum ? `${pl.length}개 성 ${fmtTroops(sum)} · 금 ${fmtGold(pl.reduce((a, x) => a + x.amt * draftCost(x.c, game), 0))}` : done ? '이번 순엔 했음' : me.draftPlan ? '금·인구 모자람' : '먼저 성에서 징병'}</small></button>; })()}
                 <button className="qa" disabled={playing || !todos.some((t) => t.id === 'rec')} onClick={recruitAll} title="내 성의 재야와 내 포로 모두에게 등용을 권합니다">⭐ 모두 등용<small>{(todos.find((t) => t.id === 'rec')?.title || '').match(/\d+명/)?.[0] || '없음'}</small></button>
               </div>
               <details className="sec" open>
@@ -2952,12 +2953,12 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
             if (!n || (!playing && !game.over && game.inbox?.length > 0 && !peek)) return null;
             return (
               <details className="h14-orders" open={ordersOpen} onToggle={(e) => setOrdersOpen(e.currentTarget.open)}>
-                <summary><b>📋 내 명령</b> <small className="muted">부대 {units.length}{convoys.length ? ` · 수송 ${convoys.length}` : ''}{builds.length + forts.length ? ` · 공사 ${builds.length + forts.length}` : ''}</small></summary>
+                <summary><b>📋 내 명령</b> <small className="muted">부대 {units.length}{convoys.length ? ` · 수송 ${convoys.length}` : ''}{builds.length + forts.length ? ` · 공사 ${builds.length + forts.length}` : ''}</small>{units.some(siegeStuck) && <small style={{ color: 'var(--danger)', whiteSpace: 'nowrap' }}> · ⚠️ 막힘 {units.filter(siegeStuck).length}</small>}</summary>
                 {units.map((u) => { const d = etaOf(u); return (
-                  <button key={'u' + u.id} className="ord-row" onClick={() => { setSel({ type: 'unit', id: u.id }); window.__h14?.focus(u.tile); }}>
+                  <button key={'u' + u.id} className="ord-row" onClick={() => { if (isPhone()) setOrdersOpen(false); setSel({ type: 'unit', id: u.id }); window.__h14?.focus(u.tile); }}>
                     <span>{u.routed ? '🏳️' : u.transfer ? '🚶' : '⚑'} {gensOf(game, u.gens)[0]?.name} <small className="muted">{fmtTroops(u.troops)}</small></span>
                     <span className="muted">{u.routed ? '패주 중' : what(u)}{u.queue?.length ? ` +${u.queue.length}` : ''}</span>
-                    <span className="ord-eta">{sieging(u) ? (siegeStuck(u) ? <span style={{ color: 'var(--danger)' }}>⚠️ 막힘</span> : u.siege?.n ? `공성 ${u.siege.n}순` : '공성 중') : u.path.length ? `${d}일` : '도착'}</span>
+                    <span className="ord-eta">{sieging(u) ? (siegeStuck(u) ? <span style={{ color: 'var(--danger)' }}>⚠️ 막힘</span> : u.sieging?.n ? `공성 ${u.sieging.n}순` : '공성 중') : u.path.length ? `${d}일` : '도착'}</span>
                   </button>); })}
                 {convoys.map((v, i) => <div key={'v' + i} className="ord-row"><span>🚚 {fmtTroops(v.troops)}</span><span className="muted">{game.castles[v.from]?.name} → {game.castles[v.to]?.name}</span><span className="ord-eta">{Math.max(0, v.arrive - absDay(game))}일</span></div>)}
                 {builds.map((c) => <button key={'b' + c.id} className="ord-row" onClick={() => goTo(c)}><span>🔨 {c.name}</span><span className="muted">{c.founding ? '새 도시' : BUILDINGS[c.build.type]?.name}</span><span className="ord-eta">{c.founding || c.build.left}순</span></button>)}
