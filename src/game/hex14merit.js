@@ -87,7 +87,7 @@ function grant(s, g) {
   if (!opts.length) return;
   if (!s.spectator && g.nation === s.playerId) {
     s.traitOffers = [...(s.traitOffers || []), { gid: g.id, opts, lv: g.meritLv, turn: s.turn }];
-    log(s, `✨ ${g.name}이(가) 공적 ${Math.round(MERIT_STEPS[g.meritLv - 1] / 10000)}만을 넘어 새 특성을 고를 수 있습니다 (할 일 목록)`, 'info', [g.nation]);
+    log(s, `✨ ${g.name}이(가) 공적 ${MERIT_STEPS[g.meritLv - 1] / 10000}만을 넘어 새 특성을 고를 수 있습니다 (할 일 목록)`, 'info', [g.nation]);
     return;
   }
   // 컴퓨터: 올리기가 있으면 가장 높은 등급이 되는 것, 없으면 새 특성 (가득 차면 가장 낮은 것과 바꿈)

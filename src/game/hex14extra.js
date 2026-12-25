@@ -179,6 +179,10 @@ export function maybeDuel(s, u, t, rng) {
 const TK = (s) => /^threekingdoms/.test(s.scenarioId);
 const findGen = (s, name) => Object.values(s.generals).find((g) => g.name === name);
 const nationNamed = (s, name) => s.nations.find((n) => n.alive && n.name === name);
+// 그 나라를 지금 다스리는 군주 / 그 사람이 지금 그 나라 군주로 있는지 (사로잡혀 군주가 바뀐 판에서 역사 사건이 엉뚱한 말을 하지 않게)
+const rulerOf = (s, nid) => Object.values(s.generals).find((g) => g.nation === nid && g.ruler && g.status === 'active');
+const rules = (s, n, name) => !!n && rulerOf(s, n.id)?.name === name;
+const serves = (s, n, name) => !!n && Object.values(s.generals).some((g) => g.name === name && g.nation === n.id && g.status === 'active');
 const turnAt = (s, y, m, part = 0) => (y - (s.startYear ?? 200)) * 36 + (m - 1) * 3 + part + 1;
 const capitalOf = (s, nid) => s.castles.find((c) => c.owner === nid && c.capital) || s.castles.find((c) => c.owner === nid && c.kind !== 'pass');
 
@@ -196,7 +200,8 @@ const HISTORY = [
       if (!g || g.status !== 'active') return false;
       g.status = 'gone'; g.castle = null;
       if (g.unit) { const u = s.units.find((x) => x.id === g.unit); if (u) { u.gens = u.gens.filter((id) => id !== g.id); if (!u.gens.length) u.morale = 0; } }
-      pushEvent(s, { title: '소패왕의 죽음', text: '손책이 사냥길에 자객의 화살을 맞고 세상을 떠났습니다. 강동은 손권이 이어받습니다.', faces: ['손책', '손권'], nations: [g.nation] });
+      const r = g.ruler ? null : rulerOf(s, g.nation), quan = r?.name === '손권';
+      pushEvent(s, { title: '소패왕의 죽음', text: `손책이 사냥길에 자객의 화살을 맞고 세상을 떠났습니다.${quan ? ' 강동은 손권이 이어받습니다.' : r ? ` ${r.name}이(가) 장례를 치르고 군을 추스릅니다.` : ''}`, faces: ['손책', r?.name].filter(Boolean), nations: [g.nation] });
       return true;
     },
   },
@@ -209,7 +214,7 @@ const HISTORY = [
       if (xu && xu.nation === yuan.id && xu.status === 'active') Object.assign(xu, { nation: cao.id, castle: capitalOf(s, cao.id)?.id ?? xu.castle, unit: null });
       yuan.food = Math.round((yuan.food || 0) * 0.5);
       for (const u of s.units) if (u.nation === yuan.id) u.morale = Math.max(0, u.morale - 20);
-      pushEvent(s, { title: '관도대전 — 오소 습격', text: '원소의 모사 허유가 조조에게 투항해 오소의 군량고를 알려 주었습니다. 원소군 병량이 절반으로 줄고 사기가 꺾였습니다.', faces: ['허유', '조조'], nations: [cao.id, yuan.id] });
+      pushEvent(s, { title: '관도대전 — 오소 습격', text: `원소군의 모사 허유가 ${rules(s, cao, '조조') ? '조조' : '조조군'}에게 투항해 오소의 군량고를 알려 주었습니다. 원소군 병량이 절반으로 줄고 사기가 꺾였습니다.`, faces: ['허유', rulerOf(s, cao.id)?.name || '조조'], nations: [cao.id, yuan.id] });
       return true;
     },
   },
@@ -219,8 +224,8 @@ const HISTORY = [
       const g = findGen(s, '원소');
       if (!g || g.status !== 'active') return false;
       g.status = 'gone'; g.castle = null;
-      const heir = Object.values(s.generals).find((x) => x.nation === g.nation && x.status === 'active' && (x.name === '원상' || x.name === '원담'));
-      if (heir) heir.ruler = true;
+      const heir = g.ruler && Object.values(s.generals).find((x) => x.nation === g.nation && x.status === 'active' && (x.name === '원상' || x.name === '원담'));
+      if (heir) { g.ruler = false; heir.ruler = true; }
       for (const u of s.units) if (u.nation === g.nation) u.morale = Math.max(0, u.morale - 15);
       pushEvent(s, { title: '원소 병사', text: `관도의 패배 뒤 원소가 병으로 죽었습니다.${heir ? ` ${heir.name}이(가) 뒤를 이었으나 형제 사이가 벌어졌습니다.` : ''}`, faces: ['원소', heir?.name].filter(Boolean), nations: [g.nation] });
       return true;
@@ -230,7 +235,7 @@ const HISTORY = [
     id: 'zhuge', at: (s) => turnAt(s, 207, 1),
     run(s, grid) {
       const liu = nationNamed(s, '유비'), z = findGen(s, '제갈량');
-      if (!liu || !z || z.status !== 'free') return false;
+      if (!z || z.status !== 'free' || !rules(s, liu, '유비')) return false;
       const at = capitalOf(s, liu.id);
       if (!at) return false;
       Object.assign(z, { status: 'active', nation: liu.id, castle: at.id });
@@ -245,7 +250,7 @@ const HISTORY = [
       const g = findGen(s, '유표');
       if (!lb || !g || g.status !== 'active') return false;
       g.status = 'gone'; g.castle = null;
-      if (cao && powerOf(s, cao.id) > powerOf(s, lb.id) * 2) {
+      if (cao && g.nation === lb.id && g.ruler && powerOf(s, cao.id) > powerOf(s, lb.id) * 2) {
         // 유종이 조조에게 항복: 형주가 통째로 넘어감
         for (const c of s.castles) if (c.owner === lb.id) { c.owner = cao.id; for (const t of districtTiles(s)[c.id] || []) if (s.owner[t] === lb.id) s.owner[t] = cao.id; s.owner[c.tile] = cao.id; }
         for (const x of Object.values(s.generals)) if (x.nation === lb.id && x.status === 'active') x.nation = cao.id;
@@ -260,14 +265,14 @@ const HISTORY = [
     id: 'chibi', at: (s) => turnAt(s, 208, 11),
     run(s, grid) {
       const cao = nationNamed(s, '조조'), sun = nationNamed(s, '손권');
-      if (!cao || !sun) return false;
-      const liu = nationNamed(s, '유비');
+      if (!cao || !sun || !serves(s, sun, '주유')) return false;
+      const liu = nationNamed(s, '유비'), kong = serves(s, liu, '제갈량') || serves(s, sun, '제갈량');
       if (liu && !s.pacts?.some((p) => (p.a === sun.id && p.b === liu.id) || (p.a === liu.id && p.b === sun.id))) makePact(s, sun.id, liu.id, 'ally');
       // 동남풍: 강·물 위의 조조군이 불탐
       let burnt = 0;
       for (const u of s.units) if (u.nation === cao.id && (grid.sea?.[u.tile] || grid.river[u.tile])) { const x = Math.round(u.troops * 0.4); u.troops -= x; u.morale = Math.max(0, u.morale - 30); burnt += x; }
       s.weather = { kind: 'wind', wind: 1, winter: false };
-      pushEvent(s, { title: '적벽대전 — 동남풍', text: `제갈량이 동남풍을 빌리고 주유·황개의 화공이 조조의 선단을 불살랐습니다.${burnt ? ` 조조군 ${fmtTroops(burnt)}이(가) 불에 탔습니다.` : ''} 손권과 유비가 손을 잡았습니다.`, faces: ['주유', '제갈량', '조조'], nations: [cao.id, sun.id] });
+      pushEvent(s, { title: '적벽대전 — 동남풍', text: `${kong ? '제갈량이 동남풍을 빌리고 ' : '동남풍이 불자 '}주유의 화공이 조조군의 선단을 불살랐습니다.${burnt ? ` 조조군 ${fmtTroops(burnt)}이(가) 불에 탔습니다.` : ''}${liu ? ' 손권군과 유비군이 손을 잡았습니다.' : ''}`, faces: ['주유', kong && '제갈량', rulerOf(s, cao.id)?.name].filter(Boolean), nations: [cao.id, sun.id] });
       return true;
     },
   },

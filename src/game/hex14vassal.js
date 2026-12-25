@@ -1,6 +1,7 @@
 // ───────── 삼국지14식 모드: 속국·항복 권유·세력 흡수 ─────────
 // 속국: 종주국과 서로 칠 수 없고, 순마다 금 수입의 15%를 바치며, 종주국이 싸우는 나라를 함께 침
 // 항복 권유: 아주 약한 나라(또는 오래된 속국)를 통째로 흡수 — 도시·장수·부대가 넘어옴
+import { fixJosa } from './josa.js';
 import { fmtGold } from './format.js';
 import { log, enemy } from './hex14.js';
 import { powerOf, pactOf, relOf, addRel, incomeOf, PACT, dominantOf } from './hex14gov.js';
@@ -153,5 +154,5 @@ export function vassalTurn(s, grid, rng) {
   }
 }
 
-export const vassalInboxText = (s, p) => (p.type === 'ransom' ? `사로잡은 ${s.generals[p.gid]?.name}을(를) 금 ${fmtGold(p.price)}에 돌려주겠다고 합니다. (지금 금 ${fmtGold(s.nations[s.playerId].gold)})` : p.type === 'vassal_offer' ? `우리의 속국이 되겠다고 청합니다. 받아들이면 서로 치지 않고, 순마다 금 수입의 15%를 바치며 우리 전쟁을 돕습니다.` : p.type === 'vassal_demand' ? `우리에게 속국이 되라고 요구합니다. 받아들이면 그 나라와 싸우지 않게 되지만 순마다 금 수입의 15%(지금 약 ${fmtGold(Math.round(incomeOf(s, s.playerId) * 0.15))})를 바칩니다.` : null);
+export const vassalInboxText = (s, p) => fixJosa(p.type === 'ransom' ? `사로잡은 ${s.generals[p.gid]?.name}을(를) 금 ${fmtGold(p.price)}에 돌려주겠다고 합니다. (지금 금 ${fmtGold(s.nations[s.playerId].gold)})` : p.type === 'vassal_offer' ? `우리의 속국이 되겠다고 청합니다. 받아들이면 서로 치지 않고, 순마다 금 수입의 15%를 바치며 우리 전쟁을 돕습니다.` : p.type === 'vassal_demand' ? `우리에게 속국이 되라고 요구합니다. 받아들이면 그 나라와 싸우지 않게 되지만 순마다 금 수입의 15%(지금 약 ${fmtGold(Math.round(incomeOf(s, s.playerId) * 0.15))})를 바칩니다.` : null);
 export { PACT };

@@ -1599,7 +1599,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     return bf ? { type: 'fort', o: bf } : null;
   };
 
-  const tap = (px, py) => {
+  const tap = async (px, py) => {
     if (playing) return;
     const [wx, wy] = toWorld(px, py);
     const t = pixelToCell(grid.size, grid.cols, grid.rows, wx, wy);
@@ -1655,10 +1655,18 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const id = u ? u.id : c ? c.id : t;
       const other = u ? u.nation : c && c.owner !== pid ? c.owner : null;
       if (other !== null && other !== undefined && !enemy(game, pid, other)) return toast(`${game.nations[other].name}과(와)는 ${PACT[pactOf(game, pid, other).type]} 중이라 칠 수 없습니다.`);
+      // 이미 명령을 받은 부대: 내 성을 살펴보려고 누른 것일 수 있어 물어봄 (대군이 말없이 되돌아가던 것 막음)
+      const cur = selUnit.order, more = chain || shiftRef.current;
+      if (c && c.owner === pid && !more && cur && !(cur.kind === 'castle' && cur.id === c.id)) {
+        const doing = cur.kind === 'castle' ? `${game.castles[cur.id]?.name} ${game.castles[cur.id]?.owner === pid ? '입성' : '공략'}` : cur.kind === 'unit' ? '적 부대 공격' : cur.kind === 'fort' ? '시설 공격' : '이동';
+        const turnBack = await uiConfirm(fixJosa(`${gensOf(game, selUnit.gens)[0]?.name} 부대(${fmtTroops(selUnit.troops)})는 ${doing} 명령 중입니다.\n${c.name}(으)로 돌릴까요?`), { ok: '부대 돌리기', cancel: '성 살펴보기' });
+        if (!turnBack) { setSel({ type: 'castle', id: c.id }); setSortieOpen(false); setSheet(true); return; }
+      }
       act((s) => {
         const su = s.units.find((x) => x.id === selUnit.id);
+        if (!su) return { ok: false, msg: '부대가 없습니다.' };
         // 「이어서 명령」을 켜면 지금 명령 뒤에 경유지로 붙음
-        const r = (chain || shiftRef.current) ? queueOrder(s, grid, su, kind, id) : orderNew(s, grid, su, kind, id);
+        const r = more ? queueOrder(s, grid, su, kind, id) : orderNew(s, grid, su, kind, id);
         if (r.ok && !r.msg) r.msg = kind === 'unit' ? `${gensOf(s, su.gens)[0].name} → 적 부대 공격` : kind === 'castle' ? (c.owner === pid ? `${c.name}에 입성` : `${c.name} 공략`) : '이동';
         return r;
       });
@@ -1866,16 +1874,26 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   // 출진 창 기본값
   const castleGens = selCastle ? Object.values(game.generals).filter((g) => g.castle === selCastle.id && g.status === 'active').sort((a, b) => gsortKey(gsort)(b) - gsortKey(gsort)(a)) : [];
   const shownGens = genMore === selCastle?.id ? castleGens : castleGens.slice(0, 3);
+  // 둘레의 위험: 6칸 안을 돌아다니는 적 부대 + 8칸 안 적 성 가운데 가장 센 곳 (병력을 숨기는 규칙이면 보이는 성만)
+  const danger14 = useMemo(() => {
+    if (!sortieOpen || !selCastle) return { foes: 0, big: null };
+    const seen = fogOn(game) || troopsHidden(game) ? sightOf(game, grid) : null, R = 8 * (grid.k || 1);
+    const foes = game.units.filter((u) => enemy(game, pid, u.nation) && (!seen || seen[u.tile]) && grid.dist(u.tile, selCastle.tile) <= 6).reduce((a, u) => a + u.troops, 0);
+    const big = game.castles.filter((c) => c.owner !== pid && c.owner !== null && c.owner >= 0 && enemy(game, pid, c.owner) && (!seen || seen[c.tile]) && grid.dist(c.tile, selCastle.tile) <= R).sort((a, b) => b.troops - a.troops)[0] || null;
+    return { foes, big };
+  }, [sortieOpen, selCastle, game, grid, pid]);
+  // 기본 출진 병력: 둘레의 적만큼은 성에 남기되 절반까지만 (장수를 바꿔 골라도 성이 비지 않게). 다 데려가려면 「최대」
+  const safeAmt = (ids) => {
+    if (!selCastle) return 0;
+    const T = selCastle.troops, keep = Math.max(500, Math.min(T * 0.5, Math.max(T * 0.2, danger14.foes, (danger14.big?.troops || 0) * 0.3)));
+    return Math.max(0, Math.floor(Math.min(commandCap(game, ids), T - keep) / 100) * 100);
+  };
   useEffect(() => {
     if (!sortieOpen || !selCastle) return;
     const best = castleGens.slice().sort((a, b) => b.lead + b.war - (a.lead + a.war))[0];
     const ids = best ? [best.id] : [];
     setPickG(ids);
-    // 기본 출진 병력: 근처(6칸) 적 병력만큼은 성에 남김
-    const foes = game.units.filter((u) => enemy(game, pid, u.nation) && grid.dist(u.tile, selCastle.tile) <= 6).reduce((a, u) => a + u.troops, 0);
-    const keep = Math.max(500, Math.ceil(foes / 100) * 100);
-    const safe = Math.min(commandCap(game, ids), selCastle.troops - keep);
-    setAmt(Math.max(0, safe >= 1000 ? safe : Math.min(commandCap(game, ids), selCastle.troops - 500)));
+    setAmt(safeAmt(ids));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sortieOpen, sel?.id]);
   const cap = commandCap(game, pickG);
@@ -1911,6 +1929,8 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const food = me.food ?? 0, use = foodUse(game, pid);
   const turnsToHarvest = (((HARVEST_MONTH * 3 - (game.turn - 1)) % 36) + 36) % 36;
   // 내정 부르기: 빈 담당에 맞는 장수 — 다른 내 성에서 담당 없이 있는, 무력 85 이하(싸움꾼은 빼고), 군주·출진 중 제외, 그 성의 마지막 장수는 빼지 않음
+  // 싸움꾼·먼 길(약 15일 넘음)·전선 성은 추천하지 않음: 전쟁 중에 무장이 뒤로 빠지거나 적진을 지나가지 않게
+  const jobSafe = (gm, c) => !gm.units.some((u) => enemy(gm, pid, u.nation) && grid.dist(u.tile, c.tile) <= 6) && !gm.castles.some((x) => x.owner !== pid && x.owner !== null && x.owner >= 0 && x.troops > 0 && enemy(gm, pid, x.owner) && grid.dist(x.tile, c.tile) <= 3);
   const jobCands = (gm, c, role) => {
     const held = new Set(); const cnt = new Map();
     for (const x of gm.castles) if (x.owner === pid) for (const id of Object.values(x.jobs || {})) if (id) held.add(id);
@@ -2011,7 +2031,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         continue;
       }
       // 같은 장수를 여러 성에 추천하지 않게: 앞 성에서 추천한 장수는 빼고 고름
-      const role = miss[0], best = jobCands(g, c, role).find((x) => !jobClaimed.has(x.g.id));
+      const role = miss[0], best = jobSafe(g, c) && jobCands(g, c, role).find((x) => !jobClaimed.has(x.g.id) && x.g.war < 75 && x.d <= 8 * (grid.k || 1));
       if (!best) continue;
       jobClaimed.add(best.g.id);
       jobRows.push({ c, role, miss, best });
@@ -2050,12 +2070,13 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       if (b !== pid && c.owner === pid) out.push({ icon: '🏯', tone: 'good', text: `${c.name} 함락!`, tile: c.tile });
       else if (b === pid && c.owner !== pid) out.push({ icon: '💥', tone: 'bad', text: `${c.name}을(를) 잃었습니다${c.owner !== null && st.nations[c.owner] ? ` (${st.nations[c.owner].name})` : ''}`, tile: c.tile });
     });
-    // 내 부대가 사라짐: 내 성에 들어간 게 아니면 전멸
-    const alive = new Set(st.units.map((u) => u.id));
+    // 내 부대가 사라짐: 성에 들어간 것과 전멸은 기록으로 가름 (하루에 여러 칸을 가서 자리만으로는 알 수 없음)
+    const alive = new Set(st.units.map((u) => u.id)), lost = new Set();
+    for (const l of st.log) { if ((l.n || 0) <= (D.logN0 || 0)) break; const m = l.nations?.includes(pid) && l.text.match(/의 (.+) 부대가 전멸했습니다/); if (m) lost.add(m[1]); }
     for (const u of D.myBefore || []) {
-      if (alive.has(u.id)) continue;
-      const home = st.castles.some((c) => c.owner === pid && (c.tile === u.tile || grid.dist(c.tile, u.tile) <= 1));
-      if (!home) out.push({ icon: '☠️', tone: 'bad', text: `${u.name || '?'} 부대(${fmtTroops(u.troops)})가 무너졌습니다`, tile: u.tile });
+      if (alive.has(u.id) || !lost.has(u.name)) continue;
+      const g = Object.values(st.generals).find((x) => x.name === u.name && x.nation === pid && x.status === 'active'), at = g && st.castles[g.castle];
+      out.push({ icon: '☠️', tone: 'bad', text: `${u.name || '?'} 부대(${fmtTroops(u.troops)})가 무너졌습니다${at ? ` — 장수는 ${at.name}(으)로 피했습니다` : ''}`, tile: u.tile });
     }
     // 새로 내 성을 노리는 적 부대
     const seen = new Set();
@@ -2188,26 +2209,26 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
               <button className="primary big-act" disabled={!castleGens.length || selCastle.troops < 1500} onClick={() => setSortieOpen(true)}>⚔️ 출진 <small>{castleGens.length ? `장수 ${castleGens.length}명 · 병력 ${fmtTroops(selCastle.troops)}` : '장수 없음'}</small></button>
               <CModal open={sortieOpen} title="⚔️ 출진" onClose={() => setSortieOpen(false)}>
                 <div className="card" style={{ background: 'var(--panel)' }}>
-                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 6 }}><b>⚔️ 출진할 장수</b><small className="muted" style={{ marginRight: 'auto' }}>최대 3명 · {pickG.length}명</small><button className="xs" title="이 성에서 무력이 가장 높은 장수 3명을 고르고 병력을 최대로" onClick={() => { const top = castleGens.slice().sort((a, b) => b.war - a.war || b.lead - a.lead).slice(0, 3).map((g) => g.id); setPickG(top); setAmt(Math.max(0, Math.min(commandCap(game, top), selCastle.troops - 500))); }}>⚔️ 무력 높은 3명</button></div>
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 6 }}><b>⚔️ 출진할 장수</b><small className="muted" style={{ marginRight: 'auto' }}>최대 3명 · {pickG.length}명</small><button className="xs" title="이 성에서 무력이 가장 높은 장수 3명을 고름 (성을 지킬 병력은 남김)" onClick={() => { const top = castleGens.slice().sort((a, b) => b.war - a.war || b.lead - a.lead).slice(0, 3).map((g) => g.id); setPickG(top); setAmt(safeAmt(top)); }}>⚔️ 무력 높은 3명</button></div>
                   {castleGens.map((g) => (
                     <label key={g.id} className={'pick-row' + (pickG.includes(g.id) ? ' on' : '')}>
                       <input type="checkbox" checked={pickG.includes(g.id)} onChange={(e) => {
                         const nx = e.target.checked ? [...pickG, g.id].slice(-3) : pickG.filter((x) => x !== g.id);
                         setPickG(nx);
-                        setAmt(Math.max(0, Math.min(commandCap(game, nx), selCastle.troops - 500)));
+                        setAmt(safeAmt(nx));
                       }} /><Face g={g} size={26} col={me.color} /><GenCard g={g} pick />
                     </label>
                   ))}
                   <div style={{ fontSize: 13, marginTop: 4 }}>병력 {fmtTroops(Math.min(amt, maxAmt))} / 지휘 한도 {fmtTroops(cap)}</div>
                   
                   {(() => {
-                    // 남는 수비와 6칸 안 적 병력 비교
+                    // 남는 수비와 둘레 적 비교
                     const left = selCastle.troops - Math.min(amt, maxAmt);
-                    const foes = game.units.filter((u) => enemy(game, pid, u.nation) && grid.dist(u.tile, selCastle.tile) <= 6).reduce((a, u) => a + u.troops, 0);
+                    const { foes, big } = danger14, near = big && big.troops > left;
                     const danger = foes > 0 && left < foes;
                     return (
-                      <div style={{ fontSize: 12, color: danger ? 'var(--danger)' : 'var(--muted)' }}>
-                        남는 수비 {fmtTroops(left)} · 6칸 안 적 {fmtTroops(foes)}{danger ? ' — ⚠️ 이대로 나가면 성을 빼앗길 수 있습니다' : ''}
+                      <div style={{ fontSize: 12, color: danger ? 'var(--danger)' : near ? '#ffb347' : 'var(--muted)' }}>
+                        남는 수비 {fmtTroops(left)}{foes > 0 ? ` · 근처 적 부대 ${fmtTroops(foes)}` : ''}{big ? ` · 가까운 적 성 ${big.name}(${game.nations[big.owner]?.name}) ${fmtTroops(big.troops)}` : ''}{danger ? ' — ⚠️ 이대로 나가면 성을 빼앗길 수 있습니다' : ''}
                       </div>
                     );
                   })()}
@@ -2865,7 +2886,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
                       {ev.faces.map((nm) => { const gg = Object.values(game.generals).find((x) => x.name === nm) || { name: nm, war: 60, lead: 60, intel: 60, pol: 60 }; return <div key={nm} style={{ textAlign: 'center', fontSize: 12 }}><img src={portraitURL(gg, gg.nation !== null && gg.nation !== undefined ? game.nations[gg.nation]?.color : '#fff')} alt="" width={64} height={64} /><div>{nm}</div></div>; })}
                     </div>
                   )}
-                  <div style={{ lineHeight: 1.6 }}>{ev.text}</div>
+                  <div style={{ lineHeight: 1.6 }}>{fixJosa(ev.text)}</div>
                   <div style={{ marginTop: 10 }}><button className="primary" onClick={() => act((s) => { s.eventsQ.shift(); })}>확인</button></div>
                 </div>
               </div>

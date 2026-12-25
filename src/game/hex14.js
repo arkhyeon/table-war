@@ -1380,6 +1380,16 @@ export function checkRulers(s) {
   for (const n of s.nations) {
     if (!n.alive || n.horde) continue;
     const gens = Object.values(s.generals).filter((g) => g.nation === n.id);
+    // 사로잡혔던 옛 군주가 돌아오면 자리를 되찾음 (여럿이면 가장 먼저 잃은 군주). exOf가 없는 옛 저장은 나라 이름과 같은 사람만
+    const back = gens.filter((g) => g.exRuler && g.status === 'active' && (g.exOf === undefined ? g.name === n.name : g.exOf === n.id)).sort((a, c) => (a.exAt || 0) - (c.exAt || 0))[0];
+    if (back) {
+      const sub = gens.find((g) => g.ruler);
+      for (const g of gens) { g.ruler = g === back; if (g === back || g.exOf === n.id) { g.exRuler = false; g.exOf = undefined; } }
+      const text = `${back.name}이(가) 돌아와 다시 군주가 되었습니다.${sub ? ` ${sub.name}은(는) 자리에서 물러났습니다.` : ''}`;
+      log(s, `👑 ${n.name}: ${text}`, 'capture', [n.id]);
+      if (n.id === s.playerId && !s.spectator) (s.eventsQ = s.eventsQ || []).push({ title: '군주의 귀환', text, faces: [back.name, sub?.name].filter(Boolean), nations: [n.id] });
+      continue;
+    }
     const ruler = gens.find((g) => g.ruler && g.status === 'active');
     if (ruler) continue;
     if (!gens.some((g) => g.ruler)) { // 처음부터 군주 표시가 없던 나라: 가장 나은 장수를 군주로
@@ -1390,6 +1400,7 @@ export function checkRulers(s) {
     const old = gens.find((g) => g.ruler);
     old.ruler = false;
     old.exRuler = true;
+    old.exOf = n.id; old.exAt = s.logN || 0;
     const heir = gens.filter((g) => g.status === 'active').sort((a, c) => c.lead + c.pol - (a.lead + a.pol))[0];
     const why = old.status === 'prisoner' ? '사로잡혔' : '세상을 떠났';
     if (heir) {

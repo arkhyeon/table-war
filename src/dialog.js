@@ -13,7 +13,9 @@ export function uiConfirm(msg, { ok = '확인', cancel = '취소' } = {}) {
     p.style.whiteSpace = 'pre-line';
     const row = document.createElement('div');
     row.style.display = 'flex'; row.style.gap = '8px'; row.style.justifyContent = 'flex-end';
-    const done = (v) => { bg.remove(); resolve(v); };
+    // 지도를 눌러 뜬 창: 그 손가락의 뒤따라오는 클릭이 창을 바로 닫지 않게 잠깐 무시
+    const t0 = performance.now();
+    const done = (v) => { if (performance.now() - t0 < 250) return; bg.remove(); resolve(v); };
     if (cancel) { const b = document.createElement('button'); b.textContent = cancel; b.onclick = () => done(false); row.appendChild(b); }
     const y = document.createElement('button'); y.className = 'primary'; y.textContent = ok; y.onclick = () => done(true); row.appendChild(y);
     bg.onclick = (e) => { if (e.target === bg) done(false); };
