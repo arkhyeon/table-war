@@ -45,7 +45,8 @@ export const COST = {
 
 // 난이도: 컴퓨터 세수·초기 병력 보정
 export const DIFFICULTY = {
-  easy: { name: '쉬움', tax: -0.15, troops: 0.85 },
+  // me: 플레이어를 직접 도움 — 적만 약하게 해서는 작은 나라가 쉬워지지 않았음. tax 수입, aid 순마다 금·병량, troops 처음 병력, grace 적이 쳐들어오지 않는 처음 몇 순
+  easy: { name: '쉬움', tax: -0.15, troops: 0.85, me: { tax: 0.2, aid: 5000, troops: 1.5, grace: 18 } },
   normal: { name: '보통', tax: 0, troops: 1 },
   hard: { name: '어려움', tax: 0.2, troops: 1.2 },
   // 난세 도전 1~5단계 (1·2단계는 컴퓨터가 쉬움처럼 생각함)

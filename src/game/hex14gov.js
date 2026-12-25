@@ -459,6 +459,7 @@ export function govTurn(s, grid) {
     const upkeep = s.castles.filter((c) => c.owner === n.id).reduce((a, c) => a + ((c.bld?.wall || 0) + (c.bld?.shipyard || 0)) * 300, 0);
     // 난이도: 컴퓨터 나라의 금·병량 수입 보정 (쉬움 −15%, 어려움 +20%)
     if ((n.id !== s.playerId || s.spectator) && !n.outlaw) { const tx = DIFFICULTY[s.opts?.difficulty]?.tax || 0; gold *= 1 + tx; food *= 1 + tx; }
+    else if (!n.outlaw) { const me = DIFFICULTY[s.opts?.difficulty]?.me; if (me) { gold = gold * (1 + me.tax) + me.aid; food = food * (1 + me.tax) + me.aid; } } // 쉬움: 플레이어를 직접 도움
     n.gold = Math.round(n.gold + gold - gens * SALARY - upkeep - (n.policies || []).length * POLICY_UPKEEP - rm(s, n.id, 'pay'));
     n.food = Math.round(n.food + food - foodUse(s, n.id));
     if (harvest && n.id === s.playerId) log(s, `🌾 가을 수확! 병량 +${fmtTroops(food)}`, 'info', [n.id]);

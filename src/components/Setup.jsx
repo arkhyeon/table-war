@@ -1,3 +1,4 @@
+import { RANKS, rankNations } from '../game/nationRank.js';
 import GfxPanel from './GfxPanel.jsx';
 import { document } from '../gl/host.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -76,11 +77,12 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
       try {
         const h = createHex14(world, preview), m = {};
         for (const c of h.castles) if (c.owner !== null && c.kind !== 'pass') m[c.owner] = (m[c.owner] || 0) + 1;
-        setHexCount({ of: preview, m });
+        setHexCount({ of: preview, m, rank: rankNations(h, world) });
       } catch (e) { console.error(e); }
     }, 120);
     return () => clearTimeout(t);
   }, [preview]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rankOf = (id) => (hexCount?.of === preview ? RANKS[hexCount.rank[id]?.level] : null);
   const castlesOf = (id) => (hexCount?.of === preview ? hexCount.m[id] || 0 : null);
 
   // 게임 시작은 큰 지도에서 몇 초 걸려 화면이 멈춘 것처럼 보이므로, 로딩 화면을 먼저 그린 뒤 만듦
@@ -254,7 +256,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
               <input type="checkbox" checked={vibe} onChange={(e) => { setPref('vibe', e.target.checked); setVibe(e.target.checked); }} /> 📳 진동 알림
             </label>
           )}
-          <label title="컴퓨터 세수·초기 병력 보정">
+          <label title="쉬움: 내 수입·처음 병력이 늘고 18순 동안 먼저 쳐들어오지 않으며 적이 약함 · 어려움: 적의 수입·처음 병력 +20%">
             🎚️ 난이도{' '}
             <select value={rules.difficulty} onChange={(e) => setRules({ ...rules0, difficulty: e.target.value })}>
               <option value="easy">쉬움</option>
@@ -264,7 +266,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
           </label>
         </div>
         <h3 ref={nationRef} style={{ scrollMarginTop: 12 }}>3. 국가 선택</h3>
-        <p className="muted" style={{ marginTop: -4, fontSize: 13 }}>나라 이름은 ✏️로 바꿀 수 있습니다. 장수 이름은 게임 중 장수 목록에서 바꿉니다.</p>
+        <p className="muted" style={{ marginTop: -4, fontSize: 13 }}>쉬움~매우 어려움은 이웃과 힘을 견준 어림입니다. 나라 이름은 ✏️로 바꿀 수 있습니다. 장수 이름은 게임 중 장수 목록에서 바꿉니다.</p>
         <div className="setup-body">
           <div className="preview" style={{ position: 'relative' }}>
             {!ready && (
@@ -300,6 +302,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
                   </span>
                   <small className="muted" title="실제 게임(육각 지도)에서 이 나라가 갖고 시작하는 성 수 (관문 제외)">
                     {CIVS[n.civ]?.name} · {castlesOf(n.id) === null ? '성 …' : `🏯 ${castlesOf(n.id)}성`}
+                    {rankOf(n.id) && <> · <b style={{ color: rankOf(n.id).color }}>{rankOf(n.id).name}</b></>}
                   </small>
                 </div>
               );

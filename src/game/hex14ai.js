@@ -6,6 +6,7 @@ import { aiBuild, aiForts } from './hex14build.js';
 import { aiPolicy } from './hex14policy.js';
 import { lordOf } from './hex14vassal.js';
 import { aiPeople } from './hex14people.js';
+import { DIFFICULTY } from './rules.js';
 import { makeRng } from './rng.js';
 import { sortie, order, nearestCastle, commandCap, gensOf, draft14, draftMax14, enemy, buildSiege, SIEGE_COST, sendTroops, summonGeneral, roomOf, draftCost, findPath, absDay } from './hex14.js';
 
@@ -19,7 +20,7 @@ const smart = (s, nid) => !['easy', 'r1', 'r2'].includes(s.opts?.difficulty) && 
 
 export const GRACE = 9;
 // 플레이어 숨 돌릴 틈: 보통 9순, 도시 3개 이하 작은 나라로 시작하면 1년(36순)
-export const graceOf = () => GRACE; // 작은 나라로 시작해도 같음 (크기 보정 없음)
+export const graceOf = (s) => DIFFICULTY[s.opts?.difficulty]?.me?.grace || GRACE; // 쉬움은 18순, 그 밖엔 나라 크기와 상관없이 같음
 
 // ── 전략: 나라마다 형편에 맞게 고르고 1년(36순)·큰 변화마다 다시 고름 ──
 // reserve: 성에 남길 몫 · bold: 얼마나 센 성까지 노리나 · units: 동시에 내보낼 부대 수 배율

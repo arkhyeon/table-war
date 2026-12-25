@@ -549,7 +549,19 @@ export function createHex14(world, base) {
   });
   // 관할 구역: 나라 땅(역사 강역)은 그 나라 성이 먼저 맡음
   const hasCastle = new Set(castles.map((c) => c.owner).filter((o) => o !== null));
-  const landOwner = (i) => { const o = regOwner(i); return hasCastle.has(o) ? o : -1; };
+  const landOwner0 = (i) => { const o = regOwner(i); return hasCastle.has(o) ? o : -1; };
+  // 저물어 가는 큰 나라(시나리오의 wane: { 나라: 남길 성 수 }): 수도에서 먼 성은 통제를 잃은 빈 성으로 — 시작부터 천하를 거의 다 쥐어 판이 바로 끝나지 않게
+  const lost = new Set(), wane = getScenario(base.scenarioId)?.wane;
+  let landOwner = landOwner0;
+  if (wane) {
+    const d0 = districts(grid, castles, landOwner0);
+    for (const [nm, keep] of Object.entries(wane)) {
+      const nid = scnN.findIndex((n) => n.name === nm), mine = castles.filter((c) => c.owner === nid && c.kind !== 'pass'), cap = mine.find((c) => c.capital);
+      if (!cap) continue;
+      for (const c of mine.sort((a, b) => grid.dist(a.tile, cap.tile) - grid.dist(b.tile, cap.tile)).slice(keep)) { lost.add(c.id); c.owner = null; }
+    }
+    landOwner = (i) => (lost.has(castles[d0[i]]?.id) ? -1 : landOwner0(i));
+  }
   const district = districts(grid, castles, landOwner);
   // 지역의 병력·인구를 그 지역 성 칸이 속한 도시로 모음
   world.regions.forEach((wr, r) => {
@@ -595,6 +607,8 @@ export function createHex14(world, base) {
   // 난이도: 컴퓨터 나라 성의 처음 병력 보정 (쉬움 ×0.85, 어려움 ×1.2) — 중립 성은 그대로
   const dTroops = DIFFICULTY[base.opts?.difficulty]?.troops || 1;
   if (dTroops !== 1) for (const c of castles) if (c.owner !== null && (c.owner !== base.playerId || base.spectator)) c.troops = Math.round((c.troops * dTroops) / 100) * 100;
+  const meTroops = !base.spectator && DIFFICULTY[base.opts?.difficulty]?.me?.troops;
+  if (meTroops) for (const c of castles) if (c.owner === base.playerId) c.troops = Math.round((c.troops * meTroops) / 100) * 100;
   const generals = {};
   for (const g of Object.values(base.generals)) {
     if (g.status !== 'active' || g.nation === null || g.nation === undefined) continue;
