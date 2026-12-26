@@ -2,7 +2,8 @@ import { document, window, createPortal } from '../gl/host.js';
 import { capturesFx, battleFx, startFx, crisisFx, cardFx, hitFx, endFx } from './scenes.js';
 import { clearFx } from '../gl/fx.js';
 import { MapGL, textWidth } from '../gl/mapgl.js';
-import { bakeTerrain, bakeOwners, seaColor, washTiles, gridLines } from '../gl/terrain.js';
+import { reach, foeDistances, pathDays, BANDS, TOWER_R } from '../game/hex14reach.js';
+import { bakeTerrain, bakeOwners, seaColor, washTiles, gridLines, gridAll, outline } from '../gl/terrain.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { inLeague } from '../game/hex14league.js';
 import { answerOffer, answerAll, nextMerit, traitName, offerOpts, MERIT_STEPS } from '../game/hex14merit.js';
@@ -14,7 +15,7 @@ import { pickCard, rerollCard } from '../game/hex14rogue.js';
 import { settle } from '../game/achievements.js';
 import HexTour from './HexTour.jsx';
 import { BUILD, versionText } from '../version.js';
-import { buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, noteDraft, draftAgain, draftAgainPlan, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, sortieAfford, siegeCost, moveCost, speedOf, capOf, convoyDays, besieged, draftLeft14, planFront, sendFront, idleUnits, sendHome, fogOn, troopsHidden, sightOf, siegeStuck } from '../game/hex14.js';
+import { buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, noteDraft, draftAgain, draftAgainPlan, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, sortieAfford, siegeCost, capOf, convoyDays, besieged, draftLeft14, planFront, sendFront, idleUnits, sendHome, fogOn, troopsHidden, sightOf, siegeStuck } from '../game/hex14.js';
 import { aiTurn14, STRATS, warmAI } from '../game/hex14ai.js';
 import { unlockAudio, setAudio, audioOpt, sfx, setMood, holdSfx } from '../audio.js';
 import { lordOf, vassalChance, protectChance, surrenderChance, demandVassal, askProtection, urgeSurrender, surrWait, VASSAL_WAIT, declareIndependence, vassalInboxText } from '../game/hex14vassal.js';
@@ -578,15 +579,38 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     if (spotsRef.current) {
       washTiles(ctx, grid, world, spotsRef.current.filter((t) => vis(...grid.center(t))), [80, 230, 120, 1], 0.42 + 0.15 * Math.sin(now / 250));
     }
-    // 칸 눈금: 평소엔 없고, 내 부대를 골라 보낼 곳을 정하거나 자리를 고를 때만 둘레에 옅게
+    // 고른 부대: 며칠 안에 닿는 땅(3·6·10일)과 가까운 적까지의 거리. 적 부대를 고르면 그 부대가 올 수 있는 땅
+    const pick0 = sl?.type === 'unit' ? s.units.find((x) => x.id === sl.id) : null;
+    const see0 = fogOn(s) ? sightOf(s, grid) : null, selU = pick0 && (pick0.nation === pid || !see0 || see0[pick0.tile]) && !s.spectator ? pick0 : null, mineSel = selU?.nation === pid;
+    let RC = land.current.reach;
+    if (!selU) RC = land.current.reach = null;
+    else if (!RC || RC.s !== s || RC.id !== selU.id) {
+      const see = (t) => !see0 || !!see0[t], days = reach(s, grid, selU, BANDS[BANDS.length - 1], see);
+      RC = land.current.reach = { s, id: selU.id, foes: mineSel ? foeDistances(s, grid, selU, { see, known: (t) => see(t) || !!s.seen?.[t] }) : [], bands: BANDS.map((d) => { const set = new Set(); for (const [t, x] of days) if (x <= d) set.add(t); return { d, set, tiles: [...set], line: outline(grid, set) }; }) };
+    }
+    const zone = (z, c, al, w) => {
+      washTiles(ctx, grid, world, z.tiles, c, al); ctx.lineCap = 'butt'; ctx.beginPath(); for (const q of z.line) ctx.path.push({ p: q, z: false });
+      ctx.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},0.85)`; ctx.lineWidth = Math.max(sz * w, 1.2 * px); ctx.stroke();
+    };
+    const far = k * sz > 3.2; // 아주 멀리서 볼 때는 안 그림
+    if (RC && far) for (const z of RC.bands.slice().reverse()) zone(z, mineSel ? [38, 98, 220, 1] : [214, 60, 40, 1], 0.13, z.d === 10 ? 0.1 : 0.14);
+    // 망루가 쏘는 땅: 내 부대를 골랐을 때 적 망루, 망루를 눌렀을 때 그 망루
+    if (far) {
+      if (land.current.towS !== s) { land.current.towS = s; land.current.tow = new Map(); }
+      for (const t of s.forts || []) {
+        if (t.kind !== 'tower' || t.left > 0 || (see0 && t.owner !== pid && !see0[t.tile]) || !((mineSel && enemy(s, pid, t.owner)) || (sl?.type === 'fort' && sl.id === t.id))) continue;
+        const M = land.current.tow; if (!M.has(t.id)) { let q = [t.tile]; const set = new Set(q); for (let r = 0; r < TOWER_R; r++) { const n = []; for (const x of q) for (const y of grid.nb[x]) if (!set.has(y)) { set.add(y); n.push(y); } q = n; } M.set(t.id, { set, tiles: [...set], line: outline(grid, set) }); }
+        zone(M.get(t.id), t.owner === pid ? [60, 170, 90, 1] : [226, 40, 30, 1], 0.26, 0.16);
+      }
+    }
+    // 칸 눈금: 평소엔 없고(설정에서 항상 켤 수 있음), 내 부대를 골라 보낼 곳을 정하거나 자리를 고를 때만 둘레에 옅게
     {
-      const u = sl?.type === 'unit' ? s.units.find((x) => x.id === sl.id) : null, from = u && u.nation === pid ? u.tile : placeRef.current;
-      if (from != null && k * sz > 4) gridLines(ctx, grid, from, u ? 12 : 7, vis, px);
+      const from = mineSel ? selU.tile : placeRef.current;
+      if (from != null && k * sz > 4 && !(gfx().grid && k * sz > 6)) gridLines(ctx, grid, from, mineSel ? 12 : 7, vis, px);
     }
     // 내 부대 도착 예정일 (진로 끝)
-    const etaOf = (u) => Math.ceil(u.path.reduce((a, t, i) => a + Math.min(3, moveCost(grid, i ? u.path[i - 1] : u.tile, t, s, u)), 0) / Math.max(0.05, speedOf(s, u)));
     const etas = [];
-    for (const u of s.units) if (u.nation === pid && u.path.length > 1) etas.push([u.path[u.path.length - 1], etaOf(u)]);
+    for (const u of s.units) if (u.nation === pid && u.path.length > 1 && !(far && RC?.id === u.id && RC.foes.some((x) => x.aim))) etas.push([u.path[u.path.length - 1], pathDays(s, grid, u)]);
     // 내 부대 진로
     for (const u of s.units) {
       if (u.nation !== pid || !u.path.length) continue;
@@ -638,6 +662,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     const numOf = (owner, t, v) => (SIGHT && owner !== pid && !SIGHT[t] ? '?' : fmtTroops(v));
     const fs = Math.min(Math.max(sz * 0.9, 11 * px), 15 * px);
     const drawStatic = (ctx) => {
+    if (gfx().grid && k * sz > 6) gridAll(ctx, grid, vis, px);
     // 도시·관문
     const labelJobs = [];
     if (!land.current.gap || land.current.gapN !== s.castles.length) { land.current.gap = s.castles.map((c) => Math.min(9, ...s.castles.filter((d) => d !== c).map((d) => grid.dist(c.tile, d.tile)))); land.current.gapN = s.castles.length; }
@@ -728,7 +753,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     };
     let placed;
     {
-      const L = land.current, vkey = `${vx}|${vy}|${k}|${cw}|${ch}|${dpr}`, skey = `${vkey}|${sl?.type}:${sl?.id}`;
+      const L = land.current, vkey = `${vx}|${vy}|${k}|${cw}|${ch}|${dpr}`, skey = `${vkey}|${sl?.type}:${sl?.id}|${gfx().grid}`;
       L.statC = L.statC || {}; L.statLast = L.statLast || {};
       const steady = L.statLast[vx] === vkey; // 앞 장면과 화면이 같을 때만 만들어 둔 꼭짓점을 다시 씀
       for (const o of [L.statC, L.statLast]) for (const key of Object.keys(o)) if (!passes.includes(+key)) delete o[key];
@@ -882,11 +907,30 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       for (const [t, d] of etas) {
         const [ex, ey] = grid.center(t);
         if (!vis(ex, ey)) continue;
-        const lab = `${d}일`, w = ctx.measureText(lab).width + fs * 0.8; let y = ey - sz * 1.3;
+        const lab = `${d}일`, w = ctx.measureText(lab).width + fs * 0.8; let y = s.units.some((q) => q.tile === t && (!FOG || q.nation === pid || SIGHT[t])) ? ey + sz * 1.6 + fs * 0.75 : ey - sz * 1.3; // 부대가 선 자리면 얼굴을 덮지 않게 막대 아래로
         for (const [lx, ly, lw, , lf] of labels) if (Math.abs(lx - ex) * 2 < lw + w && ly - lf * 1.05 < y + fs * 0.6 && ly > y - fs * 0.75) y = ly - lf * 1.1 - fs * 0.6; // 부대 이름과 겹치면 그 위로
         ctx.fillStyle = 'rgba(20,24,32,0.85)';
         ctx.beginPath(); ctx.roundRect(ex - w / 2, y - fs * 0.75, w, fs * 1.3, fs * 0.4); ctx.fill();
         ctx.fillStyle = '#ffe066'; ctx.fillText(lab, ex, y + fs * 0.3);
+      }
+    }
+    // 거리 꼬리표: 고른 부대에서 가까운 적까지 「3칸 · 5일」 (노리는 곳은 금색), 띠에는 며칠 땅인지
+    if (RC && far) {
+      const F = Math.max(10.5 * px, Math.min(sz * 0.72, 13 * px)), tags = s.units.filter((q) => !FOG || q.nation === pid || SIGHT[q.tile]).map((q) => { const [x, y] = posOf(q); return [x, y - sz * 3.1, sz * 2.6, sz * 4.5]; }).filter(([x, y]) => vis(x, y)); ctx.textAlign = 'center'; ctx.font = `bold ${F}px sans-serif`; // 부대 자리는 비워 둠
+      const clash = (x, y, w, h) => tags.some(([a, b, c, d]) => Math.abs(a - x) * 2 < c + w && y < b + d && b < y + h) || placed.some(([a, b, c, d]) => Math.abs(a - x) * 2 < c + w && y < b + d && b < y + h) || labels.some(([a, b, c, , d]) => Math.abs(a - x) * 2 < c + w && y < b && b - d * 1.05 < y + h);
+      const tag = (x, ys, lab, bg, fg, must) => { const w = textW(lab, F) + F * 0.9, h = F * 1.4; let y = ys.find((v) => !clash(x, v, w, h)); if (y === undefined) { if (!must) return false; y = ys[0]; } if (!vis(x, y)) return true; tags.push([x, y, w, h]); ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x - w / 2, y, w, h, F * 0.4); ctx.fill(); ctx.fillStyle = fg; ctx.fillText(lab, x, y + F * 1.04); return true; };
+      for (const x of RC.foes) {
+        const u = x.kind === 'unit' && s.units.find((q) => q.id === x.id), [cx, cy] = u ? posOf(u) : grid.center(x.tile);
+        const lab = `${x.n}칸 · ${x.days === null ? '길 없음' : x.n <= 1 ? '바로 옆' : `${x.days}일`}`, h = F * 1.4;
+        const box = placed.find((q) => Math.abs(q[0] - cx) < sz * 0.5 && q[1] > cy - sz * 2 && q[1] < cy + sz * 4);
+        const ys = u ? [cy + sz * 1.45, cy + sz * 1.45 + h, cy - sz * 4.4 - h * 1.6] : box ? [box[1] + box[3] + 2 * px, box[1] + box[3] + h + 4 * px, cy - sz * 4.2] : [cy + sz * 1.2, cy - sz * 4.2];
+        tag(cx, ys, lab, x.aim ? 'rgba(66,44,6,0.94)' : 'rgba(92,18,14,0.92)', x.aim ? '#ffe066' : '#ffe3d8', x.aim);
+      }
+      let prev = null;
+      for (const z of RC.bands) { // 띠 이름은 그 띠의 가장자리 칸 가운데 비어 있는 자리에
+        const [ux0, uy0] = grid.center(selU.tile), edge = z.tiles.filter((t) => !prev?.has(t) && grid.nb[t].some((j) => !z.set.has(j))).map((t) => { const [x, y] = grid.center(t); return [Math.abs(Math.atan2(x - ux0, uy0 - y) - 0.7), x, y]; }).filter(([, x, y]) => x > vx + 30 * px && x < vx1 - 30 * px && y > vy + 70 * px && y < vy1 - 30 * px).sort((a, b) => a[0] - b[0]);
+        for (const [, x, y] of edge.slice(0, 12)) if (tag(x, [y - F * 0.7], `${z.d}일`, mineSel ? 'rgba(28,66,150,0.92)' : 'rgba(150,34,22,0.92)', '#fff', false)) break;
+        prev = z.set;
       }
     }
     // 떠오르는 글자 (피해·전법·함락)
@@ -2000,7 +2044,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       {selUnit && (() => {
         const gs = gensOf(game, selUnit.gens), st = unitStats(game, selUnit);
         const tgt = selUnit.order ? (selUnit.order.kind === 'castle' ? game.castles[selUnit.order.id]?.name : selUnit.order.kind === 'unit' ? `${gensOf(game, unitById(selUnit.order.id)?.gens || [])[0]?.name || '?'} 부대` : '지정한 곳') : '없음';
-        const days = selUnit.path.length ? Math.ceil(selUnit.path.reduce((a, t, i) => a + Math.min(3, moveCost(grid, i ? selUnit.path[i - 1] : selUnit.tile, t, game, selUnit)), 0) / speedOf(game, selUnit)) : 0;
+        const days = pathDays(game, grid, selUnit);
         return (
           <div className="card">
             <h3 style={{ margin: '0 0 6px' }}>⚑ {gs.map((g) => g.name).join('·')} 부대 <small className="muted">{game.nations[selUnit.nation].name}</small></h3>
@@ -2461,7 +2505,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
           <div className={'h14-left' + (placeFort || sendFrom !== null || sendGen || founding || (selUnit && selUnit.nation === pid && !playing) ? ' below-hint' : '')}>
           {(() => {
             // 내 명령: 부대 목적지·남은 날, 수송, 공사, 포로
-            const etaOf = (u) => (u.path.length ? Math.ceil(u.path.reduce((a, t, i) => a + Math.min(3, moveCost(grid, i ? u.path[i - 1] : u.tile, t, game, u)), 0) / Math.max(0.05, speedOf(game, u))) : 0);
+            const etaOf = (u) => pathDays(game, grid, u);
             const what = (u) => { const o = u.order; if (!o) return '대기'; if (o.kind === 'castle') { const c = game.castles[o.id]; return c?.owner === pid ? `${c.name} 입성` : `${c?.name} 공략`; } if (o.kind === 'unit') { const t = game.units.find((x) => x.id === o.id); return `${gensOf(game, t?.gens || [])[0]?.name || '적'} 부대 공격`; } if (o.kind === 'fort') return '시설 파괴'; return '이동'; };
             const sieging = (u) => { const c = !u.routed && u.order?.kind === 'castle' ? game.castles[u.order.id] : null; return !!c && c.owner !== pid && grid.dist(u.tile, c.tile) <= 1; }; // 성에 붙어 싸우는 중이면 남은 날 대신 몇 순째인지
             const units = game.units.filter((u) => u.nation === pid);

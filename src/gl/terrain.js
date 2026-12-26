@@ -92,6 +92,17 @@ export function gridLines(g, grid, from, R, see, px) {
   const fx = grid.center(from)[0]; g.lineCap = 'butt'; g.lineWidth = Math.max(grid.size * 0.05, px);
   for (let q = 0; q < 5; q++) { g.beginPath(); for (let r = Math.ceil((q * (R + 1)) / 5); r < ((q + 1) * (R + 1)) / 5; r++) for (const i of ring[r]) { let [x, y] = grid.center(i); if (grid.wrap) x += Math.round((fx - x) / grid.period) * grid.period; if (!see(x, y)) continue; g.moveTo(x + D[0][0], y + D[0][1]); for (let d = 1; d < 4; d++) g.lineTo(x + D[d][0], y + D[d][1]); } g.strokeStyle = `rgba(30,24,16,${0.34 * (1 - q / 5)})`; g.stroke(); }
 }
+// 화면에 보이는 칸 눈금 전부 (「칸 눈금 항상 보기」)
+export function gridAll(g, grid, see, px) {
+  const D = dirs(grid.size); g.lineCap = 'butt'; g.lineWidth = Math.max(grid.size * 0.05, px); g.beginPath();
+  for (let i = 0; i < grid.N; i++) { if (!grid.passable(i) && !grid.water[i]) continue; const [x, y] = grid.center(i); if (!see(x, y)) continue; g.moveTo(x + D[0][0], y + D[0][1]); for (let d = 1; d < 4; d++) g.lineTo(x + D[d][0], y + D[d][1]); }
+  g.strokeStyle = 'rgba(30,24,16,0.26)'; g.stroke();
+}
+// 묶음의 둘레를 부드러운 줄로 (며칠 안에 닿는 땅, 망루가 쏘는 땅)
+export function outline(grid, set) {
+  const all = new Set(set), O = new Uint8Array(grid.N); for (const i of set) { O[i] = 1; for (const j of grid.nb[i]) all.add(j); }
+  return border({ ...grid, passable: () => true }, [...all].map((i) => [i, ...grid.center(i)]), O).map((c) => c.p);
+}
 const around = (grid, F, i, fn) => { const c = i % grid.cols, r = (i / grid.cols) | 0, edge = c === 0 || c === grid.cols - 1 || r === 0 || r === grid.rows - 1; for (let d = 0; d < 6; d++) fn(d, edge ? [] : F.pair[r & 1][d]); };
 
 const coastal = (grid, F, i) => { let c = F.coast; if (!c) { c = F.coast = new Uint8Array(grid.N); for (let k = 0; k < grid.N; k++) if (grid.nb[k].some((j) => !grid.terrain[j] !== !grid.terrain[k])) c[k] = 1; } return c[i] === 1; };

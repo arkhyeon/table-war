@@ -25,9 +25,10 @@ let st = (() => {
   return { mode, lv: Math.max(guess, (v.lv || 0) - (old ? 1 : 0)), at: v.at || 0, fx };
 })();
 const subs = new Set(); let now = null;
-const calc = () => { const q = st.mode === 'auto' ? st.lv : { high: 0, mid: 1, low: 2 }[st.mode], on = {}; for (const [k, , , min] of EFFECTS) on[k] = st.fx[k] ?? q <= min; now = { q, on, mode: st.mode, any: EFFECTS.some(([k]) => k !== 'ui' && on[k]), fx: st.fx }; };
+const calc = () => { const q = st.mode === 'auto' ? st.lv : { high: 0, mid: 1, low: 2 }[st.mode], on = {}; for (const [k, , , min] of EFFECTS) on[k] = st.fx[k] ?? q <= min; now = { q, on, mode: st.mode, any: EFFECTS.some(([k]) => k !== 'ui' && on[k]), fx: st.fx, grid: pref('grid', false) }; };
 calc();
 const save = () => { setPref('gfx', { mode: st.mode, lv: st.lv, at: st.at }); setPref('gfxFx', st.fx); calc(); for (const f of subs) f(now); };
+export const setGrid = (v) => { setPref('grid', v); save(); }; // 칸 눈금 항상 보기 (단계를 바꿔도 그대로)
 export const gfx = () => now;
 export const onGfx = (f) => { subs.add(f); return () => subs.delete(f); };
 export const setLevel = (mode) => { st = { mode, lv: guess, at: Date.now(), fx: {} }; save(); }; // 단계를 고르면 그 단계의 기본 움직임으로
