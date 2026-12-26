@@ -1028,3 +1028,5 @@ button { touch-action: manipulation; }
   .map-hint.unit-hint { width: auto; right: 62px; max-width: none; } /* ⋯ 옆 단추 앞까지 넓게: 장수 이름이 잘리지 않게 */
   .todo-row.has-act > button { margin-left: auto; }
 }
+/* 안내 글: 낱말 중간에서 줄이 바뀌지 않게 (「좋/아요」) */
+.modal p, .todo-empty { word-break: keep-all; }

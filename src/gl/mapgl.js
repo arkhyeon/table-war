@@ -32,7 +32,12 @@ float ridge(vec2 p, float w, float soft){
   return h+s*(.35+h)*mix(1.,.5,soft); }
 float shoreN(vec2 q, float w){ return ((ne(q*1.1)-.5)*.30+(ne(q*2.7+5.)-.5)*.16)*smoothstep(.9,.25,w); }
 float fb(vec2 p){ return n(p)*.6+n(p*2.3+7.)*.4; }
+// 들판: 칸과 상관없이 이어지는 얼룩(마른 풀·짙은 풀)과 얕은 기복. 산·구릉과 같은 쪽에서 빛을 받음
+vec3 ground(vec3 c, vec2 p, float w){ float a=ne(p*.21)-.5, b=ne(p*.53+13.)-.5, d=(ne(p*1.9+5.)-.5)*smoothstep(.5,.12,w), e=(ne(p*6.3)-.5)*smoothstep(.16,.03,w);
+  float k=a*.6+b*.4; c=mix(c,c*vec3(1.09,1.02,.84),clamp(k*1.5,0.,.6)); c=mix(c,c*vec3(.87,.95,.86),clamp(-k*1.5,0.,.6));
+  vec2 g=vec2(gn(p*.62+vec2(.12,0.))-gn(p*.62-vec2(.12,0.)),gn(p*.62+vec2(0.,.12))-gn(p*.62-vec2(0.,.12))); return c*(1.+clamp((g.x+g.y)*.26,-.09,.09)*(1.-smoothstep(.05,.13,w))+d*.07+e*.07); }
 void main(){
+  if(md>19.5){ float w=max(fwidth(q.x),1e-4); o=vec4(ground(col.rgb,q,w),1.)*col.a; return; }
   if(md>14.5){ // 성·나무 (그림판에 한 번 그릴 때만): 결을 입힘
     vec2 w=fwidth(uv); float fine=smoothstep(.55,.2,max(w.x,w.y)); vec3 c=col.rgb; float a=col.a;
     if(md<15.5){ vec2 b=uv; float r=floor(b.y); b.x+=.5*mod(r,2.); vec2 f=min(fract(b),1.-fract(b)); float j=1.-min(smoothstep(.03,.05+w.x,f.x),smoothstep(.05,.08+w.y,f.y)); c*=1.+((ne(vec2(floor(b.x),r)*3.7)-.5)*.24-j*.3)*fine+(ne(uv*.4)-.5)*.2; } // 돌·흙
@@ -52,7 +57,8 @@ void main(){
     }
     o=s*col.a; return; }
   if(md<4.5){ // 안개: 가장자리가 흐르듯 일렁임
-    vec2 p=q*.045; float a=texture(img,uv).a; float f=fb(p+vec2(t*.03,t*.012)); a=clamp(a*(1.+(f-.5)*.55*step(.02,a))+(f-.5)*.35*a*(1.-a)*4.,0.,.97); vec3 k=mix(vec3(.035,.045,.07),vec3(.16,.18,.23),f*f*1.2); o=vec4(k*a,a)*col.a; return; }
+    vec2 p=q*.045, ts=1./vec2(textureSize(img,0)); vec2 p2=p+vec2(t*.03,t*.012); float f=ne(p2)*.6+ne(p2*2.3+7.)*.4; vec2 tc=uv/ts, u=uv+vec2(gn(tc*vec2(.17,.29)+t*.02)*3.+gn(tc*vec2(.41,.7))*1.2,gn(tc*vec2(.17,.29)+40.)*2.+gn(tc*vec2(.41,.7)+60.)*.8)*ts; float a=texture(img,u).a*.28; for(int i=0;i<6;i++){ float g=float(i)*1.0472; a+=texture(img,u+vec2(cos(g)*2.2,sin(g)*1.3)*ts).a*.12; } // 칸 모양이 안 보이게 둘레를 섞고 흔듦
+    a=clamp(a*(1.+(f-.5)*.22),0.,.97); vec3 k=mix(vec3(.035,.045,.07),vec3(.16,.18,.23),f*f*1.2); o=vec4(k*a,a)*col.a; return; }
   if(md<5.5){ // 불길 (uv 0~1, q.x 씨앗)
     vec2 p=vec2(uv.x-.5,1.-uv.y); float s=q.x; float nn=fb(vec2(p.x*5.+s,p.y*4.-t*2.6)); float wd=.42*(1.-p.y*.8); float f=1.-abs(p.x+(nn-.5)*.35*p.y)/max(wd,.02); f=f*1.15-p.y*.95+(nn-.5)*1.1; f*=smoothstep(0.,.08,p.y+.04);
     float a=smoothstep(.05,.35,f); vec3 k=mix(vec3(.75,.1,.02),vec3(1.,.5,.08),smoothstep(.15,.5,f)); k=mix(k,vec3(1.,.92,.55),smoothstep(.5,.95,f)); o=vec4(k*a,a*.75)*col.a; return; }
@@ -74,7 +80,7 @@ void main(){
     c=mix(c,vec3(.95,.97,1.),smoothstep(.60,.70,h+(m-.8)*1.1)*smoothstep(.6,.8,m)*.92); float d=l-1.; c=d>0.?mix(c,vec3(1.,.96,.84),min(d*.8,.5)):mix(c,vec3(.13,.14,.24),min(-d*.72,.72));
     float a=smoothstep(.02,.34,m); o=vec4(c*a,a); return; }
   if(md>12.5&&md<13.5){ // 해안: uv.x 뭍 1 · 바다 0 — 가운데 값 자리가 물가, 잔물결 → 모래 → 땅
-    float w=fwidth(uv.x)+1e-4, v=uv.x+shoreN(q,fwidth(q.x)); float a=smoothstep(.5-w,.5+w,v), foam=smoothstep(.34,.5,v)*.6; vec3 c=mix(vec3(.93,.87,.68),col.rgb,smoothstep(.53,.64,v)); c=mix(vec3(.80,.92,.94),c,a); a=max(a,foam); o=vec4(c*a,a); return; }
+    float w=fwidth(uv.x)+1e-4, v=uv.x+shoreN(q,fwidth(q.x)); float a=smoothstep(.5-w,.5+w,v), foam=smoothstep(.34,.5,v)*.6; vec3 c=mix(vec3(.93,.87,.68),ground(col.rgb,q,max(fwidth(q.x),1e-4)),smoothstep(.53,.64,v)); c=mix(vec3(.80,.92,.94),c,a); a=max(a,foam); o=vec4(c*a,a); return; }
   if(md>13.5){ float w=fwidth(uv.x)+1e-4, v=uv.x+shoreN(q,fwidth(q.x)); float a=1.-smoothstep(.5-w,.5+w,v); o=vec4(col.rgb*a,a); return; } // 물 자리만 (나라 색 지우기, 강어귀 덮기)
   { // 구름 그림자
     vec2 p=q*.0065; float f=n(p+vec2(t*.02,t*.008))*.68+n(p*2.3+vec2(t*.03,4.))*.22+n(p*4.9+vec2(t*.05,1.))*.1; float a=smoothstep(.5,.72,f)*.17*col.a; float l=smoothstep(.46,.2,f)*.08*col.a; o=vec4(vec3(1.,.96,.82)*l,a); }

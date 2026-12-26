@@ -24,9 +24,9 @@ function info(grid, world) {
   const pal = Object.fromEntries(Object.entries(TERRAIN).map(([k, v]) => [k, hex(v.color)]));
   for (let i = 0; i < N; i++) {
     let c;
-    if (!T[i]) { const f = Math.pow((Math.min(10, dep[i]) - 1) / 9, 0.7), n = 0.985 + hash(i, 5) * 0.03; c = SEA_NEAR.map((a, k) => (a + (SEA_FAR[k] - a) * f) * n); }
+    if (!T[i]) { const f = Math.pow((Math.min(10, dep[i]) - 1) / 9, 0.7), n = 1; c = SEA_NEAR.map((a, k) => (a + (SEA_FAR[k] - a) * f) * n); }
     else {
-      const n = 0.95 + hash(i, 4) * 0.09; c = (pal[T[i]] || [214, 223, 166]).map((v) => v * n);
+      const n = 1; c = (pal[T[i]] || [214, 223, 166]).map((v) => v * n);
       const [x0, y0] = grid.center(i); let l = 0; // 북서쪽에서 빛이 비침
       for (const j of nb[i]) { const [x1, y1] = grid.center(j), dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1; if (L < sz * 3) l += ((h1[j] - h1[i]) * (dx + dy)) / L; }
       l *= 0.7; if (Math.abs(l) >= 0.05) { const a = l > 0 ? Math.min(0.24, l * 0.17) : Math.min(0.3, -l * 0.19), to = l > 0 ? [255, 248, 225] : [20, 25, 40]; c = c.map((v, k) => v * (1 - a) + to[k] * a); }
@@ -80,6 +80,18 @@ const DIR = new Map(), dirs = (sz) => { let d = DIR.get(sz); if (!d) DIR.set(sz,
 const flat = (g, x, y, sz, k, c, al = 1) => { const D = dirs(sz); g.room(12); for (let d = 1; d < 5; d++) { g.v(x + D[0][0] * k, y + D[0][1] * k, 0, 0, c, al, 0, 0, 0); g.v(x + D[d][0] * k, y + D[d][1] * k, 0, 0, c, al, 0, 0, 0); g.v(x + D[d + 1][0] * k, y + D[d + 1][1] * k, 0, 0, c, al, 0, 0, 0); } };
 // 칸 하나: 가운데 색에서 여섯 꼭짓점 색으로 번짐
 const soft = (g, x, y, sz, k, c, cs) => { const D = dirs(sz); g.room(18); for (let d = 0; d < 6; d++) { const e = (d + 1) % 6; g.v(x, y, 0, 0, c, 1, 0, 0, 0); g.v(x + D[d][0] * k, y + D[d][1] * k, 0, 0, cs[d], 1, 0, 0, 0); g.v(x + D[e][0] * k, y + D[e][1] * k, 0, 0, cs[e], 1, 0, 0, 0); } };
+// 들판 한 칸: soft와 같되 셰이더가 이어지는 얼룩과 기복을 입힘
+const field = (g, grid, [i, x, y], c, cs) => { const sz = grid.size, D = dirs(sz), [ox, oy] = grid.center(i), k = 1.02; g.room(18, 1); for (let d = 0; d < 6; d++) { const e = (d + 1) % 6; g.v(x, y, 0, 0, c, 1, 20, ox / sz, oy / sz); for (const q of [d, e]) g.v(x + D[q][0] * k, y + D[q][1] * k, 0, 0, cs[q], 1, 20, (ox + D[q][0] * k) / sz, (oy + D[q][1] * k) / sz); } };
+// 칸 묶음을 테두리가 스르르 옅어지게 칠함: 꼭짓점의 진하기 = 그 꼭짓점을 같이 쓰는 칸 중 묶음에 든 비율
+function wash(g, grid, F, cells, has, c, al = 1) { const D = dirs(grid.size); for (const [i, x, y] of cells) { if (!has(i)) continue; const a = []; around(grid, F, i, (d, P) => { let n = 1; for (const e of P) if (has(i + e)) n++; a[d] = P.length ? Math.max(0, (n / (P.length + 1)) * 1.5 - 0.5) : 1; }); g.room(18); for (let d = 0; d < 6; d++) { const e = (d + 1) % 6; g.v(x, y, 0, 0, c, al, 0, 0, 0); g.v(x + D[d][0], y + D[d][1], 0, 0, c, al * a[d], 0, 0, 0); g.v(x + D[e][0], y + D[e][1], 0, 0, c, al * a[e], 0, 0, 0); } } }
+// 화면에서 고른 땅 표시 (관할 땅, 도시 자리)
+export function washTiles(g, grid, world, tiles, c, al) { const set = new Set(tiles); wash(g, grid, info(grid, world), tiles.map((t) => [t, ...grid.center(t)]), (i) => set.has(i), c, al); }
+// 칸 눈금: 명령을 내릴 때만, 가운데(from)에서 멀수록 옅게
+export function gridLines(g, grid, from, R, see, px) {
+  const D = dirs(grid.size), ring = [[from]], seen = new Set([from]); for (let r = 1; r <= R; r++) { const l = []; for (const i of ring[r - 1]) for (const j of grid.nb[i]) if (!seen.has(j)) { seen.add(j); l.push(j); } ring.push(l); }
+  const fx = grid.center(from)[0]; g.lineCap = 'butt'; g.lineWidth = Math.max(grid.size * 0.05, px);
+  for (let q = 0; q < 5; q++) { g.beginPath(); for (let r = Math.ceil((q * (R + 1)) / 5); r < ((q + 1) * (R + 1)) / 5; r++) for (const i of ring[r]) { let [x, y] = grid.center(i); if (grid.wrap) x += Math.round((fx - x) / grid.period) * grid.period; if (!see(x, y)) continue; g.moveTo(x + D[0][0], y + D[0][1]); for (let d = 1; d < 4; d++) g.lineTo(x + D[d][0], y + D[d][1]); } g.strokeStyle = `rgba(30,24,16,${0.34 * (1 - q / 5)})`; g.stroke(); }
+}
 const around = (grid, F, i, fn) => { const c = i % grid.cols, r = (i / grid.cols) | 0, edge = c === 0 || c === grid.cols - 1 || r === 0 || r === grid.rows - 1; for (let d = 0; d < 6; d++) fn(d, edge ? [] : F.pair[r & 1][d]); };
 
 const coastal = (grid, F, i) => { let c = F.coast; if (!c) { c = F.coast = new Uint8Array(grid.N); for (let k = 0; k < grid.N; k++) if (grid.nb[k].some((j) => !grid.terrain[j] !== !grid.terrain[k])) c[k] = 1; } return c[i] === 1; };
@@ -90,6 +102,12 @@ function shoreFans(g, grid, F, cells, mode, water) {
     const me = T[i] ? [C[i * 3], C[i * 3 + 1], C[i * 3 + 2], 1] : avg(grid.nb[i]), val = [], cs = [], r = grid.size, X = (i2) => i2 / r, [ox, oy] = grid.center(i);
     around(grid, F, i, (d, P) => { const l = [i, ...P.map((e) => i + e)]; val[d] = l.filter((j) => T[j]).length / l.length; cs[d] = avg(l) || me; });
     let mid = me; if (water) { const w = water(i); mid = w[0]; for (let d = 0; d < 6; d++) cs[d] = w[1][d]; }
+    if (grid.nb[i].length === 6 && grid.nb[i].every((j) => !T[j] === !!T[i])) { // 한 칸짜리 호수·섬: 육각 대신 둥글고 조금씩 다른 모양
+      const n = 24, at = (k) => { k %= n; const d = (k / 4) | 0, f = (k % 4) / 4, e = (d + 1) % 6, a = Math.atan2(D[d][1], D[d][0]) + (f * Math.PI) / 3, R = sz * (0.6 + 0.09 * Math.sin(a * 2 + hash(i, 121) * 6.3) + 0.05 * Math.sin(a * 3 + hash(i, 122) * 6.3)); return [D[d][0] + (D[e][0] - D[d][0]) * f, D[d][1] + (D[e][1] - D[d][1]) * f, val[d], cs[d].map((v, q) => v + (cs[e][q] - v) * f), Math.cos(a) * R, Math.sin(a) * R * 0.86]; };
+      const put = (dx, dy, u, c) => g.v(x + dx, y + dy, u, 0, c, 1, mode, X(ox + dx), X(oy + dy));
+      g.room(n * 9, 1); for (let k = 0; k < n; k++) { const A = at(k), B = at(k + 1); put(0, 0, T[i] ? 1 : 0, mid); put(A[4], A[5], 0.5, A[3]); put(B[4], B[5], 0.5, B[3]); put(A[4], A[5], 0.5, A[3]); put(A[0], A[1], A[2], A[3]); put(B[0], B[1], B[2], B[3]); put(A[4], A[5], 0.5, A[3]); put(B[0], B[1], B[2], B[3]); put(B[4], B[5], 0.5, B[3]); }
+      continue;
+    }
     g.room(18, 1); for (let d = 0; d < 6; d++) { const e = (d + 1) % 6; g.v(x, y, T[i] ? 1 : 0, 0, mid, 1, mode, X(ox), X(oy)); for (const k of [d, e]) g.v(x + D[k][0], y + D[k][1], val[k], 0, cs[k], 1, mode, X(ox + D[k][0]), X(oy + D[k][1])); }
   }
 }
@@ -139,22 +157,21 @@ function paint(g, grid, F, r, sc, base) {
     g.stroke();
     // 세계 지도 북쪽 끝: 얼어붙은 바다
     if (F.bb && F.bb[2] - F.bb[0] >= 359) for (const [i, x, y] of cells) {
-      if (T[i]) continue; const ice = grid.ice[i], edge = ice && grid.nb[i].some((j) => !grid.ice[j]), floe = !ice && hash(i, 83) < 0.45 && grid.nb[i].some((j) => grid.ice[j]);
-      if (ice) flat(g, x, y, sz, 1.03, [230, 238, 242, edge ? 0.8 : 1]); else if (floe) flat(g, x, y, sz, 0.6 + hash(i, 85) * 0.3, [226, 238, 244, 0.35 + hash(i, 84) * 0.3]);
+      if (T[i] || grid.ice[i]) continue; if (hash(i, 83) < 0.45 && grid.nb[i].some((j) => grid.ice[j])) { const R = sz * (0.4 + hash(i, 85) * 0.35), X = x + (hash(i, 86) - 0.5) * sz * 0.5, Y = y + (hash(i, 87) - 0.5) * sz * 0.5, n = 8, at = (k) => { const a = (k / n) * 6.2832, q = R * (0.7 + hash(i, 100 + (k % n)) * 0.45); return [X + Math.cos(a) * q * 1.25, Y + Math.sin(a) * q * 0.8]; }, c = [226, 238, 244, 0.4 + hash(i, 84) * 0.3]; g.room(n * 3); for (let k = 0; k < n; k++) { const A = at(k), B = at(k + 1); g.v(X, Y, 0, 0, c, 1, 0, 0, 0); g.v(A[0], A[1], 0, 0, c, 1, 0, 0, 0); g.v(B[0], B[1], 0, 0, c, 1, 0, 0, 0); } }
     }
+    if (F.bb && F.bb[2] - F.bb[0] >= 359) wash(g, grid, F, cells, (i) => !T[i] && !!grid.ice[i], [230, 238, 242, 1]);
     // 땅, 그리고 물가: 칸 모양이 아니라 칸 사이 값과 잔굴곡으로 해안선을 냄
-    const mixed = []; for (const c of cells) if (coastal(grid, F, c[0])) mixed.push(c); else if (T[c[0]]) soft(g, c[1], c[2], sz, 1.02, rgb(c[0]), mix(c[0], true));
+    const mid = (i) => { let a = C[i * 3] * 3, b = C[i * 3 + 1] * 3, c = C[i * 3 + 2] * 3, n = 3; for (const j of grid.nb[i]) if (T[j]) { a += C[j * 3]; b += C[j * 3 + 1]; c += C[j * 3 + 2]; n++; } return [a / n, b / n, c / n, 1]; }; // 가운데 색도 둘레와 섞어 칸이 도드라지지 않게
+    const mixed = []; for (const c of cells) if (coastal(grid, F, c[0])) mixed.push(c); else if (T[c[0]]) field(g, grid, c, mid(c[0]), mix(c[0], true));
     shoreFans(g, grid, F, mixed, 13);
     // 풀·모래·눈 무늬
-    if (px > 5) {
+    if (px > 14) {
       const mark = (color, w, fn) => { g.strokeStyle = color; g.lineWidth = sz * w; g.beginPath(); fn(); g.stroke(); };
       mark('rgba(95,125,55,0.5)', 0.06, () => { for (const [i, cx, cy] of cells) if (T[i] === 1) for (let k = 0; k < 3; k++) { if (hash(i, 10 + k) > 0.6) continue; const x = cx + (hash(i, 20 + k) - 0.5) * sz * 1.3, y = cy + (hash(i, 30 + k) - 0.5) * sz * 1.2; for (const [a, b, h] of [[-0.1, -0.05, 0.18], [0, 0.02, 0.22], [0.1, 0.08, 0.16]]) { g.moveTo(x + a * sz, y); g.lineTo(x + b * sz, y - h * sz); } } });
       mark('rgba(170,130,60,0.5)', 0.08, () => { for (const [i, cx, cy] of cells) if (T[i] === 4) for (let k = 0; k < 2; k++) { const x = cx + (hash(i, 40 + k) - 0.5) * sz, y = cy + (hash(i, 50 + k) - 0.5) * sz; g.moveTo(x - sz * 0.32, y); g.quadraticCurveTo(x, y - sz * 0.28, x + sz * 0.32, y); } });
       mark('rgba(140,165,180,0.5)', 0.07, () => { for (const [i, cx, cy] of cells) if (T[i] === 5) for (let k = 0; k < 2; k++) { if (hash(i, 90 + k) > 0.55) continue; const x = cx + (hash(i, 92 + k) - 0.5) * sz * 1.2, y = cy + (hash(i, 94 + k) - 0.5) * sz; g.moveTo(x - sz * 0.28, y); g.quadraticCurveTo(x, y - sz * 0.24, x + sz * 0.28, y); } });
       for (const [i, cx, cy] of cells) if (T[i] === 5) for (let k = 0; k < 4; k++) flat(g, cx + (hash(i, 60 + k) - 0.5) * sz * 1.4, cy + (hash(i, 70 + k) - 0.5) * sz * 1.4, sz, 0.08, [255, 255, 255, 0.85]);
     }
-    // 칸 테두리 (아주 옅게)
-    if (px > 5) { const D = dirs(sz); g.strokeStyle = 'rgba(0,0,0,0.09)'; g.lineWidth = sz * 0.05; g.beginPath(); for (const [i, x, y] of cells) if (grid.passable(i) && !coastal(grid, F, i)) { g.moveTo(x + D[0][0], y + D[0][1]); for (let d = 1; d < 4; d++) g.lineTo(x + D[d][0], y + D[d][1]); } g.stroke(); }
   }
   reliefFans(g, grid, F, cells);
   strokeRivers(g, F, r, sz * 2, [[sz * 0.84, 'rgba(60,52,34,0.16)'], [sz * 0.66, 'rgba(226,214,170,0.9)'], [sz * 0.5, '#9fd0dc'], [sz * 0.42, '#5fa9c8'], [sz * 0.24, '#4a90b6']]);
@@ -171,7 +188,7 @@ function paint(g, grid, F, r, sc, base) {
   const card = (x0, y0, x1, y1, u0, v0, c, mode, a, b) => { g.room(6, 1); for (const [p, q] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) g.v(p ? x1 : x0, q ? y1 : y0, p ? 1 : u0, q ? 1 : v0, c, 1, mode, a, b); };
   const LEAF = [[92, 128, 58, 1], [78, 116, 56, 1], [112, 138, 62, 1], [70, 108, 62, 1]], PINE = [[52, 92, 62, 1], [60, 100, 60, 1], [46, 84, 64, 1]];
   for (const [x, y, h, pine, q] of trees) { const a = Math.floor(q * 97) + 0.3, b = Math.floor(q * 977) % 89; if (pine) card(x - h * 0.4, y - h * 1.24, x + h * 0.4, y + h * 0.06, -1, 0, PINE[Math.floor(q * 3)], 18, a, b); else card(x - h * 0.56, y - h * 1.0, x + h * 0.56, y + h * 0.08, -1, -1, LEAF[Math.floor(q * 4)], 17, a, b); }
-  if (grid.outside) for (const [i, x, y] of cells) if (grid.outside[i]) flat(g, x, y, sz, 1, [110, 110, 120, 0.55]); // 무대 밖
+  if (grid.outside) wash(g, grid, F, cells, (i) => !!grid.outside[i], [110, 110, 120, 0.55]); // 무대 밖
 }
 // 지형 텍스처: rect가 없으면 지도 전체
 export function bakeTerrain(g, grid, world, sc, rect) {
@@ -183,7 +200,7 @@ export function bakeTerrain(g, grid, world, sc, rect) {
 // ── 영토: 나라 색은 안쪽은 옅게(지형이 보이게), 경계로 갈수록 짙게. 강 위는 비워 둠 ──
 const TINT = [0, 0.2, 0.15, 0.17, 0.2, 0.22, 0.13, 0.1];
 function paintOwn(g, grid, F, s, colorOf, r) {
-  const sz = grid.size, O = s.owner, cells = cellsIn(grid, r, sz * 3), D = dirs(sz), cc = new Map(), rgb = (o) => { let c = cc.get(o); if (!c) cc.set(o, (c = g.rgba(colorOf(s, o)))); return c; };
+  const sz = grid.size, O = s.owner, cells = cellsIn(grid, r, sz * 5), D = dirs(sz), cc = new Map(), rgb = (o) => { let c = cc.get(o); if (!c) cc.set(o, (c = g.rgba(colorOf(s, o)))); return c; };
   g.globalAlpha = 1; g.setLineDash([]);
   for (const [i, x, y] of cells) {
     if (!grid.passable(i)) { // 뭍이 물 칸으로 조금 넘어온 자리: 이웃 땅의 색을 이어 칠함 (물 쪽은 아래에서 지움)
@@ -193,11 +210,8 @@ function paintOwn(g, grid, F, s, colorOf, r) {
     g.room(18); for (let d = 0; d < 6; d++) { const e = (d + 1) % 6; g.v(x, y, 0, 0, c, base, 0, 0, 0); g.v(x + D[d][0], y + D[d][1], 0, 0, c, a[d], 0, 0, 0); g.v(x + D[e][0], y + D[e][1], 0, 0, c, a[e], 0, 0, 0); }
   }
   g.erase(() => { strokeRivers(g, F, r, sz * 2, [[sz * 0.6, '#fff']]); shoreFans(g, grid, F, cells.filter(([i]) => coastal(grid, F, i)), 14); });
-  const near = (a, b) => (grid.wrap ? a + Math.round((b - a) / grid.period) * grid.period : a);
-  const line = (x, y, j, k, h) => { let [jx, jy] = grid.center(j); jx = near(jx, x); const mx = x + (jx - x) * k, my = y + (jy - y) * k, dx = jy - y, dy = x - jx, L = Math.hypot(dx, dy) || 1; g.moveTo(mx - (dx / L) * h, my - (dy / L) * h); g.lineTo(mx + (dx / L) * h, my + (dy / L) * h); };
-  const dist = [];
-  for (const [i, x, y] of cells) if (grid.passable(i)) for (const j of grid.nb[i]) if (grid.passable(j)) if (O[j] === O[i] && i < j && s.district[j] !== s.district[i]) dist.push([x, y, j]);
-  g.lineCap = 'butt'; g.beginPath(); for (const [x, y, j] of dist) line(x, y, j, 0.5, sz * 0.58); g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = sz * 0.1; g.setLineDash([sz * 0.3, sz * 0.25]); g.stroke(); g.setLineDash([]);
+  // 관할 경계: 국경과 같은 부드러운 줄로, 옅은 점선
+  g.lineCap = 'butt'; g.beginPath(); for (const c of border(grid, cells, s.district, (i, j) => O[i] === O[j])) g.path.push({ p: c.p, z: false }); g.strokeStyle = 'rgba(255,255,255,0.42)'; g.lineWidth = sz * 0.09; g.setLineDash([sz * 0.3, sz * 0.25]); g.stroke(); g.setLineDash([]);
   // 국경: 칸 모서리를 줄로 이어 모난 곳을 둥글린 뒤, 두 나라 색 띠를 양쪽에 붙임
   const chains = border(grid, cells, O); g.lineCap = 'round';
   const side = (c, w, get) => { for (const o of new Set(chains.map(get))) { g.beginPath(); for (const ch of chains) if (get(ch) === o) g.path.push({ p: shift(ch.p, c), z: ch.z }); g.strokeStyle = colorOf(s, o); g.lineWidth = w; g.stroke(); } };
@@ -207,9 +221,9 @@ function paintOwn(g, grid, F, s, colorOf, r) {
 // 줄을 옆으로 d만큼 옮김 (+ = 가는 쪽의 오른편)
 function shift(p, d) { const n = p.length / 2, o = new Array(p.length); for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), x = p[b * 2] - p[a * 2], y = p[b * 2 + 1] - p[a * 2 + 1], l = Math.hypot(x, y) || 1; o[i * 2] = p[i * 2] - (y / l) * d; o[i * 2 + 1] = p[i * 2 + 1] + (x / l) * d; } return o; }
 // 주인이 다른 두 칸 사이 모서리를 모아 줄로 이음: { p 점들, l·r 양쪽 나라, z 고리 }
-function border(grid, cells, O) {
+function border(grid, cells, O, ok) {
   const D = dirs(grid.size), at = new Map(), segs = [], key = (x, y) => `${Math.round((x / grid.size) * 8)},${Math.round((y / grid.size) * 8)}`;
-  for (const [i, x, y] of cells) { if (!grid.passable(i)) continue; for (const j of grid.nb[i]) { if (j < i || !grid.passable(j) || O[i] === O[j]) continue;
+  for (const [i, x, y] of cells) { if (!grid.passable(i)) continue; for (const j of grid.nb[i]) { if (j < i || !grid.passable(j) || O[i] === O[j] || (ok && !ok(i, j))) continue;
     let [jx, jy] = grid.center(j); if (grid.wrap) jx += Math.round((x - jx) / grid.period) * grid.period; const ux = jx - x, uy = jy - y; let d = 0, best = -1e9; for (let k = 0; k < 6; k++) { const e = (k + 1) % 6, v = (D[k][0] + D[e][0]) * ux + (D[k][1] + D[e][1]) * uy; if (v > best) { best = v; d = k; } }
     const e = (d + 1) % 6, A = [x + D[d][0], y + D[d][1]], B = [x + D[e][0], y + D[e][1]], s = { A, B, a: key(...A), b: key(...B), l: O[i], r: O[j], used: false }; segs.push(s); for (const k of [s.a, s.b]) { if (!at.has(k)) at.set(k, []); at.get(k).push(s); } } }
   const out = [];
@@ -218,7 +232,10 @@ function border(grid, cells, O) {
     for (;;) { const L = at.get(k); if (k === from) return { p, l, r, z: true }; if (L.length !== 2) break; const n = L[0].used ? L[1] : L[0]; if (n.used) break; n.used = true; if (n.a === k) { p.push(n.B); k = n.b; } else { p.push(n.A); k = n.a; } }
     return { p, l, r, z: false };
   };
-  const round = (c) => { let q = c.p; for (let t = 0; t < 2; t++) { const o = [q[0]], n = q.length; for (let i = 0; i < n - 1; i++) { const [ax, ay] = q[i], [bx, by] = q[i + 1]; if (i || c.z) o.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25]); if (i < n - 2 || c.z) o.push([ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]); } if (c.z) { o.shift(); o.push(o[0]); } else o.push(q[n - 1]); q = o; } out.push({ p: q.flat(), l: c.l, r: c.r, z: false }); };
+  const round = (c) => { let q = c.p; const n0 = q.length;
+    // 육각 톱니를 펴서 자연스러운 줄로 (갈림길은 제자리)
+    for (let t = 0; t < 2 && n0 > (c.z ? 12 : 3); t++) { const m = c.z ? n0 - 1 : n0; q = q.map((p, i) => { if (!c.z && (!i || i === n0 - 1)) return p; const a = q[(i - 1 + m) % m], b = q[(i + 1) % m]; return [(a[0] + p[0] * 2 + b[0]) / 4, (a[1] + p[1] * 2 + b[1]) / 4]; }); if (c.z) q[n0 - 1] = q[0]; }
+    for (let t = 0; t < 2; t++) { const o = [q[0]], n = q.length; for (let i = 0; i < n - 1; i++) { const [ax, ay] = q[i], [bx, by] = q[i + 1]; if (i || c.z) o.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25]); if (i < n - 2 || c.z) o.push([ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]); } if (c.z) { o.shift(); o.push(o[0]); } else o.push(q[n - 1]); q = o; } out.push({ p: q.flat(), l: c.l, r: c.r, z: false }); };
   for (const s of segs) if (!s.used) { if (at.get(s.a).length !== 2) round(walk(s, s.a)); else if (at.get(s.b).length !== 2) round(walk(s, s.b)); }
   for (const s of segs) if (!s.used) round(walk(s, s.a)); return out;
 }

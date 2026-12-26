@@ -2,7 +2,7 @@ import { document, window, createPortal } from '../gl/host.js';
 import { capturesFx, battleFx, startFx, crisisFx, cardFx, hitFx, endFx } from './scenes.js';
 import { clearFx } from '../gl/fx.js';
 import { MapGL, textWidth } from '../gl/mapgl.js';
-import { bakeTerrain, bakeOwners, seaColor } from '../gl/terrain.js';
+import { bakeTerrain, bakeOwners, seaColor, washTiles, gridLines } from '../gl/terrain.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { inLeague } from '../game/hex14league.js';
 import { answerOffer, answerAll, nextMerit, traitName, offerOpts, MERIT_STEPS } from '../game/hex14merit.js';
@@ -61,7 +61,7 @@ function ownerBlocks(grid, changed) {
   for (const key of blocks) {
     const [bc, br] = key.split(',').map(Number);
     const c0 = bc * BLK, c1 = Math.min(grid.cols - 1, c0 + BLK - 1), r0 = br * BLK, r1 = Math.min(grid.rows - 1, r0 + BLK - 1);
-    out.push({ x0: (c0 - 1) * hw, x1: (c1 + 2.5) * hw, y0: (r0 - 1) * grid.size * 1.5, y1: (r1 + 2) * grid.size * 1.5 + grid.size }); // 한 칸 넉넉히: 꼭짓점 색이 이웃까지 번짐
+    out.push({ x0: (c0 - 3) * hw, x1: (c1 + 4.5) * hw, y0: (r0 - 3) * grid.size * 1.5, y1: (r1 + 4) * grid.size * 1.5 + grid.size }); // 세 칸 넉넉히: 국경 줄을 부드럽게 펴면서 이웃 칸까지 모양이 바뀜
   }
   return out;
 }
@@ -305,6 +305,8 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   }, [founding, placeFort, game, grid, pid]);
   const spotsRef = useRef(null);
   spotsRef.current = spots;
+  const placeRef = useRef(null);
+  placeRef.current = placeFort ? game.castles[placeFort.cid]?.tile ?? null : null;
   const canvas = useRef(null);
   const wrap = useRef(null);
   const view = useRef(null); // {x, y, k}
@@ -546,19 +548,14 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         tiny._ver = (tiny._ver || 0) + 1; land.current.fog = tiny; land.current.fogS = s;
       }
       const hw = grid.size * Math.sqrt(3), fw = (land.current.fog.width * hw) / 2, fh = land.current.fog.height * grid.size * 1.5;
-      ctx.layer(land.current.fog, 0, grid.size * 0.25, fw, fh, on.fog ? 4 : 2);
-      if (grid.wrap) ctx.layer(land.current.fog, grid.period, grid.size * 0.25, fw, fh, on.fog ? 4 : 2);
+      ctx.layer(land.current.fog, 0, grid.size * 0.25, fw, fh, 4);
+      if (grid.wrap) ctx.layer(land.current.fog, grid.period, grid.size * 0.25, fw, fh, 4);
     }
     // 고른 도시의 관할 땅: 옅게 칠하고, 아직 내 것이 아닌 칸은 빗금처럼 진하게
     if (sl?.type === 'castle' && s.castles[sl.id]) {
       const c = s.castles[sl.id], tiles = districtTiles(s)[c.id] || [];
-      for (const t of tiles) {
-        const [hx, hy] = grid.center(t);
-        ctx.beginPath();
-        for (let d = 0; d < 6; d++) { const [qx, qy] = corner(hx, hy, grid.size * 0.98, d); if (d) ctx.lineTo(qx, qy); else ctx.moveTo(qx, qy); }
-        ctx.fillStyle = s.owner[t] === c.owner && c.owner !== null ? 'rgba(255,255,255,0.28)' : 'rgba(255,60,60,0.30)';
-        ctx.fill();
-      }
+      const mine = tiles.filter((t) => s.owner[t] === c.owner && c.owner !== null), not = tiles.filter((t) => !(s.owner[t] === c.owner && c.owner !== null));
+      washTiles(ctx, grid, world, mine, [255, 255, 255, 1], 0.26); washTiles(ctx, grid, world, not, [255, 60, 60, 1], 0.3);
     }
     const sz = grid.size;
     const px = 1 / k; // 화면 1픽셀
@@ -579,8 +576,12 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     };
     // 새 도시 세울 수 있는 칸
     if (spotsRef.current) {
-      ctx.fillStyle = `rgba(80,230,120,${0.35 + 0.15 * Math.sin(now / 250)})`;
-      for (const t of spotsRef.current) { const [hx, hy] = grid.center(t); if (!vis(hx, hy)) continue; ctx.beginPath(); for (let d = 0; d < 6; d++) { const [qx, qy] = corner(hx, hy, sz * 0.9, d); if (d) ctx.lineTo(qx, qy); else ctx.moveTo(qx, qy); } ctx.fill(); }
+      washTiles(ctx, grid, world, spotsRef.current.filter((t) => vis(...grid.center(t))), [80, 230, 120, 1], 0.42 + 0.15 * Math.sin(now / 250));
+    }
+    // 칸 눈금: 평소엔 없고, 내 부대를 골라 보낼 곳을 정하거나 자리를 고를 때만 둘레에 옅게
+    {
+      const u = sl?.type === 'unit' ? s.units.find((x) => x.id === sl.id) : null, from = u && u.nation === pid ? u.tile : placeRef.current;
+      if (from != null && k * sz > 4) gridLines(ctx, grid, from, u ? 12 : 7, vis, px);
     }
     // 내 부대 도착 예정일 (진로 끝)
     const etaOf = (u) => Math.ceil(u.path.reduce((a, t, i) => a + Math.min(3, moveCost(grid, i ? u.path[i - 1] : u.tile, t, s, u)), 0) / Math.max(0.05, speedOf(s, u)));
