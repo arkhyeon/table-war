@@ -974,17 +974,19 @@ export function sendTroops(s, grid, fromId, toId, troops) {
 }
 // 후방 병력을 전선으로: 적 성과 먼 성의 남는 병력을 가까운 전선 성으로 한꺼번에 (버튼을 누를 때만)
 // 전선 = 약조 없는 나라의 성이 6칸 안인 내 성. 장수 있는 성부터 채우고, 후방 성에는 2천(도읍 5천)씩 남김
+// 네 순 안에 약조가 끝날 나라 (그 곁의 성은 전선처럼 지킴)
+const soonFoe = (s, pid, o) => o !== null && o >= 0 && o !== pid && (s.pacts || []).some((p) => p.type !== 'vassal' && ((p.a === pid && p.b === o) || (p.b === pid && p.a === o)) && p.until > s.turn && p.until - s.turn <= 4);
 export function planFront(s, grid, pid) {
   const k = grid.k || 1, mine = s.castles.filter((c) => c.owner === pid && !c.founding);
-  const foes = s.castles.filter((c) => c.owner !== null && c.owner >= 0 && c.owner !== pid && enemy(s, pid, c.owner));
-  const near = new Map(mine.map((c) => [c.id, Math.min(999, ...foes.map((x) => grid.dist(x.tile, c.tile)))]));
+  const foes = s.castles.filter((c) => c.owner !== null && c.owner >= 0 && c.owner !== pid && enemy(s, pid, c.owner)), edge = s.castles.filter((c) => soonFoe(s, pid, c.owner)); // edge: 곧 약조가 끝날 나라의 성
+  const near = new Map(mine.map((c) => [c.id, Math.min(999, ...foes.map((x) => grid.dist(x.tile, c.tile)))])), eyed = new Set(edge.length ? mine.filter((c) => edge.some((x) => grid.dist(x.tile, c.tile) <= 6 * k)).map((c) => c.id) : []);
   const lead = new Set(Object.values(s.generals).filter((g) => g.nation === pid && g.status === 'active' && (g.unit === null || g.unit === undefined)).map((g) => g.castle));
   const front = mine.filter((c) => near.get(c.id) <= 6 * k && c.kind !== 'pass' && lead.has(c.id) && !besieged(s, grid, c));
   if (!front.length) return [];
   const room = new Map(front.map((c) => [c.id, roomOf(c, s) - (s.convoys || []).filter((v) => v.to === c.id).reduce((a, v) => a + v.troops, 0)]));
   const out = [];
   for (const c of mine) {
-    if (near.get(c.id) <= 6 * k || c.kind === 'pass' || besieged(s, grid, c)) continue;
+    if (near.get(c.id) <= 6 * k || eyed.has(c.id) || c.kind === 'pass' || besieged(s, grid, c)) continue;
     if (s.units.some((u) => enemy(s, pid, u.nation) && grid.dist(u.tile, c.tile) <= 6 * k)) continue; // 적 부대가 가까운 성은 그대로 지킴
     let left = Math.floor((c.troops - (c.capital ? 5000 : 2000)) / 1000) * 1000;
     if (left < 2000) continue;
@@ -1000,7 +1002,7 @@ export function planFront(s, grid, pid) {
 export function sendFront(s, grid, pid) {
   let n = 0, sum = 0; const to = new Set();
   for (const m of planFront(s, grid, pid)) if (sendTroops(s, grid, m.from, m.to, m.amt).ok) { n++; sum += m.amt; to.add(m.to); }
-  return n ? { ok: true, msg: `🚚 후방 병력 ${fmtTroops(sum)}이 전선 성 ${to.size}곳으로 떠났습니다` } : { ok: false, msg: '전선으로 보낼 후방 병력이 없습니다.' };
+  return n ? { ok: true, msg: `🚚 후방 병력 ${fmtTroops(sum)}이 ${[...to].slice(0, 3).map((id) => s.castles[id].name).join('·')}${to.size > 3 ? ` 등 ${to.size}곳` : ''}(으)로 떠났습니다` } : { ok: false, msg: '전선으로 보낼 후방 병력이 없습니다.' };
 }
 // 쉬는 부대: 들판에서 명령을 기다리는 부대 (공성·추격 중이거나 군단 부대는 빼고)
 export const idleUnits = (s, grid, pid, march = false) => s.units.filter((u) => { // march: 스스로 나아가는 부대(연속 진격)도 셈
@@ -1518,6 +1520,7 @@ function capture(s, grid, c, u) {
   const tiles = c.kind === 'pass' ? [c.tile, ...grid.nb[c.tile]] : districtTiles(s)[c.id];
   for (const t of tiles) if (s.owner[t] === oldO || s.owner[t] === -1) s.owner[t] = u.nation;
   s.owner[c.tile] = u.nation;
+  if (s.final?.boss && u.nation === s.playerId && s.final.ids.includes(old)) s.final.took++; // 토벌 연합: 맹주가 앞장서 빼앗은 성
   if (u.nation === s.playerId) { tallyUp(s, 'cap'); s.nations[u.nation].gold += rm(s, u.nation, 'loot'); u.troops += rm(s, u.nation, 'absorb'); if (rm(s, u.nation, 'zeal')) { u.morale = 100; u.troops += rm(s, u.nation, 'zeal'); u.rush = s.turn * DAYS + s.day + 5; } }
   s.fx.push({ type: 'capture', tile: c.tile, text: `${c.name} 함락` });
   for (const x of s.units) if (x.siege && x.nation === u.nation && grid.dist(x.tile, c.tile) <= 1) x.siege = undefined; // 공성병기는 함락하면 부서짐
@@ -1573,7 +1576,8 @@ export function checkRulers(s) {
     old.ruler = false;
     old.exRuler = true;
     old.exOf = n.id; old.exAt = s.logN || 0;
-    const heir = gens.filter((g) => g.status === 'active').sort((a, c) => c.lead + c.pol - (a.lead + a.pol))[0];
+    const kin = (g) => (g.pool === n.pools?.[0] || String(g.id).startsWith(`x_${n.id}_`) ? 60 + (g.name[0] === old.name[0] && g.name !== '조운' ? 60 : 0) : 0); // 같은 집안 > 제 나라 사람 > 나중에 들어온 장수 (조운은 조조와 성씨가 다름)
+    const heir = gens.filter((g) => g.status === 'active').sort((a, c) => c.lead + c.pol + kin(c) - (a.lead + a.pol + kin(a)))[0];
     const why = old.status === 'prisoner' ? '사로잡혔' : '세상을 떠났';
     if (heir) {
       heir.ruler = true;
@@ -1662,7 +1666,7 @@ export function endTurn14(s, grid) {
   // 80%를 차지하면 통일 — 「계속 진행」을 고르면 남은 나라가 하나만 남을 때까지 이어 감
   if (s.over) return;
   if (alive.length === 1) s.over = { winner: alive[0].id, final: true };
-  else if (!s.keepPlaying && top && top[1] >= cities.length * 0.8) s.over = { winner: top[0].id };
+  else if ((!s.keepPlaying || s.keepPlaying.boss) && top && top[1] >= cities.length * 0.8) s.over = { winner: top[0].id };
   else if (!s.nations[s.playerId].alive && !s.spectator) s.over = { winner: null, lost: true };
 }
 

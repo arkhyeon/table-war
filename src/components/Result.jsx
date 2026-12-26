@@ -3,6 +3,7 @@ import { ACHIEVEMENTS } from '../game/achievements.js';
 import { CARDS, CRISES, CRISIS_AT, LEVELS, runEnd, cityN } from '../game/hex14rogue.js';
 import { portraitURL } from '../game/portrait.js';
 import { fmtTroops } from '../game/format.js';
+import { fixJosa } from '../game/josa.js';
 import { setPref } from '../prefs.js';
 import { color, view } from '../gl/css.js';
 import { CardIcon, Fame } from './RogueHud.jsx';
@@ -55,13 +56,13 @@ function Graph({ hist, me, rg }) {
   );
 }
 
-const ROW_IC = [[/^성 /, '🏯'], [/고비/, '☄️'], [/순 버팀|순 만에/, '⏳'], [/목표 달성/, '🎯'], [/목표보다|목표 \+/, '⭐'], [/함락/, '🔥'], [/일기토/, '⚔️'], [/천하통일/, '👑'], [/결전/, '⚔️']];
+const ROW_IC = [[/^성 /, '🏯'], [/고비/, '☄️'], [/순 버팀|순 만에/, '⏳'], [/목표 달성/, '🎯'], [/목표보다|목표 \+/, '⭐'], [/함락/, '🔥'], [/일기토/, '⚔️'], [/천하통일|천하 제패/, '👑'], [/결전|토벌/, '⚔️']];
 const icOf = (k) => ROW_IC.find(([re]) => re.test(k))?.[1] || '⭐';
 
 export default function Result({ game, onExit, onContinue }) {
   const r = game.result, me = game.nations[game.playerId], o = game.over, rg = game.rogue, n = cityN(game);
   const other = o.winner !== null && o.winner !== game.playerId ? game.nations[o.winner]?.name : null;
-  const title = r.win ? (rg ? `난세 ${rg.lv}단계 승리!` : '천하통일!') : o.held ? '끝까지 버팀' : other ? `${other} 천하통일` : '나라가 무너짐', tone = r.win ? 'win' : o.held ? 'held' : 'lost';
+  const title = r.win ? (rg ? `난세 ${rg.lv}단계 승리!` : o.boss ? '천하 제패!' : '천하통일!') : o.held ? '끝까지 버팀' : other ? `${other} 천하통일` : '나라가 무너짐', tone = r.win ? 'win' : o.held ? 'held' : 'lost';
   const king = Object.values(game.generals).find((g) => g.nation === game.playerId && g.status === 'active' && g.ruler) || game.generals[r.heroes[0]];
   const news = [...r.news.map((id) => { const a = ACHIEVEMENTS.find((x) => x.id === id); return { icon: a.icon, bg: '#5b3f8c', name: a.name, kind: '업적', desc: a.desc }; }), ...r.unlocks.map(([icon, name, kind, desc]) => ({ icon, bg: kind === '카드' ? undefined : '#2b62a0', cat: Object.values(CARDS).find((c) => c.name === name)?.cat, name, kind: `새 ${kind}`, desc }))];
   return (
@@ -76,12 +77,13 @@ export default function Result({ game, onExit, onContinue }) {
           <div className="res-head"><h2>{title}</h2><span>{me.name} · {rg ? Math.min(runEnd(game), game.turn - 1) : game.turn}순 · 성 {n}곳{rg ? ` (목표 ${rg.goal})` : ''}</span>
             {!r.win && !o.held && !other && <small>나라를 잃었지만 겪은 만큼 명성이 남습니다.</small>}
             {r.win && !rg && !o.final && <small>성의 80%를 차지했습니다. 남은 나라까지 계속 싸울 수도 있습니다.</small>}
+            {r.win && o.boss && <small>{fixJosa(`${o.boss}을(를) 무너뜨려 천하의 주인이 되었습니다. 이어서 남은 나라까지 통일할 수도 있습니다.`)}</small>}
           </div>
           <Graph hist={game.hist} me={me} rg={rg} />
           <div className="res-rows">{r.rows.map(([k, v]) => <span key={k}><i>{icOf(k)}</i><em>{k}</em><b>+{v.toLocaleString()}</b></span>)}{r.mult !== 1 && <span><i>🎲</i><em>{rg ? `난세 ${rg.lv}단계` : '난이도'}</em><b>×{r.mult}</b></span>}</div>
           {r.heroes.length > 0 && <>
             <div className="sec-h">으뜸 공신</div>
-            <div className="res-heroes">{r.heroes.map((id, i) => { const g = game.generals[id]; return g ? <span key={id}><img src={portraitURL(g, me.color)} alt="" width={58} height={58} /><i>{['🥇', '🥈', '🥉'][i]}</i><b>{g.name}</b><small>공적 {fmtTroops(g.merit)}</small></span> : null; })}</div>
+            <div className="res-heroes">{r.heroes.map((id, i) => { const g = game.generals[id]; return g ? <span key={id}><img src={portraitURL(g, me.color)} alt="" width={58} height={58} /><i>{['🥇', '🥈', '🥉'][i]}</i><b>{g.name}</b><small>공적 {fmtTroops(g.merit - (g.meritAt || 0))}</small></span> : null; })}</div>
           </>}
           {rg && Object.keys(rg.cards).length > 0 && <>
             <div className="sec-h">모은 천명 카드</div>
@@ -94,7 +96,7 @@ export default function Result({ game, onExit, onContinue }) {
           {r.fame[1] > r.fame[0] && <Fame a={r.fame[0]} b={r.fame[1]} />}
         </div>
         <div className="res-btns">
-          {r.win && !rg && !o.final && <button onClick={onContinue}>계속 진행</button>}
+          {r.win && !rg && (!o.final || o.boss) && <button onClick={onContinue}>{o.boss ? '이어서 천하통일까지' : '계속 진행'}</button>}
           <button onClick={() => onExit()}>메인 화면</button>
           {rg && (r.win && rg.lv < LEVELS ? <button className="primary" onClick={() => { setPref('rogueLv', rg.lv + 1); onExit('rogue'); }}>{rg.lv + 1}단계 도전 ▶</button> : <button className="primary" onClick={() => onExit('rogue')}>한 판 더 ▶</button>)}
         </div>

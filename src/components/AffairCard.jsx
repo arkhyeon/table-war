@@ -10,7 +10,7 @@ export function AffairCard({ game, onPick, onClose }) {
   return (
     <div className="h14-over" style={{ fontSize: 15, fontWeight: 'normal' }}>
       <div className="card event-card affair">
-        <div className="ev-art" style={{ background: '#5a4a86' }}>{who.length ? who.map((g) => <span key={g.id} className="ev-face"><img src={portraitURL(g, game.nations[g.nation]?.color)} alt="" width={64} height={64} /><small>{g.name}</small></span>) : <span className="ev-ic">{A.icon}</span>}</div>
+        <div className="ev-art" style={{ background: f.id === 'boss' ? '#8a2f1c' : '#5a4a86' }}>{who.length ? who.map((g) => <span key={g.id} className="ev-face"><img src={portraitURL(g, game.nations[g.nation]?.color)} alt="" width={64} height={64} /><small>{g.name}</small></span>) : <span className="ev-ic">{A.icon}</span>}</div>
         <h3>{A.name}</h3>
         <div className="ev-tx">{fixJosa(A.text(game, f.x))}</div>
         <div className="af-opts">

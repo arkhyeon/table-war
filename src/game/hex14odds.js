@@ -72,22 +72,30 @@ export function holdDays(s, grid, c, foes) {
   const us = foes.filter((u) => u.order?.kind === 'castle' && u.order.id === c.id && grid.dist(u.tile, c.tile) <= 1 && !(isOutlaw(s, u.nation) && near(u)));
   if (!us.length) return null; return siegeSim(s, grid, us, c, { troops: c.troops, dur: c.dur, sure: true }, 30).days;
 }
-// 들판 싸움: 둘이 붙어 끝까지 싸운다고 치면
-export function fieldOdds(s, grid, u, t) {
+// 들판 싸움: 붙어서 끝까지 싸운다고 치면. pals: 같은 적을 함께 치는 우리 부대 (from: 며칠 늦게 붙는지) — 둘째부터 협공 +30%씩, 적은 하루에 하나만 침
+export function fieldOdds(s, grid, u, t, pals = []) {
   const one = (x, y) => {
     const a = unitStats(s, x), d = unitStats(s, y), g = gensOf(s, x.gens), yg = gensOf(s, y.gens), tr = grid.terrain[y.tile];
     const tb = (big) => (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(g, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(g, '산악') : 0) + (big ? t14(g, '추격') : t14(g, '돌격') + rm(s, x.nation, 'under')) + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, y.tile).snow >= 0.5 ? t14(g, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(g, '화공') : 0) + (weatherAt(s, grid, y.tile) !== 'clear' ? t14(g, '천기') : 0) + cardHit(s, grid, x, y)) * (mazeOn(s, x, x.tile) ? 0.8 : 1) / (1 - t14(g, '위압')) / (1 + t14(yg, '매복'));
     const camp = (s.forts || []).some((f) => f.tile === y.tile && f.kind === 'camp' && f.owner === y.nation && !f.left);
     return { k: ((x.siege ? 0.8 : 1) * 0.03 * (a.atk / d.def) * afloat(s, grid, x) * (x.atkB || 1) * (camp ? 0.7 : 1) * (y.siege ? 1.35 : 1)) / (DEF14[tr] || 1) / afloat(s, grid, y), tb, back: 0.012 * (d.atk / a.def) * (1 - t14(g, '노련')) / (1 + t14(g, '매복')), calm: 1 - t14(yg, '고무') };
   };
-  const A = one(u, t), B = one(t, u); let a = u.troops, b = t.troops, ma = u.morale, mb = t.outlaw ? 100 : t.morale, day = 0;
+  const U = [u, ...pals].map((x) => ({ u: x, A: one(x, t), B: one(t, x), n: x.troops, m: x.morale, from: x.from || 0 })), start = U.reduce((q, x) => q + x.n, 0); let b = t.troops, mb = t.outlaw ? 100 : t.morale, day = 0;
   const down = (n, m, x) => n <= 300 || (m <= 5 && !x.outlaw && !(x.nation === s.playerId && n >= (x.max || x.troops) * 0.5));
-  while (day < 60 && !down(a, ma, u) && !down(b, mb, t)) {
-    day++; const x = a * A.k * A.tb(a > b) * (0.6 + ma / 250), y = b * B.k * B.tb(b > a) * (0.6 + mb / 250), a0 = a, b0 = b;
-    b -= x + a0 * B.back; a -= y + b0 * A.back; mb -= (x / Math.max(1, b0)) * 60 * A.calm - 1; ma -= (y / Math.max(1, a0)) * 60 * B.calm - 1; if (t.outlaw) mb = 100;
+  while (day < 60 && !down(b, mb, t)) {
+    const live = U.filter((x) => !down(x.n, x.m, x.u)), on = live.filter((x) => x.from <= day); if (!live.length) break; day++; if (!on.length) continue;
+    const b0 = b, hit = on[0], n0 = hit.n, pin = 1 + 0.3 * (on.length - 1), x = on.reduce((q, v) => q + v.n * v.A.k * v.A.tb(v.n > b0) * (0.6 + v.m / 250), 0) * pin, y = b0 * hit.B.k * hit.B.tb(b0 > n0) * (0.6 + mb / 250);
+    b -= x + n0 * hit.B.back; mb -= (x / Math.max(1, b0)) * 60 * hit.A.calm + (on.length > 1 ? 5 : 0) - 1; if (t.outlaw) mb = 100;
+    for (const v of on) v.n -= (v === hit ? y : 0) + (b0 * v.A.back) / on.length;
+    hit.m -= (y / Math.max(1, n0)) * 60 * hit.B.calm - 1;
   }
-  const win = down(b, mb, t) && !down(a, ma, u), lose = down(a, ma, u), left = Math.max(0, a) / u.troops;
-  return { days: win ? day : null, left: Math.max(0, a), loss: u.troops - Math.max(0, a), start: u.troops, g: win ? (left > 0.75 ? 'good' : left > 0.55 ? 'fair' : 'hard') : lose ? 'no' : 'hard' };
+  const lose = U.every((x) => down(x.n, x.m, x.u)), win = down(b, mb, t) && !lose, a = U.reduce((q, x) => q + Math.max(0, x.n), 0), left = a / Math.max(1, start);
+  return { days: win ? Math.max(1, day - (u.from || 0)) : null, left: a, loss: start - a, start, g: win ? (left > 0.75 ? 'good' : left > 0.55 ? 'fair' : 'hard') : lose ? 'no' : 'hard' };
+}
+// 같은 적 부대를 치러 가거나 곁에 붙어 있는 내 부대까지 셈한 들판 승산
+export function foeOdds(s, grid, u, t) {
+  const far = (x) => Math.max(1, Math.round(grid.dist(x.tile, t.tile) / (grid.k || 1))), L = [u, ...s.units.filter((x) => x.id !== u.id && x.nation === u.nation && !x.routed && !x.scout && x.troops > 300 && (x.order?.kind === 'unit' ? x.order.id === t.id && far(x) <= far(u) + 6 : grid.dist(x.tile, t.tile) <= 1 && x.order?.kind !== 'castle')).slice(0, 5)], first = Math.min(...L.map(far));
+  const [me, ...pals] = L.map((x) => ({ ...x, from: far(x) - first })), od = fieldOdds(s, grid, me, t, pals); return od && { ...od, pals: pals.length };
 }
 // 이 부대와, 같은 성을 치고 있거나 치러 가는 내 부대들 (열흘 넘게 늦게 닿을 부대는 뺌). from: 맨 먼저 닿는 부대보다 며칠 늦게 붙는지
 export function party(s, grid, u, c) {
@@ -97,7 +105,7 @@ export function party(s, grid, u, c) {
 }
 // 지도 꼬리표·안내에 쓰는 승산: 고른 부대와, 같은 목표로 가는 내 부대를 함께 셈
 export function oddsFor(s, grid, u, kind, id) {
-  if (kind === 'unit') { const t = s.units.find((x) => x.id === id); return t ? fieldOdds(s, grid, u, t) : null; }
+  if (kind === 'unit') { const t = s.units.find((x) => x.id === id); return t ? foeOdds(s, grid, u, t) : null; }
   const c = s.castles[id]; if (!c || !enemy(s, u.nation, c.owner)) return null;
   const us = party(s, grid, u, c), r = siegeOdds(s, grid, us, c); return r && { ...r, pals: us.length - 1 };
 }
@@ -145,7 +153,7 @@ export function strikeFrom(s, grid, m, kind, id, keep = null, roomy = false, eng
   const T = kind === 'castle' ? s.castles[id] : s.units.find((x) => x.id === id), gs = bestGens(s, m, 3); if (!T || !gs.length) return null;
   const n = Math.floor(Math.min(commandCap(s, gs), m.troops - keep) / 1000) * 1000; if (n < 1000) return null;
   const path = findPath(s, grid, m.tile, T.tile, m.owner, !!m.port); if (!path) return null;
-  const u = { ...wouldBe(s, m, gs, n), id: -1 }, od = kind === 'castle' ? siegeOdds(s, grid, party(s, grid, eng ? { ...u, siege: true } : u, T), T) : fieldOdds(s, grid, u, T);
+  const u = { ...wouldBe(s, m, gs, n), id: -1 }, od = kind === 'castle' ? siegeOdds(s, grid, party(s, grid, eng ? { ...u, siege: true } : u, T), T) : foeOdds(s, grid, u, T);
   return od && { m, n, od, days: pathDays(s, grid, u, path) };
 }
 // 이 목표를 치러 가기 가장 나은 내 성 (가까운 성 다섯 가운데 셋까지 견줌). 갈 만한 성이 없으면 null

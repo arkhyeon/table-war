@@ -7,7 +7,7 @@ import { log } from './hex14.js';
 import { powerOf, pactOf, makePact, relOf, addRel, bordering } from './hex14gov.js';
 
 const LOYAL = 60, LAST = 24, REST = 18;
-export const inLeague = (s, nid) => !!s.league?.members.includes(nid) || (s.final?.stage === 'war' && s.final.ids.includes(nid)); // 천하 결전(hex14final)도 연합
+export const inLeague = (s, nid) => !!s.league?.members.includes(nid) || (s.final?.stage === 'war' && !s.final.boss && s.final.ids.includes(nid)); // 천하 결전(hex14final)도 연합
 
 export function leagueTurn(s, grid) {
   const me = s.playerId, my = s.nations[me];

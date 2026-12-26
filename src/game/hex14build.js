@@ -163,21 +163,26 @@ export function buildTurn(s, grid, redistrict) {
 export function buildPlan(s, grid, nid, threat = () => 0) {
   const n = s.nations[nid], K = grid.k || 1, mine = s.castles.filter((c) => c.owner === nid && !c.founding), foes = s.castles.filter((c) => c.owner !== nid && c.owner !== null && enemy(s, nid, c.owner)), out = [];
   if (!mine.length) return out;
-  const eat = foodUse(s, nid), make = mine.reduce((a, c) => a + foodMake(s, c), 0), hungry = n.food < (eat - make) * 14 ? 1.8 : make > eat * 0.7 ? 0.35 : 0.8;
+  const eat = foodUse(s, nid); let make = mine.reduce((a, c) => a + foodMake(s, c) + (c.build?.type === 'farmland' ? 1200 : 0), 0); const need = () => (n.food < (eat - make) * 14 ? 1.8 : make > eat * 0.7 ? 0.35 : 0.8); let hungry = need();
   const stay = new Map(); for (const g of Object.values(s.generals)) if (g.nation === nid && g.status === 'active' && g.castle != null) stay.set(g.castle, (stay.get(g.castle) || 0) + 1);
   const school = mine.some((c) => lv(c, 'academy') > 0 || c.build?.type === 'academy'), war = s.units.some((u) => u.nation === nid && !u.transfer) ? 1.15 : 1;
-  for (const c of mine) {
-    if (c.build || usedSlots(c) >= slotsOf(c)) continue;
+  const pick = (c) => {
     const near = foes.length ? Math.min(...foes.map((f) => grid.dist(f.tile, c.tile))) / K : 99, th = threat(c), front = th > 0 ? 1 : near <= 8 ? 0.8 : near <= 14 ? 0.35 : 0.05, g = stay.get(c.id) || 0, cap = c.capital ? 1 : 0;
     const V = c.kind === 'pass' ? { wall: 700 + 1100 * front, clinic: 1100 * front } : {
       market: goldOf(s, c) * 0.17 + 300, farmland: 900 * hungry, barracks: 1150 * war,
-      wall: 1350 * front * (cap ? 1.2 : 1), clinic: 1050 * front, station: 260 + 260 * cap + 200 * front,
+      wall: 1350 * front * (cap ? 1.2 : 1), clinic: 1050 * front, station: (260 + 260 * cap + 200 * front) * (mine.length >= 3 ? 1 : 0.4),
       academy: 190 * Math.min(6, g) * (school && !lv(c, 'academy') ? 0.6 : 1) + (cap && !school && mine.length >= 4 ? 500 : 0), shipyard: c.port ? 330 + (foes.some((f) => f.port && grid.dist(f.tile, c.tile) <= 14 * K) ? 350 : 0) : 0 };
     let best = null;
     for (const k in V) { if (!V[k] || lv(c, k) >= BMAX || (BUILDINGS[k].port && !c.port)) continue; const cost = buildCost(s, c, k), v = (V[k] * (c.perk === k ? 1.5 : 1) * (lv(c, k) === 2 ? 1.5 : lv(c, k) === 1 ? 1.2 : 1)) / cost; if (!best || v > best.v) best = { c, k, v, cost }; }
-    if (best) out.push(best);
+    return best;
+  };
+  // 이득이 큰 곳부터 하나씩: 둔전을 고르면 그만큼 병량이 는 것으로 치고 남은 도시를 다시 봄 (배고프다고 온 나라에 둔전만 짓지 않게)
+  let L = mine.filter((c) => !c.build && usedSlots(c) < slotsOf(c)).map(pick).filter(Boolean).sort((a, b) => b.v - a.v);
+  while (L.length) {
+    const p = L.shift(); out.push(p); if (p.k !== 'farmland') continue;
+    make += 1200 * (p.c.perk === 'farmland' ? 1.5 : 1); const h = need(); if (h !== hungry) { hungry = h; L = L.map((q) => pick(q.c)).filter(Boolean).sort((a, b) => b.v - a.v); }
   }
-  return out.sort((a, b) => b.v - a.v);
+  return out;
 }
 // 추천대로 한꺼번에: 금을 reserve만큼 남기고 이득이 큰 곳부터
 export function buildAll(s, grid, nid, reserve = 10000, maxN = 99, threat) {

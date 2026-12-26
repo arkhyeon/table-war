@@ -72,8 +72,15 @@ export function meritTurn(s) {
 }
 
 // 후보 3가지: 올리기(가진 특성 한 단계)와 새 특성을 섞어서
+// 장수에게 어울리는 특성일수록 잘 나옴: 싸움(무력·통솔)과 살림(지력·정치) 가운데 어느 쪽이 높은가 — 문관에게 「기마·돌격」만 권하지 않게
+const WIT = new Set(['책략', '천기', '매복', '화공', '보좌', '공병']); // 싸움터의 꾀: 지력이 높으면 문관에게도 어울림
+export function traitFit(g, k) {
+  const d = ((g.war || 0) + (g.lead || 0) - (g.intel || 0) - (g.pol || 0)) / 80, cl = (v) => Math.max(0.2, Math.min(1.6, v));
+  if (WIT.has(k)) return Math.max(cl(1 + d), (g.intel || 0) >= 75 ? 1.3 : 0.2);
+  return cl(T14[k].cat === 'mil' ? 1 + d : 1 - d);
+}
 export function meritOptions(s, g, rng) {
-  const W = s.traitW || {};
+  const W0 = s.traitW || {}, W = Object.fromEntries(ALL.map((k) => [k, (W0[k] ?? 1) * traitFit(g, k)]));
   const own = g.traits || [];
   const opts = [];
   const ups = own.filter(([, t]) => t < 3).map(([k, t]) => [k, t + 1, true]);

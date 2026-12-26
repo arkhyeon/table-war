@@ -2,6 +2,8 @@
 import { fmtGold } from './format.js';
 import { log } from './hex14.js';
 import { rm } from './hex14mod.js';
+import { goldOf, foodUse, volOf, MARKET } from './hex14gov.js';
+import { usedSlots, slotsOf } from './hex14build.js';
 
 export const POLICIES = {
   commerce: { name: '상업 장려', icon: '🏪', desc: '금 수입 +20%' },
@@ -39,6 +41,17 @@ export function dropPolicy(s, nid, k) {
   const n = s.nations[nid];
   n.policies = (n.policies || []).filter((x) => x !== k);
   return { ok: true, msg: `「${POLICIES[k].name}」을(를) 거두었습니다.` };
+}
+
+// 추천: 정책마다 한 순에 얼마나 이득인지(금으로 어림) — 유지비를 넘는 것만, 큰 것부터 [{ k, v }]
+export function policyTips(s, nid) {
+  const mine = s.castles.filter((c) => c.owner === nid && c.kind !== 'pass'), gold = mine.reduce((a, c) => a + goldOf(s, c), 0), vol = mine.reduce((a, c) => a + volOf(s, c), 0), use = foodUse(s, nid), n = s.nations[nid];
+  const all = mine.reduce((a, c) => a + c.troops, 0), out = s.units.filter((u) => u.nation === nid).reduce((a, u) => a + u.troops, 0), field = Math.max(out, (all + out) * 0.3) / 1000, room = mine.reduce((a, c) => a + Math.max(0, slotsOf(c) - usedSlots(c)), 0), gens = Object.values(s.generals).filter((g) => g.nation === nid && g.status === 'active').length;
+  const V = {
+    commerce: gold * 0.2, conscript: vol * 1.5 + gold * 0.05, military: field * 55, farming: ((use * 0.5) / MARKET.buy) * (n.food < use * 14 ? 1.5 : n.food > use * 40 ? 0.3 : 0.8),
+    fortify: Math.min(room, mine.length) * 450, talent: gens * 120, post: field * 20, relief: mine.length * 60, navy: mine.filter((c) => c.port).length * 60,
+  };
+  return Object.entries(V).filter(([k, v]) => !hasPolicy(s, nid, k) && v > (rm(s, nid, 'law') ? 0 : POLICY_UPKEEP * 1.4)).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
 }
 
 // 컴퓨터: 칸이 비고 금이 있으면 처지에 맞는 정책

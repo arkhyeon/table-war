@@ -1,5 +1,6 @@
 // ───────── 삼국지14식 모드: 컴퓨터 나라 (전략 고르기·출진·공성·요격·귀환) ─────────
 import { inLeague } from './hex14league.js';
+import { bossFocus, bossGoal } from './hex14boss.js';
 import { guardOk, guardsOf } from './hex14guard.js';
 import { foodUse, HARVEST_MONTH, powerOf, trade, pactOf, propose, renewPact, hegemonOf, bordering } from './hex14gov.js';
 import { aiBuild, aiForts } from './hex14build.js';
@@ -60,6 +61,12 @@ function foeCastleNear(s, grid, nid, c, r) {
   const L = nearList(s, grid), ids = L.ids[c.id], ds = L.ds[c.id];
   let m = 0;
   for (let k = 0; k < ids.length && ds[k] <= r; k++) { const x = s.castles[ids[k]]; if (x.owner !== null && x.owner >= 0 && x.owner !== nid && enemy(s, nid, x.owner)) m = Math.max(m, x.troops); }
+  return m;
+}
+// 그 성에서 r칸 안에 있는 이 나라들(ids)의 성 가운데 가장 센 수비병
+function heldNear(s, grid, c, r, who) {
+  const L = nearList(s, grid), ids = L.ids[c.id], ds = L.ds[c.id]; let m = 0; if (!ids) return 0;
+  for (let k = 0; k < ids.length && ds[k] <= r; k++) { const x = s.castles[ids[k]]; if (who.has(x.owner)) m = Math.max(m, x.troops); }
   return m;
 }
 // 그 성에서 r칸 안에 칠 수 있는 성(적 나라·빈 성)이 있나 — 전선 성 가리기
@@ -291,7 +298,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   const leaderStall = !scope && s.turn - (n.stallSince ?? s.turn) >= 24 && n.strat !== 'blitz' && s.turn - (n.stratAt || 0) >= 12; // 정체한 1등은 결전을 고를 수 있게 다시 생각
   if (!scope && (!n.strat || leaderStall || s.turn - (n.stratAt || 0) >= 36 || Math.abs(citiesOf(s, nid) - (n.stratCities ?? 0)) >= 3)) {
     chooseStrategy(s, grid, nid);
-    if (inLeague(s, nid)) { n.strat = 'coalition'; n.focus = s.playerId; }
+    const aimed = bossFocus(s, nid) ?? (inLeague(s, nid) ? s.playerId : null); if (aimed !== null) { n.strat = 'coalition'; n.focus = aimed; }
     n.stratCities = citiesOf(s, nid);
   }
   const P = STRATS[(!scope && n.strat) || 'expand'];
@@ -300,6 +307,9 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   if (!scope) { const cc = citiesOf(s, nid); if (n.lastCities === undefined || cc > n.lastCities) n.stallSince = s.turn; n.lastCities = cc; }
   const rng = makeRng(`ai:${s.seed}:${s.turn}:${nid}`);
   const inScope = (c) => !scope || scope.cities.has(c.id);
+  // 지킴이 병력: 도읍은 나라 힘의 6%(6천~3만), 큰 속국이나 곧 약조가 끝날 나라의 센 성이 곁에 있으면 그 3할 — 등을 보이고 나갔다가 빈 성을 내주지 않게
+  const pow0 = !scope && smart(s, nid) ? powerOf(s, nid) : 0, sly = new Set(pow0 ? (s.pacts || []).filter((p) => (p.a === nid || p.b === nid) && (p.type === 'vassal' ? p.a === nid && powerOf(s, p.b) >= pow0 * 0.25 : p.until - s.turn <= 4)).map((p) => (p.a === nid ? p.b : p.a)) : []);
+  const keepOf = (c) => (pow0 ? Math.max(c.capital ? Math.min(30000, Math.max(6000, pow0 * 0.06)) : 0, sly.size ? Math.min(c.troops * 0.5, heldNear(s, grid, c, 7 * grid.k, sly) * 0.3) : 0) : 0);
   const mine = s.castles.filter((c) => c.owner === nid && inScope(c));
   const myUnits = s.units.filter((u) => u.nation === nid && (scope ? u.corps === scope.corps : !u.corps || n.id !== s.playerId || s.spectator));
   const mark = (u) => { if (scope) u.corps = scope.corps; return u; };
@@ -382,7 +392,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       const c = s.castles[o.from], x = s.castles[o.to];
       if (!c || !x || c.owner !== nid || !enemy(s, nid, x.owner)) continue;
       const gids = o.gids.filter((g) => s.generals[g]?.castle === c.id && s.generals[g].status === 'active');
-      const amt = Math.floor(Math.min(o.troops, c.troops - Math.max(2500, threatNear(s, grid, c) * 0.9)) / 1000) * 1000;
+      const amt = Math.floor(Math.min(o.troops, c.troops - Math.max(2500, threatNear(s, grid, c) * 0.9, keepOf(c))) / 1000) * 1000;
       if (!gids.length || amt < 4000) continue;
       const r = sortie(s, grid, c.id, gids, Math.min(amt, commandCap(s, gids)));
       if (r.ok) order(s, grid, mark(r.unit), 'castle', x.id);
@@ -421,7 +431,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     const donors = mine.filter((d) => d !== c && threatNear(s, grid, d) === 0 && grid.dist(d.tile, c.tile) <= 10 * grid.k).sort((a, b) => grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile));
     for (const d of donors) {
       if (need < 1000) break;
-      const give = Math.floor(Math.min(need, d.troops - Math.max(4000, d.troops * 0.55)) / 1000) * 1000;
+      const give = Math.floor(Math.min(need, d.troops - Math.max(4000, d.troops * 0.55, keepOf(d))) / 1000) * 1000;
       if (give >= 1000 && sendTroops(s, grid, d.id, c.id, give).ok) need -= give;
     }
   }
@@ -432,7 +442,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     const from = mine.filter((d) => d !== c && threatNear(s, grid, d) === 0 && grid.dist(d.tile, c.tile) <= 14 * grid.k && Object.values(s.generals).some((g) => g.castle === d.id && g.status === 'active')).sort((a, b) => b.troops - a.troops)[0];
     if (!from) continue;
     const gs = fighters(s, from).slice(0, 3).map((g) => g.id);
-    const amt = Math.floor(Math.min(commandCap(s, gs), from.troops - 3000) / 1000) * 1000;
+    const amt = Math.floor(Math.min(commandCap(s, gs), from.troops - Math.max(3000, keepOf(from))) / 1000) * 1000;
     if (amt < sieger.troops * 1.2) continue;
     const r = sortie(s, grid, from.id, gs, amt);
     if (r.ok) order(s, grid, mark(r.unit), 'unit', sieger.id);
@@ -447,7 +457,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       if (c.kind === 'pass' || stages.includes(c) || threatNear(s, grid, c) > 0 || (s.convoys || []).some((v) => v.from === c.id)) continue;
       const cap = c.pop * 250;
       if (c.troops < cap * 0.75) continue;
-      const keep = Math.max(2500, cap * 0.35, foeCastleNear(s, grid, nid, c, 7 * grid.k) * 0.35);
+      const keep = Math.max(2500, cap * 0.35, foeCastleNear(s, grid, nid, c, 7 * grid.k) * 0.35, keepOf(c));
       const amt = Math.floor((c.troops - keep) / 1000) * 1000;
       const to = stages.filter((x) => roomOf(x, s) >= 3000 && grid.dist(x.tile, c.tile) <= 22 * grid.k).sort((a, b) => grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile))[0];
       if (to && amt >= 2000) sendTroops(s, grid, c.id, to.id, Math.min(amt, Math.floor(roomOf(to, s) / 1000) * 1000));
@@ -464,7 +474,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       if (c === stage || threatNear(s, grid, c) > 0 || (s.convoys || []).some((v) => v.from === c.id)) continue;
       const foeNear = s.castles.filter((x) => x.owner !== null && x.owner >= 0 && x.owner !== nid && enemy(s, nid, x.owner) && grid.dist(x.tile, c.tile) <= 8 * grid.k).reduce((a, x) => Math.max(a, x.troops), 0);
       // 병력이 넘치면(물량) 뒤쪽 성에 쌓아 두지 않고 더 멀리서도 앞으로 보냄
-      const extra = Math.floor((c.troops - Math.max(4000, c.troops * P.reserve * (1 - 0.5 * agg), foeNear * 0.6)) / 1000) * 1000;
+      const extra = Math.floor((c.troops - Math.max(4000, c.troops * P.reserve * (1 - 0.5 * agg), foeNear * 0.6, keepOf(c))) / 1000) * 1000;
       if (extra >= 3000 && grid.dist(c.tile, stage.tile) <= (18 + 20 * agg) * grid.k) sendTroops(s, grid, c.id, stage.id, extra);
     }
   }
@@ -477,7 +487,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     if (front.length) {
       const room = new Map(front.map((f) => [f.id, roomOf(f, s) - (s.convoys || []).filter((v) => v.to === f.id).reduce((a, v) => a + v.troops, 0)]));
       const rear = mine.filter((c) => !isFront(c) && !(s.convoys || []).some((v) => v.from === c.id))
-        .map((c) => [c, Math.floor((c.troops - Math.max(3000, c.troops * 0.15)) / 1000) * 1000]).filter(([, x]) => x >= 3000)
+        .map((c) => [c, Math.floor((c.troops - Math.max(3000, c.troops * 0.15, keepOf(c))) / 1000) * 1000]).filter(([, x]) => x >= 3000)
         .sort((a, b) => b[1] - a[1]).slice(0, 12);
       for (const [c, extra] of rear) {
         const to = front.filter((f) => room.get(f.id) >= 3000).sort((a, b) => grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile))[0];
@@ -493,7 +503,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     if (nUnits() >= maxUnits) break;
     if (!scope && n.ops?.some((o) => o.from === c.id)) continue;
     const foeCastle = foeCastleNear(s, grid, nid, c, 8 * grid.k);
-    const reserve = Math.max(2500, c.troops * P.reserve * (smart(s, nid) ? 0.45 : 0.8) * (1 - 0.5 * agg), foeCastle * 0.3 * (1 - 0.5 * agg)) + threatNear(s, grid, c) * 0.7;
+    const reserve = Math.max(2500, c.troops * P.reserve * (smart(s, nid) ? 0.45 : 0.8) * (1 - 0.5 * agg), foeCastle * 0.3 * (1 - 0.5 * agg), keepOf(c)) + threatNear(s, grid, c) * 0.7;
     const spare = c.troops - reserve;
     if (spare < 4000) continue;
     const gs = fighters(s, c);
@@ -520,7 +530,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       const gs = fighters(s, c);
       if (!gs.length) continue;
       const foeCastle = foeCastleNear(s, grid, nid, c, 8 * grid.k);
-      const spare = Math.floor((c.troops - Math.max(2500, c.troops * P.reserve * 0.8 * (1 - 0.5 * agg), foeCastle * 0.4 * (1 - 0.5 * agg), th * 1.2)) / 1000) * 1000;
+      const spare = Math.floor((c.troops - Math.max(2500, c.troops * P.reserve * 0.8 * (1 - 0.5 * agg), foeCastle * 0.4 * (1 - 0.5 * agg), th * 1.2, keepOf(c))) / 1000) * 1000;
       const gids = gs.slice(0, Math.min(3, gs.length)).map((g) => g.id);
       const troops = Math.min(commandCap(s, gids), spare);
       if (troops >= 5000) ready.push({ c, gids, troops });
@@ -531,7 +541,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       let ops = 1 + Math.round(2 * agg); // 병력이 넘치면 한 순에 여러 곳을 동시에 침
       // 빈 성(중립)도 합동으로 침 — 수비가 센 빈 성은 작은 나라 부대 하나로는 못 넘어 지역사에서 빈 성이 수백 순 남았음
       const cands = s.castles.filter((x) => x.kind !== 'pass' && (x.owner === null || (x.owner >= 0 && x.owner !== nid && enemy(s, nid, x.owner))) && frontier(s, grid, nid, x) <= 12 * grid.k)
-        .filter((x) => !spared(s, nid, x.owner) && (wars.size < 3 || wars.has(x.owner) || x.owner === focus))
+        .filter((x) => !spared(s, nid, x.owner) && !bossGoal(s, nid, x.id) && (wars.size < 3 || wars.has(x.owner) || x.owner === focus))
         .sort((a, b) => (b.owner === focus) - (a.owner === focus) || a.troops - b.troops);
       for (const x of cands.slice(0, 4 + Math.round(4 * agg))) {
         if (ops <= 0 || ready.length < 2) break;
@@ -556,12 +566,12 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   //      (병력을 쌓아 두기만 하지 않고 압박 — 공성병기는 성 앞에서 만들고, 병력이 30% 아래로 떨어지면 돌아옴)
   //      병력이 넘치면(물량) 힘이 비슷해도 하고, 동시에 더 많은 곳을 갉아먹음
   if (!scope && focus !== null && focus !== undefined && s.nations[focus]?.alive && powerOf(s, nid) >= powerOf(s, focus) * (1.8 - 0.8 * agg) && nUnits() < maxUnits * 1.5) {
-    const targets = s.castles.filter((x) => x.owner === focus && frontier(s, grid, nid, x) <= 12 * grid.k && !s.units.some((u) => u.nation === nid && u.order?.kind === 'castle' && u.order.id === x.id)).sort((a, b) => a.troops - b.troops).slice(0, 2 + Math.round(2 * agg));
+    const targets = s.castles.filter((x) => x.owner === focus && !bossGoal(s, nid, x.id) && frontier(s, grid, nid, x) <= 12 * grid.k && !s.units.some((u) => u.nation === nid && u.order?.kind === 'castle' && u.order.id === x.id)).sort((a, b) => a.troops - b.troops).slice(0, 2 + Math.round(2 * agg));
     for (const x of targets) {
       const from = mine.filter((c) => threatNear(s, grid, c) === 0 && fighters(s, c).length && grid.dist(c.tile, x.tile) <= 12 * grid.k).sort((a, b) => b.troops - a.troops)[0];
       if (!from) continue;
       const gids = fighters(s, from).slice(0, 2).map((g) => g.id);
-      const amt = Math.floor(Math.min(commandCap(s, gids), from.troops - Math.max(3000, from.troops * 0.3)) / 1000) * 1000;
+      const amt = Math.floor(Math.min(commandCap(s, gids), from.troops - Math.max(3000, from.troops * 0.3, keepOf(from))) / 1000) * 1000;
       if (amt < Math.max(6000, x.troops * 0.8)) continue;
       const r = sortie(s, grid, from.id, gids, amt);
       if (r.ok) { r.unit.harass = true; order(s, grid, mark(r.unit), 'castle', x.id); }
@@ -601,7 +611,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   const hubs = mine.filter((c) => Object.values(s.generals).some((g) => g.castle === c.id && g.status === 'active') && !besieged(s, grid, c));
   for (const c of mine) {
     if (hubs.includes(c) || threatNear(s, grid, c) > 0) continue;
-    const extra = c.troops - 1500;
+    const extra = c.troops - Math.max(1500, keepOf(c)); // 장수가 모두 싸우러 나간 도읍도 비우지 않음
     if (extra < 1000) continue;
     const to = hubs.map((h) => [h, grid.dist(h.tile, c.tile)]).filter(([, d]) => d <= 12 * grid.k).sort((a, b) => a[1] - b[1])[0];
     if (!to) continue;
@@ -670,7 +680,7 @@ function overseas(s, grid, nid, n, mine, mark) {
   const R = 70 * grid.k, lim = strong ? 1.0 : 0.7;
   const pw = new Map(); const pOf = (x) => { if (!pw.has(x)) pw.set(x, powerOf(s, x)); return pw.get(x); };
   const cands = s.castles.filter((x) => x.kind !== 'pass' && !home.has(comp[x.tile]) && (x.owner === null || (x.owner >= 0 && x.owner !== nid && enemy(s, nid, x.owner) && !s.nations[x.owner]?.outlaw && pOf(x.owner) < myP * lim))
-    && !spared(s, nid, x.owner) && !s.units.some((u) => u.nation === nid && u.order?.kind === 'castle' && u.order.id === x.id));
+    && !spared(s, nid, x.owner) && !bossGoal(s, nid, x.id) && !s.units.some((u) => u.nation === nid && u.order?.kind === 'castle' && u.order.id === x.id));
   if (!cands.length) return;
   // 가까운 항구 넷까지 모아 수비의 1.5배(성벽)×1.3배를 넘으면 출항
   let best = null;
@@ -721,6 +731,7 @@ function pickTarget(s, grid, nid, from, troops, P = STRATS.expand, focus = null,
   for (const c of s.castles) {
     if (!enemy(s, nid, c.owner)) continue;
     if (only && !only.has(c.id)) continue; // 군단은 맡은 성 되찾기만
+    if (bossGoal(s, nid, c.id)) continue;
     // 처음 석 달(9순)은 플레이어 도시를 먼저 노리지 않음 (작은 나라도 숨 돌릴 틈)
     if (spared(s, nid, c.owner)) continue;
     const neutral = c.owner === null || c.owner === -1;

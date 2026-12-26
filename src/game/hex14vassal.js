@@ -47,7 +47,7 @@ export function vassalChance(s, a, b, grid = null) {
 }
 // a가 b(더 센 나라)에게 속국으로 받아 달라고 청할 때
 export function protectChance(s, a, b) {
-  if (lordOf(s, a) !== null) return 0;
+  if (lordOf(s, a) !== null || (s.final?.boss && shut(s, a, b))) return 0;
   const r = ratio(s, a, b);
   if (r < 2) return 0;
   return Math.max(0.1, Math.min(0.95, 0.5 + (relOf(s, a, b) - 30) / 100));
@@ -69,7 +69,7 @@ export function absorb(s, a, b) {
   for (let t = 0; t < s.owner.length; t++) if (s.owner[t] === b) s.owner[t] = a;
   for (const g of Object.values(s.generals)) {
     if (g.nation !== b || (g.status !== 'active' && g.status !== 'prisoner')) continue;
-    if (g.status === 'active') { g.nation = a; if (g.ruler) g.ruler = undefined; }
+    if (g.status === 'active') { g.nation = a; g.meritAt = g.merit || 0; if (g.ruler) g.ruler = undefined; } // meritAt: 우리 편이 되기 전의 공 (으뜸 공신을 셀 때 뺌)
   }
   for (const u of s.units) if (u.nation === b) { u.nation = a; u.order = null; u.path = []; u.queue = []; }
   for (const f of s.forts || []) if (f.owner === b) f.owner = a;

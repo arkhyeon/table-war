@@ -239,6 +239,7 @@ export function renewPact(s, a, b, rng = Math.random) {
   return { ok: true, msg: `${s.nations[b].name}이(가) 연장을 거절했습니다.` };
 }
 export function propose(s, a, b, type, rng = Math.random) {
+  if (s.final?.boss && shut(s, a, b)) return { ok: false, msg: a === s.playerId ? '천하를 걸고 싸우는 중이라 사신을 받지 않습니다.' : '' };
   if (pactOf(s, a, b)) return { ok: false, msg: '이미 맺은 약조가 있습니다.' };
   if (s.noPact > s.turn) return { ok: false, msg: `천하가 어지러워 ${s.noPact - s.turn}순 동안 약조를 맺을 수 없습니다.` }; // 고비 「천하 대란」
   if ((a === s.playerId || b === s.playerId) && pactFull(s)) return { ok: false, msg: `난세 도전에서는 약조를 ${pactMax(s)}곳까지만 맺을 수 있습니다.` };

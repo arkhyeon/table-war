@@ -14,6 +14,7 @@ export const ACHIEVEMENTS = [
   { id: 'emperor', icon: '👑', name: '황제', desc: '속국 3곳 이상을 거느린 채 승리', ok: (s) => won(s) && vassalsOf(s, s.playerId).length >= 3 },
   { id: 'veteran', icon: '🎖️', name: '백전노장', desc: '한 판에서 성 50곳 함락', ok: (s) => (s.tally?.cap || 0) >= 50 },
   { id: 'final', icon: '⚔️', name: '천하 결전', desc: '남은 나라가 모두 뭉친 결전에서 맹주의 도읍을 빼앗아 승리', ok: (s) => won(s) && !!s.finalWon },
+  { id: 'boss', icon: '🤝', name: '토벌 연합의 맹주', desc: '이웃들을 이끌고 천하에서 가장 센 나라를 무너뜨려 승리', ok: (s) => won(s) && !!s.over?.boss && !s.over.even },
   { id: 'early', icon: '⏳', name: '단숨에', desc: '난세 도전에서 마지막 결전을 앞당겨 승리', ok: (s) => won(s) && !!s.rogue?.end },
   { id: 'nofog', icon: '🌫️', name: '안개 속 승리', desc: '지도 전체 공개를 끄고 승리', ok: (s) => won(s) && s.opts?.revealMap === false },
   { id: 'rogue1', icon: '🎲', name: '난세를 넘다', desc: '난세 도전에서 처음으로 승리', ok: (s) => won(s) && !!s.rogue },
@@ -48,8 +49,10 @@ export function scoreOf(s) {
     add(`성 ${n}/${all}곳`, (n / all) * 1500);
     add(`함락 ${s.tally?.cap || 0}번`, Math.min(500, (s.tally?.cap || 0) * 5));
     add(`일기토 ${s.tally?.duel || 0}승`, (s.tally?.duel || 0) * 20);
-    add('천하통일', w ? 1500 : 0);
+    add('천하통일', w && !s.over.boss ? 1500 : 0);
+    add('천하 제패', w && s.over.boss ? 1200 : 0);
     add('천하 결전 승리', w && s.finalWon ? 500 : 0);
+    add(s.over?.even ? '맞수 격파' : '토벌 성공', w && s.over.boss ? 300 : 0);
     add(`${s.turn}순 만에`, w ? Math.max(0, 400 - s.turn) * 4 : 0);
   }
   const mult = s.rogue ? 1 + 0.25 * (s.rogue.lv - 1) : { easy: 0.8, hard: 1.3 }[s.opts?.difficulty] || 1;
@@ -75,6 +78,6 @@ export function settle(s) {
     meta.done = [...meta.done, id].slice(-60);
     save(META, meta);
   }
-  const heroes = Object.values(s.generals).filter((g) => (g.nation === s.playerId || g.exOf === s.playerId) && g.merit > 0).sort((a, b) => b.merit - a.merit).slice(0, 3).map((g) => g.id);
+  const heroes = Object.values(s.generals).filter((g) => (g.nation === s.playerId || g.exOf === s.playerId) && g.merit > (g.meritAt || 0)).sort((a, b) => b.merit - (b.meritAt || 0) - a.merit + (a.meritAt || 0)).slice(0, 3).map((g) => g.id);
   return { ...sc, win: w, fame: [f0, f0 + gain], unlocks: UNLOCKS.filter((u) => u.fame > f0 && u.fame <= f0 + gain).map((u) => [u.icon, u.name, u.kind, u.desc]), news: news.map((a) => a.id), record, best: old?.score || 0, heroes };
 }

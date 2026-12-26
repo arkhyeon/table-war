@@ -3,31 +3,41 @@ import { powerOf } from '../game/hex14gov.js';
 import { fmtTroops } from '../game/format.js';
 import { fixJosa } from '../game/josa.js';
 
-// 천하 결전 상태 줄: 남은 순 · 맹주의 도읍. 누르면 자세히 (난세 도전의 상태 줄과 같은 자리·같은 모양)
+// 천하 결전·토벌 연합 상태 줄: 남은 순 · 빼앗을 성. 누르면 자세히 (난세 도전의 상태 줄과 같은 자리·같은 모양)
 export default function FinalHud({ game, Modal, open, setOpen, onFocus, onAssault }) {
-  const f = game.final, cap = game.castles[f.cap], head = game.nations[f.head], me = game.nations[game.playerId], war = f.stage === 'war', left = Math.max(0, f.until - game.turn);
-  const own = (id) => game.castles.filter((c) => c.owner === id && c.kind !== 'pass').length;
-  const ours = open ? blocPower(game, bloc(game)) : 0, foes = open ? blocPower(game, f.ids) : 0;
+  const f = game.final, cap = game.castles[f.cap], head = game.nations[f.head], me = game.nations[game.playerId], war = f.stage === 'war', left = Math.max(0, f.until - game.turn), wait = Math.max(0, f.at - game.turn);
+  const own = (id) => game.castles.filter((c) => c.owner === id && c.kind !== 'pass').length, B = !!f.boss, pals = B ? f.allies : [];
+  const ours = open ? blocPower(game, bloc(game)) : 0, foes = open ? blocPower(game, f.ids) : 0, help = open ? blocPower(game, pals) : 0;
+  const name = !B ? '천하 결전' : f.even ? `${head.name}과(와)의 결전` : `${head.name} 토벌 연합`, word = B && !f.even ? '토벌' : '결전', more = f.at + 6 * (Math.floor((game.turn - f.at) / 6) + 1), need = f.took <= (f.tookAt || 0);
+  const list = (ids) => ids.slice().sort((a, b) => (b === f.head) - (a === f.head) || powerOf(game, b) - powerOf(game, a)).map((id) => <span key={id}><i className="chip" style={{ background: game.nations[id].color }} /><b>{id === f.head ? '👑 ' : ''}{game.nations[id].name}</b>{f.front?.includes(id) && <em>⚔️ 함께 침</em>}<small>{own(id)}도시 · {fmtTroops(powerOf(game, id))}</small></span>);
   return (
     <>
       <div className="rg-hud">
-        <button className="rg-pill fin-pill" onClick={() => setOpen(true)} aria-label="천하 결전 자세히">
-          <span className="bad">⚔️ {war ? <>결전 <b>{left}</b>순 남음</> : <><b>{Math.max(0, f.at - game.turn)}</b>순 뒤 결전</>}</span>
+        <button className="rg-pill fin-pill" onClick={() => setOpen(true)} aria-label={fixJosa(`${name} 자세히`)}>
+          <span className="bad">⚔️ {war ? <>{word} <b>{left}</b>순 남음</> : <><b>{wait}</b>순 뒤 {word}</>}</span>
           <span>👑 <b>{cap.name}</b></span>
         </button>
       </div>
-      <Modal open={open} title="⚔️ 천하 결전" onClose={() => setOpen(false)}>
-        <div className="rg-cr now"><b>👑 {fixJosa(`${cap.name}을(를) 빼앗으면 천하통일`)}</b><small>{fixJosa(`${f.hq ? `맹주 ${head.name}이(가) 연합군을 모은 본진입니다` : `맹주 ${head.name}의 도읍입니다`}. 떨어지면 남은 나라가 모두 항복해요.`)}</small></div>
+      <Modal open={open} title={fixJosa(`⚔️ ${name}`)} onClose={() => setOpen(false)}>
+        {B ? <div className="rg-cr now"><b>👑 {fixJosa(`${cap.name}을(를) 빼앗으면 천하의 주인`)}</b><small>{fixJosa(`${f.hq ? `${head.name}이(가) 군사를 모은 본진입니다` : `${head.name}의 도읍입니다`}. 맹주인 우리가 직접 빼앗아야 해요. 떨어지면 ${head.name}이(가) 나라째 항복합니다.`)}</small></div>
+          : <div className="rg-cr now"><b>👑 {fixJosa(`${cap.name}을(를) 빼앗으면 천하통일`)}</b><small>{fixJosa(`${f.hq ? `맹주 ${head.name}이(가) 연합군을 모은 본진입니다` : `맹주 ${head.name}의 도읍입니다`}. 떨어지면 남은 나라가 모두 항복해요.`)}</small></div>}
         <div className="fin-vs">
-          <span><small>우리{bloc(game).length > 1 ? '와 속국' : ''}</small><b>{fmtTroops(ours)}</b></span>
-          <i><u style={{ width: `${(ours / Math.max(1, ours + foes)) * 100}%`, background: me.color }} /></i>
-          <span className="r"><small>연합 {f.ids.length}나라</small><b>{fmtTroops(foes)}</b></span>
+          <span><small>우리{bloc(game).length > 1 ? '와 속국' : ''}</small><b>{fmtTroops(ours)}</b>{help > 0 && <small className="pal">연합 {fmtTroops(help)}</small>}</span>
+          <i>{help > 0 ? <><u style={{ width: `${(ours / Math.max(1, ours + help + foes)) * 100}%`, background: me.color }} /><u className="pal" style={{ width: `${(help / Math.max(1, ours + help + foes)) * 100}%` }} /></> : <u style={{ width: `${(ours / Math.max(1, ours + foes)) * 100}%`, background: me.color }} />}</i>
+          <span className="r"><small>{B ? head.name : `연합 ${f.ids.length}나라`}</small><b>{fmtTroops(foes)}</b></span>
         </div>
-        <div className="rg-line">{war ? <>⏳ <b>{left}순</b> 안에 못 빼앗으면 연합이 흩어지고, 작은 나라들은 항복해요.</> : <>⏳ <b>{Math.max(0, f.at - game.turn)}순 뒤</b> 한꺼번에 쳐들어와요. 전선 성에 병력을 모아 두세요.</>}</div>
+        {B ? <div className="rg-line">{war ? <>⏳ <b>{left}순</b> 안에 못 빼앗으면 {f.even ? '두 나라가 지쳐 물러서고' : '연합이 흩어지고'}, 판은 그대로 이어져요. 반년 뒤 다시 기회가 와요.</> : <>⏳ <b>{wait}순 뒤</b> {f.even ? '싸움이 시작돼요' : '원군이 오고 싸움이 시작돼요'}. 전선 성에 병력을 모으고, 공성병기 값(부대마다 금 5천)을 남겨 두세요.</>}</div>
+          : <div className="rg-line">{war ? <>⏳ <b>{left}순</b> 안에 못 빼앗으면 연합이 흩어지고, 작은 나라들은 항복해요.</> : <>⏳ <b>{wait}순 뒤</b> 한꺼번에 쳐들어와요. 전선 성에 병력을 모아 두세요.</>}</div>}
+        {war && pals.length > 0 && more < f.until && <div className="rg-line">🤝 <b>{more - game.turn}순 뒤</b> {need ? fixJosa(`원군이 또 와요 — 그 전에 ${head.name}의 성을 하나라도 빼앗아야 해요.`) : <span className="ok">원군이 또 와요 (성 {f.took - (f.tookAt || 0)}곳 빼앗음)</span>}</div>}
         <div className="fin-btns"><button onClick={() => { setOpen(false); onFocus(cap.tile); }}>📍 {cap.name} 보기</button><button className="primary" onClick={() => { setOpen(false); onAssault(); }}>🔥 총공격 준비</button></div>
-        <div className="rg-h">연합에 든 나라</div>
-        <div className="fin-list">{f.ids.slice().sort((a, b) => (b === f.head) - (a === f.head) || powerOf(game, b) - powerOf(game, a)).map((id) => <span key={id}><i className="chip" style={{ background: game.nations[id].color }} /><b>{id === f.head ? '👑 ' : ''}{game.nations[id].name}</b><small>{own(id)}도시 · {fmtTroops(powerOf(game, id))}</small></span>)}</div>
-        <small className="muted">{war ? `연합에 든 나라는 사신을 받지 않아요. 대신 ${cap.name}만 빼앗으면 한 번에 끝나요.` : '지금 정전이나 동맹을 맺은 작은 나라는 연합에서 빠져요. 힘이 우리 절반을 넘는 큰 나라는 듣지 않아요.'}</small>
+        {B ? <>
+          {pals.length > 0 && <><div className="rg-h">함께하는 나라 <small className="muted">모두 {fmtTroops(help)}</small></div><div className="fin-list">{list(pals)}</div></>}
+          <small className="muted">{fixJosa(pals.length ? `함께하는 나라와는 서로 칠 수 없어요. ${war ? `「함께 침」은 ${head.name}과(와) 맞닿아 직접 싸우는 나라예요. ` : ''}우리가 약조를 깨면 연합에서 빠져요.` : '다른 나라들은 이 싸움에 끼지 않고 지켜봐요.')}</small>
+        </> : <>
+          <div className="rg-h">연합에 든 나라</div>
+          <div className="fin-list">{list(f.ids)}</div>
+          <small className="muted">{war ? `연합에 든 나라는 사신을 받지 않아요. 대신 ${cap.name}만 빼앗으면 한 번에 끝나요.` : '지금 정전이나 동맹을 맺은 작은 나라는 연합에서 빠져요. 힘이 우리 절반을 넘는 큰 나라는 듣지 않아요.'}</small>
+        </>}
       </Modal>
     </>
   );

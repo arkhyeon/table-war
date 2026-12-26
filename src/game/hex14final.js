@@ -3,40 +3,47 @@
 //   · 맹주의 도읍(멀면 전선 가까운 본진)을 빼앗으면 남은 나라가 모두 항복해 천하통일
 //   · 우리와 약조(정전·동맹·공동 방어)를 맺은 나라는 결전에 끼지 않고 지켜봄 — 외교를 해 둔 보람. 다만 우리와 힘을 견줄 만한 큰 나라는 약조를 깨고 나섬
 //   · 기한까지 못 빼앗으면 연합은 흩어지고 겁먹은 작은 나라들이 속국이 됨. 우리 도시가 3할 아래로 줄어도 끝
+// 우리가 아직 작을 때는 거꾸로 이웃들과 함께 가장 센 나라를 침 → hex14boss.js (s.final.boss)
 // s.final = { stage: 'call' 모이는 중 · 'war' 싸우는 중, head: 맹주, cap: 맹주의 도읍, ids: 뭉친 나라들, at: 시작 순, until: 끝 순 }
 import { log, findPath } from './hex14.js';
 import { powerOf, pactOf, makePact } from './hex14gov.js';
 import { lordOf, vassalsOf, makeVassal } from './hex14vassal.js';
+import { bossAsk, bossTurn, bossWon } from './hex14boss.js';
 import { fmtTroops } from './format.js';
 
 export const FINAL_CALL = 2, FINAL_LEN = 18, FINAL_REST = 12;
 const FROM = 18, BIG = 0.55; // FROM: 이 순부터 올 수 있음 · BIG: 우리 힘의 이만큼을 넘는 나라는 약조가 있어도 맞섬
 const cities = (s) => s.castles.filter((c) => c.kind !== 'pass');
-const own = (s, id) => s.castles.filter((c) => c.owner === id && c.kind !== 'pass').length;
-export const inFinal = (s, nid) => s.final?.stage === 'war' && s.final.ids.includes(nid);
+export const own = (s, id) => s.castles.filter((c) => c.owner === id && c.kind !== 'pass').length;
+export const inFinal = (s, nid) => s.final?.stage === 'war' && !s.final.boss && s.final.ids.includes(nid); // 우리를 노리는 연합에 든 나라
 export const bloc = (s) => [s.playerId, ...vassalsOf(s, s.playerId)];
 export const blocPower = (s, ids) => ids.reduce((a, id) => a + powerOf(s, id), 0);
 const others = (s) => { const b = bloc(s); return s.nations.filter((n) => n.alive && !n.horde && !n.outlaw && !b.includes(n.id) && own(s, n.id)); };
 const friend = (s, id) => !!pactOf(s, s.playerId, id) && powerOf(s, id) < powerOf(s, s.playerId) * BIG;
 // 결전 때문에 우리 사신을 받지 않는 나라 (모이는 동안에는 큰 나라만)
-export const shut = (s, a, b) => a === s.playerId && !!s.final?.ids.includes(b) && (s.final.stage === 'war' || powerOf(s, b) >= powerOf(s, a) * BIG);
-const unpact = (s, id) => { const p = pactOf(s, s.playerId, id); if (!p || p.type === 'vassal') return false; s.pacts = s.pacts.filter((q) => q !== p); return true; };
+export const shut = (s, a, b) => {
+  const f = s.final; if (!f) return false;
+  if (f.boss) { const us = (x) => x === s.playerId || f.allies.includes(x); return (us(a) && f.ids.includes(b)) || (us(b) && f.ids.includes(a)); } // 토벌 연합: 칠 나라와는 아무도 약조를 맺지 않음
+  return a === s.playerId && f.ids.includes(b) && (f.stage === 'war' || powerOf(s, b) >= powerOf(s, a) * BIG);
+};
+export const cut = (s, a, b) => { const p = pactOf(s, a, b); if (!p || p.type === 'vassal') return false; s.pacts = s.pacts.filter((q) => q !== p); return true; };
+const unpact = (s, id) => cut(s, s.playerId, id);
 // 연합이 우리 힘의 얼마만큼은 되어야 하나: 우리가 많이 앞섰을수록, 연합에 든 나라가 적을수록 작게 (뒷정리가 길어지지 않게)
 function match(s) {
   const all = cities(s).length, mine = bloc(s).reduce((a, id) => a + own(s, id), 0), foes = s.final.ids.reduce((a, id) => a + own(s, id), 0);
   return Math.max(0.3, Math.min(0.75, 0.75 - (mine / all - 0.5) * 1.6)) * (0.4 + 0.6 * Math.min(1, foes / Math.max(1, all - mine)));
 }
-const tell = (s, title, text, extra = {}, kind = 'event') => { log(s, `${title}: ${text}`, kind, [s.playerId, ...(s.final?.ids || [])]); (s.eventsQ ||= []).push({ title, text, nations: [s.playerId], ...extra }); };
-const king = (s, id) => Object.values(s.generals).find((g) => g.nation === id && g.ruler && g.status === 'active')?.name;
+export const tell = (s, title, text, extra = {}, kind = 'event') => { log(s, `${title}: ${text}`, kind, [s.playerId, ...(s.final?.ids || [])]); (s.eventsQ ||= []).push({ title, text, nations: [s.playerId], ...extra }); };
+export const king = (s, id) => Object.values(s.generals).find((g) => g.nation === id && g.ruler && g.status === 'active')?.name;
 const capOf = (s, id) => s.castles.find((c) => c.owner === id && c.capital) || s.castles.filter((c) => c.owner === id && c.kind !== 'pass').sort((a, b) => b.troops - a.troops)[0];
-const names = (s, ids, n = 4) => ids.slice(0, n).map((id) => s.nations[id].name).join('·') + (ids.length > n ? ` 등 ${ids.length}나라` : '');
+export const names = (s, ids, n = 4) => ids.slice(0, n).map((id) => s.nations[id].name).join('·') + (ids.length > n ? ` 등 ${ids.length}나라` : '');
 
 // 빼앗을 곳: 맹주의 도읍. 우리 땅에서 8칸보다 멀면 연합군이 모인 전선 가까운 본진(2~8칸 안의 그 나라 성 가운데 사람이 가장 많은 곳) — 찾아가기만 하다 끝나지 않게
 const FAR = 8;
-function goalOfHead(s, grid, id) {
+export function goalOfHead(s, grid, id, far = FAR) {
   const my = s.castles.filter((c) => c.owner === s.playerId), k = grid.k || 1, cap = capOf(s, id); if (!cap || !my.length) return null;
   const near = (c) => my.map((m) => [grid.dist(m.tile, c.tile), m]).sort((a, b) => a[0] - b[0]).slice(0, 2), walk = (c, n) => n.some(([, m]) => findPath(s, grid, m.tile, c.tile, s.playerId, !!m.port));
-  const a = near(cap), ok = walk(cap, a); if (ok && a[0][0] <= FAR * k) return { c: cap, d: a[0][0], ok, hq: false };
+  const a = near(cap), ok = walk(cap, a); if (ok && a[0][0] <= far * k) return { c: cap, d: a[0][0], ok, hq: false };
   for (const [c, n] of s.castles.filter((c) => c.owner === id && c !== cap && c.kind !== 'pass').map((c) => [c, near(c)]).filter(([, n]) => n[0][0] >= 2 * k && n[0][0] <= FAR * k).sort((x, y) => y[0].pop - x[0].pop).slice(0, 5)) if (walk(c, n)) return { c, d: n[0][0], ok: true, hq: true };
   return { c: cap, d: a[0][0], ok, hq: false };
 }
@@ -78,10 +85,12 @@ export function finalReady(s) {
 }
 
 export function finalTurn(s, grid) {
-  if (s.rogue || s.spectator || s.tutGame || s.over || s.keepPlaying || s.opts?.finalWar === false || !s.nations[s.playerId]?.alive || lordOf(s, s.playerId) !== null) { s.final = null; return; }
+  if (s.final?.boss && lordOf(s, s.playerId) !== null) { s.bossRest = s.turn + 18; s.final = null; tell(s, '🕊️ 연합이 흩어짐', '맹주인 우리가 남의 속국이 되자, 함께하던 나라들이 저마다 갈라졌습니다.'); return; }
+  if (s.rogue || s.spectator || s.tutGame || s.over || (s.keepPlaying && !s.keepPlaying.boss) || s.opts?.finalWar === false || !s.nations[s.playerId]?.alive || lordOf(s, s.playerId) !== null) { s.final = null; return; }
   const f = s.final, me = s.nations[s.playerId];
+  if (f?.boss) return bossTurn(s, grid);
   if (!f) {
-    if (s.turn < FROM || s.turn < (s.finalRest || 0) || !finalReady(s)) return;
+    if (s.turn < FROM || s.turn < (s.finalRest || 0) || !finalReady(s)) return bossAsk(s, grid);
     const rest = others(s), pals = rest.filter((n) => friend(s, n.id)), foes = rest.filter((n) => !pals.includes(n)); if (!foes.length) return;
     const free = foes.filter((n) => lordOf(s, n.id) === null), H = pickHead(s, grid, (free.length ? free : foes).map((n) => n.id)); if (!H) return; const head = s.nations[H.id], cap = H.c;
     s.league = null; s.final = { stage: 'call', head: head.id, cap: cap.id, hq: H.hq, ids: foes.map((n) => n.id), at: s.turn + FINAL_CALL, until: s.turn + FINAL_CALL + FINAL_LEN };
@@ -127,5 +136,6 @@ function finalWon(s) {
 export function finalDay(s) {
   const f = s.final; if (!f || f.stage !== 'war' || s.over) return;
   const c = s.castles[f.cap]; if (!bloc(s).includes(c.owner)) return;
+  if (f.boss) { s.fx.push({ type: 'boss', tile: c.tile, text: `${s.nations[f.head].name}의 ${f.hq ? '본진' : '도읍'} 함락`, sub: '천하가 우리에게 무릎을 꿇습니다' }); return bossWon(s); }
   s.fx.push({ type: 'boss', tile: c.tile, text: `맹주의 ${f.hq ? '본진' : '도읍'} 함락`, sub: '남은 나라가 모두 항복합니다' }); finalWon(s);
 }

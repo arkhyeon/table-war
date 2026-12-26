@@ -11,6 +11,8 @@ import { fmtTroops, fmtGold } from './format.js';
 import { ITEMS, freshItem, giveItem, itemName, itemText } from './hex14items.js';
 import { CRISIS_AT } from './hex14rogue.js';
 import { hire } from './hex14hire.js';
+import { bossStart, BOSS_REST } from './hex14boss.js';
+import { shut } from './hex14final.js';
 import { fixJosa } from './josa.js';
 
 const mine = (s) => s.castles.filter((c) => c.owner === s.playerId && c.kind !== 'pass' && !c.founding);
@@ -20,7 +22,7 @@ const k1 = (v) => Math.max(500, Math.round(v / 500) * 500), h1 = (v) => Math.max
 const men = (x, k) => h1((x.W * k) / 10); // 병사 1명 = 금 10
 const me = (s) => s.nations[s.playerId];
 const gens = (s, f = () => true) => Object.values(s.generals).filter((g) => g.nation === s.playerId && g.status === 'active' && !g.boss && f(g));
-const near = (s, grid) => s.nations.filter((n) => n.alive && !n.horde && !n.outlaw && n.id !== s.playerId && s.castles.some((c) => c.owner === n.id) && bordering(s, grid, s.playerId, n.id));
+const near = (s, grid) => s.nations.filter((n) => n.alive && !n.horde && !n.outlaw && n.id !== s.playerId && s.castles.some((c) => c.owner === n.id) && !shut(s, s.playerId, n.id) && bordering(s, grid, s.playerId, n.id));
 const names = (s, ids) => ids.map((i) => s.castles[i].name).join('·');
 const grow = (c, farm, trade = 0) => { c.farm = Math.max(0, Math.min(c.devMax, c.farm + farm)); c.trade = Math.max(0, Math.min(c.devMax, c.trade + trade)); };
 const cheer = (s, v) => { for (const u of s.units) if (u.nation === s.playerId) u.morale = Math.max(5, Math.min(100, u.morale + v)); };
@@ -183,6 +185,15 @@ export const AFFAIRS = {
       { t: '약재를 산다', cost: (x) => ({ gold: x.W * 0.7 }), gain: () => '모든 부대가 줄어든 병력의 40%를 바로 되찾음', run: (s) => { let v = 0; for (const u of s.units) if (u.nation === s.playerId && u.max > u.troops) { const q = Math.round((u.max - u.troops) * 0.4); u.troops += q; v += q; } return v ? `다친 병사 ${fmtTroops(v)}이 일어났습니다.` : '다친 병사가 없어 약재를 쌓아 두었습니다.'; } },
       { t: '그냥 보낸다' },
     ] },
+  // 천하에서 가장 센 나라를 함께 치자고 이웃들이 찾아옴 (hex14boss.js가 때를 보아 부름 — 아무 때나 뽑히지 않음)
+  boss: { icon: '⚔️', name: '천하의 갈림길', who: (s, x) => [x.boss, ...x.allies.slice(0, 2)].map((n) => king(s, n)),
+    when: () => null,
+    text: (s, x) => { const B = s.nations[x.boss], c = s.castles[x.cap], n = s.castles.filter((q) => q.owner === x.boss && q.kind !== 'pass').length; return `${B.name}이(가) 도시 ${n}곳과 천하 병력의 ${x.share}%를 쥐고 온 나라에 무릎을 꿇으라 합니다. ${x.even ? '이제 맞설 수 있는 나라는 우리뿐입니다.' : `${x.allies.slice(0, 3).map((i) => s.nations[i].name).join('·')}${x.allies.length > 3 ? ` 등 ${x.allies.length}나라` : ''}의 사신이 함께 찾아와 우리를 맹주로 받들겠다고 합니다.`} 스무 순 안에 ${x.hq ? '적의 본진' : '적의 도읍'} ${c.name}을(를) 빼앗으면 천하의 주인이 됩니다.`; },
+    opts: [
+      { t: (s, x) => (x.even ? '천하를 걸고 겨룬다' : '맹주가 되어 깃발을 든다'), gain: (s, x) => `${x.even ? '' : `이웃 ${x.allies.length}나라와 정전 · 2순 뒤 원군 ${fmtTroops(x.aid)} · `}${s.nations[x.boss].name}과(와) 전쟁${pactOf(s, s.playerId, x.boss) ? '(약조가 깨짐)' : ''}`, run: (s, x, rng, grid) => bossStart(s, grid, x) },
+      { t: (s, x) => `${s.nations[x.boss].name}과(와) 화친한다`, gain: (s, x) => `${s.nations[x.boss].name}과(와) 반년 정전, 우호 +15${x.even ? '' : ' · 찾아온 나라들 우호 −10'}`, run: (s, x) => { const p = pactOf(s, s.playerId, x.boss); if (!p) makePact(s, s.playerId, x.boss, 'truce'); else if (p.type !== 'vassal') p.until = Math.max(p.until, s.turn + 18); addRel(s, s.playerId, x.boss, 5); for (const n of x.allies) addRel(s, s.playerId, n, -10); s.bossRest = s.turn + 18; return `${s.nations[x.boss].name}이(가) 흡족해하며 칼을 거두었습니다.`; } },
+      { t: '아직 때가 아니다', gain: () => `${BOSS_REST}순 뒤에 다시 묻습니다` },
+    ] },
 };
 
 const GAP = 3, RATE = 0.42, KEEP = 9;
@@ -218,7 +229,8 @@ export function affairTurn(s, grid) {
   if (out.length) { s.boons = s.boons.filter((b) => b.till > s.turn); sum(s); log(s, `⏳ ${out.map((b) => `「${b.name}」`).join('·')}의 효과가 끝났습니다.`, 'info', [s.playerId]); }
   for (const d of (s.debts || []).filter((q) => q.turn <= s.turn)) { me(s).gold = Math.max(0, me(s).gold + d.gold); log(s, `💸 ${d.name}: 금 ${d.gold > 0 ? '+' : '−'}${fmtGold(Math.abs(d.gold))}`, d.gold > 0 ? 'info' : 'bad', [s.playerId]); }
   if (s.debts) s.debts = s.debts.filter((q) => q.turn > s.turn);
-  if (s.affair) answerAffair(s, AFFAIRS[s.affair.id].opts.length - 1, grid, true);
+  if (s.affair && s.affair.turn < s.turn) answerAffair(s, AFFAIRS[s.affair.id].opts.length - 1, grid, true);
+  if (s.affair) return; // 이번 순에 온 천하의 갈림길
   const rng = makeRng(`affair:${s.seed}:${s.turn}`);
   if (s.turn < 3 || s.turn - (s.affairAt || 0) < GAP || rng() > RATE) return;
   if ((s.eventsQ || []).some((e) => e.big)) return; // 천하 결전을 알리는 순에는 쉼
