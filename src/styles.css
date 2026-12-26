@@ -1252,3 +1252,4 @@ body:has(.cp-bg) .rg-hud .rg-card, body:has(.cp-bg) .h14-todo { display: none; }
 .dip-note { margin-top: 6px; font-size: 13px; line-height: 1.5; color: #ffb29e; }
 /* 난세: 결전 앞당기기 */
 .rg-early { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; border: 1px solid #ffcf5a77; background: #ffcf5a14; } .rg-early span { display: flex; flex-direction: column; gap: 3px; } .rg-early b { font-size: 15px; color: #ffdf9a; } .rg-early small { font-size: 13px; line-height: 1.5; } .rg-early button { min-height: 44px; }
+@media (max-width: 374px) { .unit-hint .uh-lb { display: none; } }

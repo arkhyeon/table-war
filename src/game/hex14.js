@@ -21,7 +21,7 @@ import { rm } from './hex14mod.js';
 import { rogueTurn, rogueDay, cardDay, fixRogue } from './hex14rogue.js';
 import { affairTurn } from './hex14affairs.js';
 import { marchDay } from './hex14march.js';
-import { finalTurn, finalDay } from './hex14final.js';
+import { finalTurn, finalDay, capHold } from './hex14final.js';
 import { initItems, itemsDay, lootCapital, bossItem, bonded, initBonds, BOND } from './hex14items.js';
 import { scoutDay, SCOUT_LIGHT, SCOUT_SPEED } from './hex14scout.js';
 
@@ -906,7 +906,7 @@ export function sortie(s, grid, castleId, gids, troops, siege = false, toward = 
   const gs = gids.map((id) => s.generals[id]);
   if (!gs.length || gs.some((g) => !g || g.castle !== castleId || g.nation !== c.owner)) return { ok: false, msg: '성에 있는 장수를 골라야 합니다.' };
   const cap = commandCap(s, gids);
-  troops = Math.floor(Math.min(troops, cap, c.troops - 500) / 1000) * 1000; // 병력은 천 단위
+  troops = Math.floor(Math.min(troops, cap, c.troops - Math.max(500, capHold(s, c))) / 1000) * 1000; // 병력은 천 단위
   if (troops < 1000) return { ok: false, msg: '병력이 모자랍니다 (성에 500은 남겨야 함).' };
 
   // 성 옆 빈 칸에 나감
@@ -963,7 +963,7 @@ export function sendTroops(s, grid, fromId, toId, troops) {
   if (!a || !b || a.owner !== b.owner || a === b) return { ok: false, msg: '내 다른 성으로만 보낼 수 있습니다.' };
   if (besieged(s, grid, b)) return { ok: false, msg: `${b.name}은(는) 포위당해 수송대가 들어갈 수 없습니다. 장수가 부대로 데리고 가야 합니다.` };
   const inbound = (s.convoys || []).filter((v) => v.to === b.id).reduce((x, v) => x + v.troops, 0);
-  troops = Math.floor(Math.min(troops, a.troops - 500, roomOf(b, s) - inbound) / 1000) * 1000;
+  troops = Math.floor(Math.min(troops, a.troops - Math.max(500, capHold(s, a)), roomOf(b, s) - inbound) / 1000) * 1000;
   if (troops < 1000) return { ok: false, msg: roomOf(b, s) - inbound < 1000 ? `${b.name}은(는) 수용 한도(${fmtTroops(capOf(b, s))})가 찼습니다.` : '보낼 병력이 모자랍니다 (성에 500은 남겨야 함).' };
   const path = findPath(s, grid, a.tile, b.tile, a.owner, !!a.port);
   if (!path) return { ok: false, msg: '그 성까지 갈 길이 없습니다.' };

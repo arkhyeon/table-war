@@ -84,7 +84,7 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
         <button disabled={max < 2 * K} onClick={() => setAmt(low(max / 2))}>절반</button>
         <button disabled={max < K} onClick={() => setAmt(max)}>최대</button>
         {many && cur?.kind === 'castle' && <button className={'so-march' + (march ? ' on' : '')} aria-pressed={march} aria-label="연속 진격" title="연속 진격: 성을 빼앗으면 지킬 병사를 남기고, 이길 만한 다음 성으로 스스로 나아갑니다" onClick={() => { setPref('march', !march); setMarch(!march); toast(march ? '빼앗은 성에 들어가 지킵니다' : '🔁 연속 진격 — 빼앗으면 지킬 병사를 남기고 다음 성으로 나아갑니다'); }}>🔁</button>}
-        <button className="primary sortie-go" disabled={!ids.length || n < K} onClick={go}>{look ? '🧭 정찰 보내기' : <>⚔️ {!cur || aimName.length > 11 ? '출진' : aimName.length > 6 ? `${aimName} 치기` : <>{aimName}<small> 치기</small></>}</>}</button>
+        <button className="primary sortie-go" disabled={!ids.length || n < K} onClick={go}>{look ? '🧭 정찰 보내기' : <>⚔️ {!cur || aimName.length > (window.innerWidth < 340 ? 3 : many ? 5 : 11) ? '출진' : aimName.length > 6 ? `${aimName} 치기` : <>{aimName}<small> 치기</small></>}</>}</button>
       </div>
     </div>
   );

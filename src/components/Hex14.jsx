@@ -22,7 +22,7 @@ import { cueOf } from '../audio/cue.js';
 import { useAudio } from './SoundPanel.jsx';
 import SettingsPanel from './SettingsPanel.jsx';
 import { T } from '../game/rules.js';
-import { lordOf, vassalChance, protectChance, surrenderChance, demandVassal, askProtection, urgeSurrender, surrWait, VASSAL_WAIT, declareIndependence, vassalInboxText } from '../game/hex14vassal.js';
+import { lordOf, vassalChance, protectChance, surrenderChance, demandVassal, askProtection, urgeSurrender, surrWait, VASSAL_WAIT, WARY, fresh, declareIndependence, vassalInboxText } from '../game/hex14vassal.js';
 import { guardOk, guardsOf } from '../game/hex14guard.js';
 import { pactFull, pactMax, pactCost, ROLES, jobGen, volOf, foodIn, goldOf, popGold, harvestOf, foodUse, relOf, pactOf, PACT, acceptChance, gift, propose, renewPact, ransomValue, ransomChance, offerRansom, renewChance, RENEW_WINDOW, answerInbox, recruit, recruitChance, release, execute, powerOf, HARVEST_MONTH, trade, MARKET, isRuler, envoyOf, giftSizes, giftGain } from '../game/hex14gov.js';
 import { TERRAIN } from '../game/rules.js';
@@ -1122,6 +1122,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       meritTest: async (gid) => { const M = await import('../game/hex14merit.js'); return act((s) => { const g = s.generals[gid]; for (let k = 0; k < 6 && !(s.traitOffers || []).some((o) => o.gid === gid); k++) { g.merit = M.nextMerit(g) ?? 1e9; M.meritTurn(s); } return { ok: true, offers: (s.traitOffers || []).length, traits: g.traits.map(M.traitName).join(','), lv: g.meritLv }; }); }, // 시험용: 공적을 채워 특성 제안 띄우기
       showDuel: (d) => setDuel(d), // 시험용: 일기토 장면 띄우기
       showCaptures: (s, before, o) => capturesFx(s, before, s.playerId, screenAt, o), // 시험용: 함락 장면 띄우기
+      showBattle: (list) => battleFx(list, screenAt, () => true), // 시험용: 전법 장면 띄우기
       paintMs: () => land.current.paintMs,
       tileMs: () => land.current.tileMs,
       gpuMB: () => land.current.gl?.texMB(), // 시험용: 지도 텍스처 메모리(MB)
@@ -2258,7 +2259,7 @@ ${what}
               {(() => {
                 const idle = idleUnits(game, grid, pid);
                 const list = [
-                  me.alive && game.castles.filter((c) => c.owner === pid).length >= 3 && <button key="assault" className="qa" disabled={playing} title="이길 만한 적 성마다 한 부대씩 짝지어 한꺼번에 내보냅니다. 어디로 얼마나 가는지 먼저 보여 드려요" onClick={() => setAssaultOpen(true)}>🔥 총공격<small>유리한 곳마다 한 부대씩</small></button>,
+                  me.alive && game.castles.filter((c) => c.owner === pid).length >= 3 && <button key="assault" className="qa" disabled={playing} title="이길 만한 적 성마다 부대를 짝지어 한꺼번에 내보냅니다. 버거운 성은 여럿이 함께 칩니다. 어디로 얼마나 가는지 먼저 보여 드려요" onClick={() => setAssaultOpen(true)}>🔥 총공격<small>이길 만한 성을 한꺼번에</small></button>,
                   frontPlan.length + genPlan.length > 0 && <button key="front" className="qa" disabled={playing} title="적 성과 6칸보다 먼 내 성에서 2천(도읍 5천)씩만 남기고 나머지 병력을 가까운 전선 성으로 보냅니다. 장수가 모자란 전선 성에는 후방의 쉬는 맹장도 함께 보냅니다" onClick={() => act((s) => sendFrontAll(s, grid))}>🚚 후방에서 전선으로<small>{[frontPlan.length ? `병력 ${fmtTroops(frontPlan.reduce((a, m) => a + m.amt, 0))}` : '', genPlan.length ? `장수 ${genPlan.length}명` : ''].filter(Boolean).join(' · ')}</small></button>,
                   idle.length > 0 && <button key="home" className="qa" disabled={playing} title="들판에서 명령을 기다리는 부대가 저마다 가까운 내 성으로 돌아갑니다" onClick={() => act((s) => sendHome(s, grid, pid))}>🏠 쉬는 부대 성으로<small>{idle.length}곳 · {fmtTroops(idle.reduce((a, u) => a + u.troops, 0))}</small></button>,
                   (() => { const pl = draftAgainPlan(game), sum = pl.reduce((a, x) => a + x.amt, 0), done = me.draftPlan?.turn === game.turn; return (sum > 0 || done) && <button key="draft" className="qa" disabled={playing || !sum} title="지난번에 징병한 성들에서 같은 수만큼 한 번에 다시 뽑습니다. 금이 모자라면 같은 비율로 줄이고, 인구는 처음의 30%를 남깁니다" onClick={() => act((s) => draftAgain(s))}>💂 지난번처럼 징병<small>{sum ? `${pl.length}개 성 ${fmtTroops(sum)} · 금 ${fmtGold(pl.reduce((a, x) => a + x.amt * draftCost(x.c, game), 0))}` : done ? '이번 순엔 했음' : me.draftPlan ? '금·인구 모자람' : '먼저 성에서 징병'}</small></button>; })(),
@@ -2341,7 +2342,8 @@ ${what}
                       {pacts.length ? pacts.map((x) => { const o = x.a === pid ? x.b : x.a; return <span key={o} className={'pact-pill ' + x.type}>{x.type === 'ally' ? '🤝' : x.type === 'guard' ? '🛡️' : x.type === 'vassal' ? '👑' : '🕊️'} {game.nations[o].name} {x.type === 'vassal' ? (x.a === pid ? '(우리 속국)' : '(종주국)') : PACT[x.type]}{x.type !== 'vassal' ? ` ${x.until - game.turn}순` : ''}</span>; }) : <small className="muted">맺은 약조 없음</small>}
                     </div>
                     {game.noPact > game.turn && <div className="dip-note">{CRISES.chaos.icon} 천하 대란 — {game.noPact - game.turn}순 동안 새 약조를 맺을 수 없어요</div>}
-                    {game.final && <div className="dip-note">⚔️ 천하 결전 — {game.final.stage === 'war' ? '연합에 든 나라는 사신을 받지 않아요' : `${Math.max(0, game.final.at - game.turn)}순 안에 약조를 맺은 나라는 결전에 끼지 않아요`}</div>}
+                    {!game.final && (() => { const w = fresh(game, pid); return w.length > 0 && <div className="dip-note">👁️ 이웃 나라들이 경계해요 — 새 속국 {w.length}곳 때문에 {Math.max(...w.map((p) => p.since)) + WARY - game.turn}순 동안 속국 요구가 잘 안 통해요</div>; })()}
+                    {game.final && <div className="dip-note">⚔️ 천하 결전 — {game.final.stage === 'war' ? '연합에 든 나라는 사신을 받지 않아요' : `${Math.max(0, game.final.at - game.turn)}순 안에 약조를 맺은 나라는 결전에 끼지 않아요. 힘이 우리 절반을 넘는 큰 나라는 사신을 받지 않아요`}</div>}
                     {game.league && <div style={{ marginTop: 6, color: 'var(--danger)', fontSize: 12, lineHeight: 1.5 }}>🛡️ 반{me.name} 연합: {game.league.members.map((id) => game.nations[id]?.name).join(' · ')} — 정전을 맺거나 우호 60을 넘기면 빠집니다</div>}
                   </div>
                 );
@@ -2510,12 +2512,19 @@ ${what}
                 <li>⚓ 항구에서 나간 부대는 배로 바닷길(뭍에서 3칸 안 바다)을 갑니다. 물 위에선 수군 장수가 없으면 약합니다.</li>
                 <li>이름난 장수는 고유 전법(★)을 씁니다: 관우 「청룡언월」, 장비 「장판교 일갈」(주변 적 발 묶음), 제갈량 「팔진」(받는 피해 절반) …</li>
                 <li>무력 75 이상 대장끼리 붙으면 가끔 <b>일기토</b>. 지면 사기가 크게 꺾이고 사로잡히기도 합니다.</li>
-                <li>날씨 보는 법: 눈 오는 곳은 땅이 하얗게, 비 오는 곳은 푸르스름하게 어두워지며, 빗줄기·눈송이·바람결은 그 날씨인 땅 위에만 내립니다(안개에 가린 땅은 빼고). 「불 세기」는 화계 같은 불 전법과 화공 특성의 위력이에요(바람 1.6배, 비 0.5배, 눈 0.8배).</li>
-                <li>날씨: 지도를 여러 구역으로 나눠 구역마다 위도·계절에 맞게 따로 정해집니다(열대는 눈 없이 비가 잦고, 북쪽은 겨울이 길고 눈이 잦고, 남반구는 계절이 반대). 위쪽 표시줄은 지금 화면 가운데 땅의 날씨예요. ❄️ 눈 오는 곳은 이동이 느림, 🌧️ 비는 강 건너기가 힘들고 불이 약함, 🌬️ 바람은 화계가 강함.</li>
+                <li>🌦️ 날씨는 지도를 여러 구역으로 나눠 위도와 계절에 맞게 따로 정해집니다(열대는 비가 잦고, 북쪽은 겨울이 길고, 남반구는 계절이 반대). 빗줄기·눈송이·바람결은 그 날씨인 땅 위에만 내리고(안개에 가린 땅은 빼고), 위쪽 표시줄은 지금 화면 가운데 땅의 날씨예요.</li>
+                <li>❄️ 눈은 오는 만큼 쌓이고 날이 풀리면 녹아 땅을 적십니다. 눈이 쌓이면 이동이 최대 45% 느려지지만 강이 꽁꽁 얼어 그냥 건널 수 있고, 눈밭인 남의 땅에 머물면 추위에 병사를 잃어요. 비에 젖은 땅은 조금 느리고 강이 불어 건너기 힘들며, 망루와 공성병기가 약해집니다. 빈 땅을 누르면 그 칸의 상태가 나와요. 「불 세기」는 화계 같은 불 전법과 화공 특성의 위력입니다(바람 1.6배, 비 0.5배, 눈 0.7배).</li>
                 <li>🕊️ 처음 석 달(9순, 쉬움은 18순)은 컴퓨터가 내 도시를 먼저 치지 않습니다. 그동안 친선·정전·동맹으로 외교를 다지세요.</li>
                 <li>💰 금 지출: 장수 녹봉 1명당 200/순, 정책 유지비, 징병 1명당 10금. 시설은 지을 때만 돈이 들어요. 출진은 공짜예요. 국고가 「10만 + 도시당 1만」을 넘으면 넘는 금의 5%가 순마다 새어 나갑니다.</li>
                 <li>🧑‍🎓 내 성의 재야와 내 포로에게는 순이 끝날 때마다 저절로 등용을 권합니다. 정치 높은 장수가 있는 성일수록 잘 됩니다.</li>
-                <li>🚚 세력 창의 「후방 병력을 전선으로」를 누르면 적과 먼 성의 남는 병력이 가까운 전선 성으로 한꺼번에 떠납니다.</li>
+                <li>🚚 세력 창의 「후방에서 전선으로」를 누르면 적과 먼 성의 남는 병력과 쉬고 있는 맹장이 가까운 전선 성으로 한꺼번에 떠납니다.</li>
+                <li>🔥 총공격(성이 셋 이상이면 세력 창): 이길 만한 적 성마다 부대를 짝지어 보여 주고 한 번에 내보냅니다. 한 부대로 버거운 성은 둘셋이 함께 쳐요(합동). 빼고 싶은 줄은 눌러서 끄세요.</li>
+                <li>🔁 연속 진격: 부대나 출진 창에서 켜면, 성을 빼앗은 뒤 지킬 병사를 남기고 승산이 「유리」한 다음 성으로 스스로 나아갑니다. 지치거나 칠 곳이 없으면 가까운 성으로 돌아와요. 손수 내린 명령이 늘 먼저입니다.</li>
+                <li>👑 천하 결전(긴 판): 18순이 지나 우리와 속국이 도시 절반(힘이 크게 앞서면 셋 가운데 하나)을 넘기고, 힘도 나머지 모두를 합친 것보다 세지면 남은 나라가 맹주 아래 뭉칩니다. 2순 뒤부터 18순 동안 한꺼번에 맞서고, <b>맹주의 도읍</b>(멀면 전선 가까운 본진)을 빼앗으면 모두 항복해 천하통일이에요. 👑가 붙은 붉은 고리로 보여요. 우리와 정전·동맹을 맺은 나라는 끼지 않지만, 힘이 우리 절반을 넘는 큰 나라는 약조를 깨고 나섭니다. 새 게임 옵션에서 끌 수 있어요.</li>
+                <li>🎁 보물: 도읍을 빼앗거나, 보물을 지닌 장수나 이름난 적장을 쓰러뜨리면 얻습니다. 지닌 장수의 능력치와 특성이 올라요. 인재 창에서 다른 장수에게 줄 수 있습니다.</li>
+                <li>🤝 의형제: 한 부대에서 오래 함께 싸운 장수들은 의형제가 됩니다(셋까지). 같은 부대면 공격·방어 +8%.</li>
+                <li>📜 사건: 떠돌이 의원, 유민, 옛 무덤 같은 일이 가끔 찾아옵니다. 그 순이 끝나기 전에 고르세요. 미뤄 두면 할 일 목록에 남고, 끝까지 고르지 않으면 그냥 지나갑니다. 얻은 효과가 얼마나 남았는지는 세력 창에 나와요.</li>
+                <li>🃏 난세 도전의 카드는 풍·림·화·산 네 갈래입니다. 같은 갈래가 두 장, 넉 장 모이면 덤이 붙어요. 목표를 채운 뒤에는 위쪽 난세 줄을 눌러 마지막 결전을 앞당겨 부를 수 있습니다.</li>
                 <li>🕯️ 장수는 해마다 나이를 먹고 60세 무렵부터 세상을 떠날 수 있습니다.</li>
                 <li>👑 군주가 사로잡히거나 죽으면 통솔+정치가 가장 높은 장수가 잇고 사기가 꺾입니다. 이을 사람이 없으면 나라가 무너집니다.</li>
                 <li>🏗️ 도시 시설은 도시마다 세 칸(도읍 네 칸, 관문 두 칸)이고 한 단계가 한 칸입니다. {Object.values(BUILDINGS).map((b) => `${b.icon} ${b.name}(${b.fx(1)})`).join(' · ')}. 한 가지를 3단계까지 올리면 덤이 붙어요. 도시마다 <b>특산</b>이 있어 맞는 시설은 효과가 1.5배예요.</li>
@@ -2526,7 +2535,7 @@ ${what}
                 <li>🚚 도시 패널에서 장수 없이 병력만 내 다른 성으로 보낼 수 있습니다(길 길이만큼 걸림).</li>
                 <li>🏗️ 도시 창에서 성 수비대가 4칸 안에 야전 시설을 지을 수 있습니다. 한 도시 땅에 4개(망루·함정은 2개씩)까지, 성을 빼앗으면 그 지역 시설도 넘어옵니다. 부대는 옆에 붙은 적 망루를 먼저 부숩니다.</li>
                 <li>⚔️ 일기토는 무력이 높을수록 유리하지만 운도 큽니다(무력 차 10이면 약 30% 역전). 이기면 사기 +20, 적 병사 8% 도주, 무력이 자라기도 합니다. 🧠 지력 높은 장수는 적 전법을 간파해 막습니다.</li>
-                <li>👑 외교: 훨씬 약한 나라에 <b>속국 요구</b>(서로 안 싸우고 순마다 금 수입 15% 조공, 우리 전쟁을 도움), 아주 약한 나라나 1년 넘은 속국에는 <b>항복 권유</b>(통째로 흡수). 반대로 우리가 약하면 강한 나라의 <b>속국이 되어</b> 살아남을 수 있고, 나중에 독립 선언도 가능.</li>
+                <li>👑 외교: 훨씬 약한 나라에 <b>속국 요구</b>(서로 안 싸우고 순마다 금 수입 15% 조공, 우리 전쟁을 도움. 새 속국을 얻으면 여섯 순 동안은 이웃들이 경계해 다음 요구가 잘 안 통함), 아주 약한 나라나 1년 넘은 속국에는 <b>항복 권유</b>(통째로 흡수). 반대로 우리가 약하면 강한 나라의 <b>속국이 되어</b> 살아남을 수 있고, 나중에 독립 선언도 가능.</li>
                 <li>👥 성에 머무는 장수 가운데 정치 높은 사람이 농업·상업을, 통솔 높은 사람이 징병을 저절로 맡아 일하고 공적을 쌓습니다. 장수 카드의 ➡️로 다른 성에 보낼 수 있어요.</li>
                 <li>🗡️ 넓은 변방 도시는 수비가 얇으면 도적이 땅을 휩쓸고, 조선소 없는 항구는 해적에게 털립니다.</li>
                 <li>🔥 도시 15개 넘게 커진 나라는 도읍에서 먼, 장수 없고 수비 얇은 변방 도시가 가끔 반란으로 떨어져 나가거나 이웃에 귀순합니다(장수가 있거나 수비 2만 넘으면 안전).</li>
@@ -2539,7 +2548,7 @@ ${what}
                 <li>🏯 성 수용 한도: 성마다 들일 수 있는 병력이 정해져 있습니다(인구의 0.6배, 최소 4만, 성벽 증축 단계마다 +1만, 거기에 머무는 장수 셋이 거느릴 몫까지). 넘는 병력은 순마다 15%씩 흩어지니 부대로 내보내세요.</li>
                 <li>🚚 병력 받기: 받을 성을 눌러 「병력 받기」에서 보낼 성을 고릅니다. 수송대는 내 땅 길로 하루 1.5칸 가고, 포위된 성에는 못 들어갑니다(장수가 부대로 데려가야 함).</li>
                 <li>🏳️ 패주: 사기가 꺾인 부대는 가까운 내 성으로 걸어서 물러납니다. 물러나는 동안은 싸우지 않고 받는 피해가 30% 늘어 쫓아가면 잡을 수 있습니다.</li>
-                <li>👑 견제: 한 나라가 도시의 30~45%를 차지하면 다른 나라들이 견제합니다(정전을 잘 안 받아 주고 서로 동맹). 45%를 넘거나 300순이 지나면 견제가 풀리고 작은 나라들이 속국으로 잘 들어옵니다.</li>
+                <li>👑 견제: 한 나라가 도시의 30~45%를 차지하면 다른 나라들이 견제합니다(정전을 잘 안 받아 주고 서로 동맹). 45%를 넘거나 300순이 지나면 견제가 풀리고 작은 나라들이 속국으로 잘 들어옵니다. 더 커지면 천하 결전이 옵니다.</li>
                 <li>🔁 약조 연장: 정전·동맹이 6순 이하로 남으면 외교 탭에서 연장을 청할 수 있습니다.</li>
                 <li>➕ 경유지: 부대를 고른 뒤 {isPhone() ? '지도를 꾹 누르면' : 'Shift+클릭하면'} 다음 목적지가 이어서 붙습니다(최대 8개). 알림에 모두 며칠 걸리는지 나와요.</li>
                 <li>📜 정책: 세력 탭에서 {Object.values(POLICIES).map((p) => p.name).join('·')} 가운데 칸만큼 펼칩니다(도시 8곳마다 1칸, 태학이 있으면 1칸 더).</li>
@@ -2619,7 +2628,7 @@ ${what}
             <div className="map-hint unit-hint">
               <span className="uh-tx"><b>⚑ {gensOf(game, selUnit.gens)[0]?.name}</b> <b className="uh-n">{fmtTroops(selUnit.troops)}</b> <span className="muted">{chain ? '누르는 곳이 차례로 경유지' : '지도를 눌러 이동·공격'}{selUnit.queue?.length ? ` · 경유 ${selUnit.queue.length}` : ''}</span></span>
               <span className="uh-btns">
-                <button className={'xs' + (chain ? ' primary' : '')} title="켜면 누른 곳들을 차례대로 이어서 감 (망루 부수고 → 성 치고 → 이동). PC는 Shift+클릭, 폰은 꾹 누르기로도 경유지 추가" onClick={() => setChain((v) => !v)}>➕ 이어서{chain ? ' 켬' : ''}</button>
+                <button className={'xs' + (chain ? ' primary' : '')} title="켜면 누른 곳들을 차례대로 이어서 감 (망루 부수고 → 성 치고 → 이동). PC는 Shift+클릭, 폰은 꾹 누르기로도 경유지 추가" onClick={() => setChain((v) => !v)}>➕<span className="uh-lb"> 이어서{chain ? ' 켬' : ''}</span></button>
                 {selUnit.queue?.length ? <button className="xs" title="마지막 경유지 하나 취소 (모두 지우려면 길게)" onClick={() => act((s) => { const su = s.units.find((x) => x.id === selUnit.id); su.queue = su.queue.slice(0, -1); return { ok: true, msg: `경유지 하나 취소 (${su.queue.length}개 남음)` }; })}>↩️</button> : null}
                 <button className={'xs' + (selUnit.march ? ' primary' : '')} aria-pressed={!!selUnit.march} aria-label="연속 진격" title="연속 진격: 성을 빼앗으면 지킬 병사를 남기고 다음 성으로 스스로 나아감" onClick={() => act((s) => setMarch(s, selUnit.id, !selUnit.march))}>🔁{selUnit.march ? ' 켬' : ''}</button>
                 <button className="xs h14-menu" title="부대 정보·명령" onClick={() => setSheet(true)}>ℹ️</button>

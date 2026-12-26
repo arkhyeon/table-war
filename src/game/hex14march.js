@@ -36,10 +36,10 @@ export function marchDay(s, grid) {
   }
   // 혼자 칠 곳이 없는 진격 부대끼리 힘을 합침: 둘에서 넷이 함께 치면 「유리」한 가까운 성
   if (wait.length >= 2) {
-    const k = grid.k || 1, w = wait[0], T = s.castles.filter((c) => c.owner !== pid && enemy(s, pid, c.owner) && !busy.has(c.id) && grid.dist(c.tile, w.tile) <= 9 * k && knownGuard(s, grid, c, pid)).sort((a, b) => grid.dist(a.tile, w.tile) - grid.dist(b.tile, w.tile)).slice(0, 4);
+    const k = grid.k || 1, w = wait[0], fin = s.final?.stage === 'war' ? s.final.cap : -1, T = s.castles.filter((c) => c.owner !== pid && enemy(s, pid, c.owner) && !busy.has(c.id) && grid.dist(c.tile, w.tile) <= 9 * k && knownGuard(s, grid, c, pid)).sort((a, b) => (b.id === fin) - (a.id === fin) || grid.dist(a.tile, w.tile) - grid.dist(b.tile, w.tile)).slice(0, 4);
     for (const c of T) {
       const g = wait.map((u) => [Math.round(grid.dist(u.tile, c.tile) / k), u]).filter(([d]) => d <= 9).sort((a, b) => a[0] - b[0]).slice(0, 4); if (g.length < 2) continue; const eng = engines(s, g.length);
-      if (siegeOdds(s, grid, g.map(([d, u]) => ({ ...u, siege: u.siege || eng, from: d - g[0][0] })), c)?.g !== 'good') continue;
+      const od = siegeOdds(s, grid, g.map(([d, u]) => ({ ...u, siege: u.siege || eng, from: d - g[0][0] })), c)?.g; if (od !== 'good' && !(c.id === fin && od === 'fair')) continue;
       for (const [, u] of g) if (order(s, grid, u, 'castle', c.id).ok) u.march = 1; break;
     }
   }
@@ -68,21 +68,25 @@ export function sendFrontAll(s, grid) {
 }
 
 // ── 합동 공격: 한 부대로는 버거운 성을 가까운 성들에서 함께 (닿는 날이 엿새 안쪽으로 비슷한 부대만). 「유리」해질 때까지 한 부대씩 더해 봄 ──
-function joint(s, grid, c, from, maxN, eng) {
-  const pid = s.playerId, k = grid.k || 1, L = [];
-  for (const m of from.map((x) => [grid.dist(x.tile, c.tile), x]).filter(([d]) => d <= 14 * k).sort((a, b) => a[0] - b[0]).slice(0, maxN + 2).map(([, x]) => x)) {
+function joint(s, grid, c, from, maxN, eng, fin = false) { // fin: 맹주의 도읍 — 조금 더 멀리서도, 「해볼 만」이면 침 (끝이 나니까)
+  const pid = s.playerId, k = grid.k || 1, L = []; let best = null;
+  for (const m of from.map((x) => [grid.dist(x.tile, c.tile), x]).filter(([d]) => d <= (fin ? 18 : 14) * k).sort((a, b) => a[0] - b[0]).slice(0, maxN + 2).map(([, x]) => x)) {
     const gs = bestGens(s, m, 3); if (!gs.length) continue; const n = Math.floor(Math.min(commandCap(s, gs), m.troops - Math.max(2000, roomyKeep(s, grid, m))) / 1000) * 1000; if (n < 4000) continue;
     const path = findPath(s, grid, m.tile, c.tile, pid, !!m.port); if (!path) continue; const u = { ...wouldBe(s, m, gs, n), id: -1 - L.length, siege: eng(L.length + 1) }, days = pathDays(s, grid, u, path);
-    if (days > 15 || (L.length && Math.abs(days - L[0].days) > 6)) continue; L.push({ from: m.id, gs, kind: 'castle', id: c.id, n, days, u, eng: u.siege });
-    if (L.length < 2) continue; const first = Math.min(...L.map((x) => x.days)), od = siegeOdds(s, grid, L.slice().sort((a, b) => a.days - b.days).map((x) => ({ ...x.u, from: x.days - first })), c);
-    if (od?.g === 'good') return L.map(({ u: _, ...x }) => ({ ...x, od, grp: c.id }));
-    if (L.length >= maxN) return null;
+    if (days > (fin ? 22 : 15) || (L.length && Math.abs(days - L[0].days) > (fin ? 9 : 6))) continue; L.push({ from: m.id, gs, kind: 'castle', id: c.id, n, days, u, eng: u.siege });
+    if (L.length < 2 && !fin) continue; const first = Math.min(...L.map((x) => x.days)), od = siegeOdds(s, grid, L.slice().sort((a, b) => a.days - b.days).map((x) => ({ ...x.u, from: x.days - first })), c);
+    const out = () => L.map(({ u: _, ...x }) => ({ ...x, od, grp: c.id }));
+    if (od?.g === 'good') return out(); if (fin && od?.g === 'fair') best = out();
+    if (L.length >= maxN) return best;
   }
-  return null;
+  return best;
 }
 
+// 부대를 이끌 장수가 있는 내 성들
+export const staffed = (s, pid) => new Set(Object.values(s.generals).filter((g) => g.nation === pid && g.status === 'active' && g.unit == null).map((g) => g.castle));
+
 // ── 총공격: 쉬는 부대와 전선의 성마다 「유리」하게 칠 만한 적 성을 하나씩 짝지음 (같은 성에는 한 부대). 성을 지킬 병력은 넉넉히 남김 ──
-export function assaultPlan(s, grid, max = 12) {
+export function assaultPlan(s, grid, max = 16) {
   const pid = s.playerId, k = grid.k || 1, sight = fogOn(s) || troopsHidden(s) ? sightOf(s, grid) : null, see = (t) => !sight || !!sight[t], out = [];
   const busy = new Set(s.units.filter((u) => u.nation === pid && u.order?.kind === 'castle').map((u) => u.order.id));
   let eng = 0; // 공성병기를 만들어야 「유리」한 부대 수 (금이 되는 만큼만)
@@ -91,9 +95,9 @@ export function assaultPlan(s, grid, max = 12) {
     if (!a) eng++; if (q.kind === 'castle') busy.add(q.x.id); out.push({ u: u.id, gs: u.gens, kind: q.kind, id: q.x.id, n: u.troops, days: q.days, od: q.od, eng: !a });
   }
   const foes = s.castles.filter((c) => c.owner !== pid && enemy(s, pid, c.owner) && !busy.has(c.id) && knownGuard(s, grid, c, pid));
-  const from = s.castles.filter((m) => m.owner === pid && m.troops >= 5000).map((m) => [m, Math.min(99, ...foes.map((c) => grid.dist(c.tile, m.tile)))]).filter(([m, d]) => d <= 12 * k && !s.units.some((u) => enemy(s, pid, u.nation) && !u.routed && see(u.tile) && grid.dist(u.tile, m.tile) <= 5)).sort((a, b) => b[0].troops - a[0].troops).slice(0, max);
-  const used = new Set(), team = (c, n) => { const g = joint(s, grid, c, from.map(([m]) => m).filter((m) => !used.has(m.id)), n, (q) => c.dur > 300 && engines(s, eng + q)); if (!g) return; busy.add(c.id); for (const r of g) { used.add(r.from); if (r.eng) eng++; out.push(r); } };
-  const F = s.final?.stage === 'war' ? s.castles[s.final.cap] : null; if (F && foes.includes(F)) team(F, 6); // 결전이면 맹주의 도읍부터
+  const lead = staffed(s, pid), from = s.castles.filter((m) => m.owner === pid && m.troops >= 5000 && lead.has(m.id)).map((m) => [m, Math.min(99, ...foes.map((c) => grid.dist(c.tile, m.tile)))]).filter(([m, d]) => d <= 12 * k && !s.units.some((u) => enemy(s, pid, u.nation) && !u.routed && see(u.tile) && grid.dist(u.tile, m.tile) <= 5)).sort((a, b) => Math.max(6 * k, a[1]) - Math.max(6 * k, b[1]) || b[0].troops - a[0].troops).slice(0, max); // 전선(6칸 안)부터, 그 안에서는 병력이 많은 성부터
+  const used = new Set(), team = (c, n, L = null) => { const g = joint(s, grid, c, (L || from.map(([m]) => m)).filter((m) => !used.has(m.id)), n, (q) => c.dur > 300 && engines(s, eng + q), !!L); if (!g) return; busy.add(c.id); for (const r of g) { used.add(r.from); if (r.eng) eng++; out.push(r); } };
+  const F = s.final?.stage === 'war' ? s.castles[s.final.cap] : null; if (F && foes.includes(F)) team(F, 8, s.castles.filter((m) => m.owner === pid && m.troops >= 8000 && lead.has(m.id) && !besieged(s, grid, m))); // 결전이면 맹주의 도읍부터
   for (const [m] of from) {
     if (used.has(m.id)) continue;
     const gs = bestGens(s, m, 3); if (!gs.length) continue; const keep = Math.max(2000, roomyKeep(s, grid, m)); let best = null;

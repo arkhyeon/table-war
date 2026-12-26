@@ -6,6 +6,7 @@ import { fmtGold } from './format.js';
 import { log, enemy } from './hex14.js';
 import { powerOf, pactOf, relOf, addRel, incomeOf, PACT, dominantOf, bordering } from './hex14gov.js';
 import { answerLord, lordText, lordAngry } from './hex14guard.js';
+import { shut } from './hex14final.js';
 
 const cities = (s, nid) => s.castles.filter((c) => c.owner === nid && c.kind !== 'pass').length;
 export const lordOf = (s, nid) => (s.pacts || []).find((p) => p.type === 'vassal' && p.b === nid)?.a ?? null;
@@ -31,16 +32,18 @@ export function makeVassal(s, lord, vas) {
   log(s, `👑 ${s.nations[vas].name}이(가) ${s.nations[lord].name}의 속국이 되었습니다.`, 'diplo', [lord, vas]);
 }
 
+// 경계: 요 여섯 순 사이에 속국을 얻었으면 다른 나라들이 경계해 다음 요구가 잘 안 통함 (큰 나라가 첫 순에 말 몇 마디로 천하를 다 얻지 않게)
+export const WARY = 6;
+export const fresh = (s, a) => (s.pacts || []).filter((p) => p.type === 'vassal' && p.a === a && s.turn - p.since < WARY);
 // a가 b에게 속국이 되라고 요구할 때 받아들일 확률
-const inFinal = (s, a, b) => a === s.playerId && s.final?.stage === 'war' && s.final.ids.includes(b); // 천하 결전 중인 나라는 말로 꺾이지 않음
 export function vassalChance(s, a, b, grid = null) {
-  if (inFinal(s, a, b)) return 0;
+  if (shut(s, a, b)) return 0; // 천하 결전 중인 나라는 말로 꺾이지 않음
   if (!nearRealm(s, grid, a, b)) return 0;
   if (pactOf(s, a, b)?.type === 'vassal' || lordOf(s, b) !== null) return 0;
   const r = ratio(s, a, b);
   if (r > 0.5) return 0;
   const tide = dominantOf(s) === a ? 0.25 : 0; // 대세가 기운 나라의 요구는 잘 받아들임
-  return Math.max(0, Math.min(0.9, (0.5 - r) * 1.6 + (relOf(s, a, b) - 40) / 100 + tide));
+  return Math.max(0, Math.min(0.9, (0.5 - r) * 1.6 + (relOf(s, a, b) - 40) / 100 + tide)) * 0.4 ** fresh(s, a).length;
 }
 // a가 b(더 센 나라)에게 속국으로 받아 달라고 청할 때
 export function protectChance(s, a, b) {
@@ -51,7 +54,7 @@ export function protectChance(s, a, b) {
 }
 // a가 b에게 항복(흡수)을 권할 때: 도시 3곳 이하에 아주 약하거나, 1년(36순) 넘은 속국 — 큰 나라일수록 버팀
 export function surrenderChance(s, a, b, grid = null) {
-  if (inFinal(s, a, b)) return 0;
+  if (shut(s, a, b)) return 0; // 천하 결전 중인 나라는 말로 꺾이지 않음
   if (!nearRealm(s, grid, a, b)) return 0;
   const r = ratio(s, a, b), rel = relOf(s, a, b);
   const vas = (s.pacts || []).find((p) => p.type === 'vassal' && p.a === a && p.b === b);
