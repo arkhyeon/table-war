@@ -7,6 +7,7 @@ export function cueOf(a, b, pid, msg = '') {
   if (/항복했습니다/.test(msg)) return 'capture';
   if (/속국이 되었습니다/.test(msg)) return 'pact';
   if (/^독립!/.test(msg)) return 'sortie';
+  if (/^몸값 금 .*받고/.test(msg)) return 'coin';
   if (/거절했습니다|받아 주지 않/.test(msg) && (a.inbox || []).length === (b.inbox || []).length) return 'no'; // 상대가 퇴짜를 놓음
   if ((b.traitOffers || []).length < (a.traitOffers || []).length) return /고르지 않|그대로/.test(msg) ? 'back' : 'shine';
   const A = new Map(a.units.filter((u) => u.nation === pid).map((u) => [u.id, u])), mine = b.units.filter((u) => u.nation === pid), fresh = mine.filter((u) => !A.has(u.id));
