@@ -15,7 +15,7 @@ import { pickCard, rerollCard, RUN } from '../game/hex14rogue.js';
 import { settle } from '../game/achievements.js';
 import HexTour from './HexTour.jsx';
 import { versionText } from '../version.js';
-import { metNations, roomOf, findPath, buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, noteDraft, draftAgain, draftAgainPlan, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, siegeCost, capOf, convoyDays, besieged, draftLeft14, planFront, sendFront, idleUnits, sendHome, fogOn, troopsHidden, sightOf, siegeStuck, sideName } from '../game/hex14.js';
+import { metNations, roomOf, findPath, buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, noteDraft, draftAgain, draftAgainPlan, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, siegeCost, capOf, convoyDays, besieged, draftLeft14, planFront, sendFront, idleUnits, sendHome, fogOn, troopsHidden, sightOf, siegeStuck, sideName, moveCost, DEF14 } from '../game/hex14.js';
 import { aiTurn14, STRATS, warmAI } from '../game/hex14ai.js';
 import { muteAll, sfx, setMood, holdSfx, setScene, setAmbient, heat, musicOnce, uiSfx } from '../audio.js';
 import { cueOf } from '../audio/cue.js';
@@ -34,7 +34,8 @@ import Slider from './Slider.jsx';
 import { fixJosa } from '../game/josa.js';
 import { onPortrait, portraitCanvas, portraitURL } from '../game/portrait.js';
 import { drawCastle, drawFort, GROUND } from '../game/citysprite.js';
-import { weatherText, weatherAt, weatherShare, warmWeather, uniqueOf } from '../game/hex14extra.js';
+import { weatherText, weatherAt, weatherShare, warmWeather, uniqueOf, groundAt, groundWords, WEATHER } from '../game/hex14extra.js';
+import { groundMap } from '../gl/ground.js';
 import { BUILDINGS, canBuild, startBuild, cancelBuild, lv, slotsOf, usedSlots, foundCity, foundCheck, foundSpots, FOUND_COST, FOUND_TURNS, buildCost, FORTS, fortCheck, startFort, castleFortCheck } from '../game/hex14build.js';
 import { POLICIES, POLICY_COST, POLICY_UPKEEP, policySlots, adoptPolicy, dropPolicy } from '../game/hex14policy.js';
 import { pref, setPref } from '../prefs.js';
@@ -480,6 +481,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     else clampView(cw, ch);
     const { k, y: vy } = view.current;
     ctx.begin((now / 1000) % 3600);
+    { const a = anim.current, f = Math.min(1, (now - a.t0) / a.dur); ctx.land(on.ground ? (land.current.gm = groundMap(s, grid, s.day ? s.day - 1 + f : 0, land.current.gm)) : null, on.water); } // 쌓인 눈·젖은 땅·계절 (하루 사이에도 조금씩 바뀜)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // 선명한 확대 그림: 지도를 작은 타일(512점)로 나눠, 보이는 타일만 쉬는 틈에 하나씩 그려 두고 다시 씀
     // (예전엔 화면 크기 조각을 한 번에 0.3~0.6초 들여 그려서, 끌다가 조각 밖으로 나가면 흐렸다가 멈칫하며 선명해졌음)
@@ -552,31 +554,9 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     // 선명한 타일이 화면을 다 덮으면 흐린 바탕은 그릴 필요 없음
     const chCovers = !!TL && TL.all;
     // 지형(강 포함) 바탕 위에 영토 색(절반 해상도)을 겹쳐 그림 — 합친 그림을 따로 두지 않아 메모리를 아낌
-    if (!chCovers) { blit(B.cv, B.sc, on.water ? 3 : 2); blit(land.current.over, B.sc * OWN_SC); }
+    if (!chCovers) { blit(B.cv, B.sc, 3); blit(land.current.over, B.sc * OWN_SC); }
     // 크게 확대했을 때: 보이는 부분만 화면 배율로 다시 그린 선명한 조각을 덮어 그림 (흐릿하게 늘어나지 않게)
-    if (TL) { const dt2 = (t) => { ctx.layer(t.comp, t.x, t.y, t.w, t.h, on.water ? 3 : 2); if (t.own) ctx.layer(t.own, t.x, t.y, t.w, t.h); }; for (const t of TL.fallback) dt2(t); for (const key of TL.vis) { const t = land.current.tiles.get(key); if (t) dt2(t); } }
-    // 날씨 칠: 눈 오는 구역의 땅은 하얗게, 비 오는 구역은 푸르스름하게 어둡게 (순마다, 바탕 그림이 바뀌면 다시 만듦)
-    if ((s.wx || [s.weather?.kind]).some((x) => x === 'snow' || x === 'rain')) {
-      const key = `${s.turn}`;
-      if (!land.current.snow || land.current.snowKey !== key) {
-        // 칸 하나 = 작은 그림의 점 두 개(홀수 줄은 반 칸 밀림)로 날씨를 찍고, 지도 크기로 부드럽게 늘려 그림
-        // (예전엔 칸 수만 개를 하나하나 칠해 순이 바뀔 때마다 0.5초쯤 멈췄음). 늘리면서 경계도 자연스럽게 번짐
-        const tw = grid.cols * 2 + 1, th = grid.rows;
-        const tiny = land.current.snow?.width === tw ? land.current.snow : Object.assign(document.createElement('canvas'), { width: tw, height: th });
-        const tctx = tiny.getContext('2d'), img = tctx.createImageData(tw, th), d = img.data;
-        for (let i = 0; i < grid.N; i++) {
-          if (!grid.passable(i)) continue;
-          const sn = weatherShare(s, grid, i, 'snow'), rn = sn ? 0 : weatherShare(s, grid, i, 'rain');
-          if (!sn && !rn) continue;
-          const c = i % grid.cols, r = (i / grid.cols) | 0, px = c * 2 + (r & 1);
-          const [R, G, Bl, A] = sn ? [255, 255, 255, sn * 190] : [30, 48, 80, rn * 0.55 * 255];
-          for (const x of [px, px + 1]) { const o = (r * tw + x) * 4; d[o] = R; d[o + 1] = G; d[o + 2] = Bl; d[o + 3] = A; }
-        }
-        tctx.putImageData(img, 0, 0);
-        tiny._ver = (tiny._ver || 0) + 1; land.current.snow = tiny; land.current.snowKey = key;
-      }
-      { const hw = grid.size * Math.sqrt(3), W = land.current.snow; ctx.layer(W, 0, grid.size * 0.25, (W.width * hw) / 2, W.height * grid.size * 1.5, 2, 0.42); }
-    }
+    if (TL) { const dt2 = (t) => { ctx.layer(t.comp, t.x, t.y, t.w, t.h, 3); if (t.own) ctx.layer(t.own, t.x, t.y, t.w, t.h); }; for (const t of TL.fallback) dt2(t); for (const key of TL.vis) { const t = land.current.tiles.get(key); if (t) dt2(t); } }
     // 지역 지도 가장자리: 땅이 칼로 자른 듯 끊기지 않게 안개처럼 바다색으로 흐려지게
     if (!polar) {
       const m = grid.size * 5, W = grid.W, Hh = grid.H, sea = seaColor;
@@ -749,6 +729,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     // 이웃 성이 가까우면(세계판 중원처럼 2~3칸) 그만큼 작게 그려 서로 겹치지 않게
     const sizeOf = (c) => cz * (c.kind === 'pass' ? 4.6 : c.capital ? 6 : 5) * Math.max(0.42, Math.min(1, ((land.current.gap[c.id] ?? 5) * 1.15 * (sz / cz)) / 4.6));
     const standXY = s.units.filter((u) => !FOG || u.nation === pid || SIGHT[u.tile]).map((u) => grid.center(u.tile));
+    const snowLv = (t) => (on.ground ? Math.min(3, Math.floor(groundAt(s, grid, t).snow * 3.4)) : 0); // 지붕에 쌓인 눈 0~3
     const drawStatic = (ctx) => {
     if (gfx().grid && k * sz > 6) gridAll(ctx, grid, vis, px);
     // 도시·관문
@@ -763,7 +744,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const S = sizeOf(c), baseY = cy + cz * 0.7;
       if (on) { ctx.fillStyle = 'rgba(255,224,102,0.45)'; ctx.beginPath(); ctx.ellipse(cx, baseY - cz * 0.2, S * 0.55, S * 0.2, 0, 0, 7); ctx.fill(); }
       if (c.founding) ctx.globalAlpha = 0.45;
-      drawCastle(ctx, c.kind, c.capital, col, cx - S / 2, cy - S * GROUND, S);
+      drawCastle(ctx, c.kind, c.capital, col, cx - S / 2, cy - S * GROUND, S, snowLv(c.tile));
       ctx.globalAlpha = 1;
       if (c.founding || c.build) {
         // 공사 중: 비계와 망치
@@ -828,7 +809,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       ctx.globalAlpha = f.left > 0 ? 0.5 : 1;
       ctx.lineWidth = Math.max(sz * 0.08, px);
       ctx.strokeStyle = '#3a2412';
-      { const S = cz * 2.9; drawFort(ctx, f.kind, col, cx - S / 2, cy - S * GROUND, S); }
+      { const S = cz * 2.9; drawFort(ctx, f.kind, col, cx - S / 2, cy - S * GROUND, S, snowLv(f.tile)); }
       ctx.globalAlpha = 1;
       if (f.left > 0) { ctx.font = `${Math.max(cz * 0.9, 11 * px)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffd98a'; ctx.fillText('🔨', cx, cy - cz * 1.4); }
       if (f.hp < f.maxHp) { ctx.fillStyle = '#300'; ctx.fillRect(cx - sz * 0.8, cy + sz * 0.45, sz * 1.6, sz * 0.2); ctx.fillStyle = '#e8c35a'; ctx.fillRect(cx - sz * 0.8, cy + sz * 0.45, sz * 1.6 * Math.max(0, f.hp / f.maxHp), sz * 0.2); }
@@ -1247,7 +1228,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     }
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < 6) return;
-    d.moved = true;
+    d.moved = true; if (gtipR.current) setGtip(null);
     clearTimeout(pressT.current);
     view.current.x = d.vx - dx / view.current.k;
     view.current.y = d.vy - dy / view.current.k;
@@ -1425,8 +1406,16 @@ ${what}
     if (c) { sfx('city'); setSel({ type: 'castle', id: c.id }); setSortieOpen(false); setSheet(true); return; }
     if (fo) { sfx('select'); setSel({ type: 'fort', id: fo.id }); setSheet(true); return; }
     uiSfx('tick');
+    // 아무것도 없는 땅: 그 칸의 지형·날씨·이동·방어를 작은 쪽지로
+    if (!sel && !sheet && t >= 0 && gtip?.t !== t && (!fogOn(game) || game.seen?.[t])) { const r = wrap.current.getBoundingClientRect(); setGtip({ t, x: px - r.left, y: py - r.top }); clearTimeout(gtipT.current); gtipT.current = setTimeout(() => setGtip(null), 5000); } else setGtip(null);
     setSel(null);
     setSheet(false);
+  };
+  const [gtip, setGtip] = useState(null), gtipT = useRef(0), gtipR = useRef(null); gtipR.current = gtip; useEffect(() => () => clearTimeout(gtipT.current), []);
+  const tipBox = () => {
+    const { t, x, y } = gtip, T0 = grid.terrain[t], sea = !!grid.sea[t], w = Math.min(230, window.innerWidth - 24), pass = grid.passable(t), kind = weatherAt(game, grid, t), D = game.castles[game.district?.[t]], own = game.owner[t], c = sea ? null : moveCost(grid, -1, t, game), df = DEF14[T0] || 1;
+    const words = [WEATHER[kind][1], ...groundWords(game, grid, t).filter((q) => q !== '강')], name = sea ? (grid.water[t] ? '얕은 바다' : '깊은 바다') : (TERRAIN_NAME[T0] || '험한 산') + (grid.river[t] ? '·강' : '');
+    return <div className="tile-tip" style={{ width: w, left: Math.max(8, Math.min((wrap.current?.clientWidth || 390) - w - 8, x - w / 2)), top: Math.max(66, y - 92) }} onClick={() => setGtip(null)}><b>{name} <small>{own >= 0 && game.nations[own] ? game.nations[own].name : sea ? '' : '주인 없음'}{D && !sea ? ` · ${D.name} 땅` : ''}</small></b><span>{WEATHER[kind][0]} {words.join(' · ')}</span>{pass && !sea ? <span className="muted">이동 {c.toFixed(1)}배 걸림 · 방어 {df > 1.001 ? `+${Math.round((df - 1) * 100)}%` : '보정 없음'}</span> : <span className="muted">{sea ? '물 위에선 수군 없이 약해요' : '지나갈 수 없어요'}</span>}</div>;
   };
 
   // ── 진행: 하루씩(기본) 또는 순(10일) 끝까지. 순의 첫날에 컴퓨터가 명령을 내리고, 순이 끝나면 정산 ──
@@ -2284,7 +2273,7 @@ ${what}
                 <div><small>병력</small><b>{hid ? '?' : fmtTroops(selUnit.troops)}</b><span className="mini-bar"><i style={{ width: `${hid ? 0 : tp}%`, background: '#6fd37f' }} /></span></div>
                 {selUnit.outlaw ? <div title="사기가 없어 꺾이지 않고 끝까지 싸웁니다"><small>사기</small><b>—</b><small>안 꺾임</small></div> : <div className={selUnit.morale < 30 ? 'warn' : ''} title="5 이하면 패주 · 내 땅에서 쉬면 +3/일, 진지 안 +6/일"><small>사기</small><b>{Math.round(selUnit.morale)}</b><span className="mini-bar"><i style={{ width: `${Math.round(selUnit.morale)}%`, background: '#5a8dee' }} /></span></div>}
                 <div><small>공·방</small><b>{Math.round(st.atk)}·{Math.round(st.def)}</b><small>100이 보통</small></div>
-                <div className={selUnit.cut ? 'warn' : ''}><small>보급</small><b>{selUnit.cut ? '끊김' : '이어짐'}</b><small>{selUnit.cut ? '병력·사기 감소' : TERRAIN_NAME[grid.terrain[selUnit.tile]] || '\u00a0'}</small></div>
+                <div className={selUnit.cut || selUnit.cold ? 'warn' : ''}><small>보급</small><b>{selUnit.cut ? '끊김' : selUnit.cold ? '눈밭 추위' : '이어짐'}</b><small>{selUnit.cut || selUnit.cold ? '병력·사기 감소' : TERRAIN_NAME[grid.terrain[selUnit.tile]] || '\u00a0'}</small></div>
               </div>); })()}
             <div className="kv">
               <span>목표</span><span>{selUnit.scout ? '🧭 스스로 정찰' : tgt}{days ? ` · ${days}일 거리` : ''}{(() => { const o = selUnit.nation === pid && selUnit.order && selUnit.order.kind !== 'tile' && selUnit.order.kind !== 'fort' ? oddsFor(game, grid, selUnit, selUnit.order.kind, selUnit.order.id) : null; return o && <> · <b style={{ color: GRADES[o.g].c }}>{GRADES[o.g].t}</b>{o.days ? <small className="muted"> ({selUnit.order.kind === 'castle' ? '빼앗는 데' : '이기는 데'} 약 {o.days}일)</small> : null}</>; })()}</span>
@@ -2641,7 +2630,7 @@ ${what}
         <b className="tb-nation" title={me.name}><span className="chip" style={{ background: me.color }} /> <span className="tb-nname" style={{ borderBottom: `2px solid ${me.color}` }}>{me.name}</span></b>
         <div className="tb-stats" title={`금 ${fmtGold(me.gold)} · 병량 ${fmtTroops(food)}`}>
           {(() => { const [y, ...rest] = dateOf(game, startYear).split(' '); return <span className="pill"><span className="tb-cal">📅 </span><span className="tb-year">{y} </span>{rest.join(' ')} <span className="lbl-long">{game.day + 1}일</span><span className="tb-wic" title={wxText}> {wxText.split(' ')[0]}</span></span>; })()}
-          {(() => { const [ic, ...rest] = wxText.split(' '); return <span className="pill tb-weather" title={`${wxText} — 지금 화면 가운데 땅의 날씨예요. 날씨는 지역마다 다릅니다(위도·계절). 눈: 이동 느림 · 비: 강 건너기 힘듦, 불 약함 · 바람: 불 강함`}>{ic}<span className="tb-wtx"> {rest.join(' ')}</span></span>; })()}
+          {(() => { const [ic, ...rest] = wxText.split(' '); return <span className="pill tb-weather" title={`${wxText} — 지금 화면 가운데 땅의 날씨예요. 날씨는 지역마다 다릅니다(위도·계절). 눈이 쌓이면 이동이 느리고 남의 땅에서 추위에 병사를 잃지만 강이 얼어 그냥 건넙니다 · 비: 땅이 질척하고 강이 불어남, 불·화살·공성병기 약함 · 바람: 불 강함`}>{ic}<span className="tb-wtx"> {rest.join(' ')}</span></span>; })()}
           <span className="pill">💰 {fmtGold(short(me.gold))} <small style={{ color: inc < 0 ? 'var(--danger)' : 'var(--ok)' }}>{inc >= 0 ? '+' : ''}{fmtGold(short(inc))}</small></span>
           <span className={'pill' + (food < use * Math.min(6, runLeft(game)) ? ' bad' : '')}>🍚 {fmtTroops(food)}</span>
           <span className={`pill${game.rogue ? ' tb-rg' : ''}`} title={`내 성 ${myCities} / 전체 ${cities.length}`}>🏯 {myCities}<small className="tb-total">/{cities.length}</small></span>
@@ -2676,6 +2665,7 @@ ${what}
             {!game.spectator && <button className={'todo-btn' + (todoOpen ? ' on' : '') + (todoPing && !todoOpen ? ' ping' : '')} title="할 일 목록" aria-label={`할 일 ${todoN}개`} onClick={() => setTodoOpen((v) => !v)}>✅{todoN ? <span className={'todo-badge' + (todos.some((t) => t.sev === 'danger') ? ' danger' : '')}>{todoN > 99 ? '99+' : todoN}</span> : null}</button>}
             {report && <button title="지난 순 결과 다시 보기" disabled={playing} onClick={() => setReportOpen((v) => !v)}>📊</button>}
           </div>
+          {gtip && !hasSel && !playing && !placeFort && tipBox()}
           {placeFort && <div className="map-hint">{FORTS[placeFort.kind].icon} {game.castles[placeFort.cid]?.name}에서 4칸 안, 내 땅을 누르면 {fixJosa(`${FORTS[placeFort.kind].name}을(를) 짓습니다`)} <button className="hint-clear" onClick={() => setPlaceFort(null)}>✕ 취소</button></div>}
           {sendFrom !== null && <div className="map-hint">🚚 {game.castles[sendFrom]?.name}의 병력 {fmtTroops(sendAmt)} — 받을 내 성을 누르세요 <button className="hint-clear" onClick={() => setSendFrom(null)}>✕ 취소</button></div>}
           {sendGen && <div className="map-hint">➡️ {fixJosa(`${game.generals[sendGen]?.name}을(를)`)} 보낼 내 성을 누르세요 (병력 {fmtTroops(callAmt)}) <button className="hint-clear" onClick={() => setSendGen(null)}>✕ 취소</button></div>}

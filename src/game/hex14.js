@@ -30,6 +30,10 @@ export function normalizeHex14(s) {
   if (s.district && !(s.district instanceof Int16Array)) s.district = Int16Array.from(s.district, (v) => (v === null || v === undefined ? -1 : v));
   if (s.seen && !(s.seen instanceof Uint8Array)) s.seen = Uint8Array.from(s.seen);
   fixRogue(s);
+  // 이름이 바뀐 특성: 「사막」 → 「풍토」
+  if (s.traitW && s.traitW.사막 !== undefined) { s.traitW.풍토 = Math.max(0.35, s.traitW.사막); delete s.traitW.사막; }
+  for (const o of s.traitOffers || []) for (const x of o.opts || []) if (x[0] === '사막') x[0] = '풍토';
+  if (s.generals) ensureTraits(s);
   if (s.castles && s.nations) fixCapitals(s, true);
   return s;
 }
@@ -85,12 +89,12 @@ export function metNations(s, grid) {
   for (const id of [...(s.rogue?.cur?.foes || []), ...(s.league?.members || [])]) m.add(id);
   return m;
 }
-import { rollWeather, weatherCost, fireMult, tacticOf, maybeDuel, eventsTurn } from './hex14extra.js';
+import { rollWeather, groundAt, weatherAt, FROZEN, fireMult, tacticOf, maybeDuel, eventsTurn } from './hex14extra.js';
 
 export const DAYS = 10;
 // 지형별 이동 비용(이동력 1 = 하루에 평지 1칸)과 수비 보정
 const COST = { [T.PLAINS]: 1, [T.DESERT]: 1.3, [T.TUNDRA]: 1.3, [T.FOREST]: 1.6, [T.HILLS]: 1.6, [T.MOUNTAIN]: 2.5 };
-const DEF = { [T.PLAINS]: 1, [T.DESERT]: 1, [T.TUNDRA]: 1, [T.FOREST]: 1.15, [T.HILLS]: 1.25, [T.MOUNTAIN]: 1.35 };
+export const DEF14 = { [T.PLAINS]: 1, [T.DESERT]: 1, [T.TUNDRA]: 1, [T.FOREST]: 1.15, [T.HILLS]: 1.25, [T.MOUNTAIN]: 1.35 };
 export const TERRAIN_NAME = { [T.PLAINS]: '평지', [T.DESERT]: '사막', [T.TUNDRA]: '동토', [T.FOREST]: '숲', [T.HILLS]: '구릉', [T.MOUNTAIN]: '산지' };
 
 // 칸 하나의 '게임 거리' (지역사는 km, 세계 지도는 기본 30을 칸이 촘촘해진 만큼 나눔) — 지명 찾는 거리·이동 빠르기에 씀
@@ -642,8 +646,8 @@ export function createHex14(world, base) {
     startYear: getScenario(base.scenarioId)?.startYear ?? 200, turn: 1, day: 0, nations, generals, castles, owner, district: Int16Array.from(district), units: [], nextUnit: 1, log: [], fx: [], rs: base.rs || 1, over: null,
   };
   initGov(st, makeRng(`gov0:${base.seed}`)); ensureTraits(st);
-  st.traitW = mapTraitWeights(st, grid); // 공적 특성 후보를 지도에 맞게 (사막 없는 지도엔 「사막」이 잘 안 나옴)
-  // 「역사 능력치」를 껐을 때: 처음 특성도 지도에 맞춰 다시 뽑음 (사막 없는 지도에서 「사막」을 들고 시작하지 않게)
+  st.traitW = mapTraitWeights(st, grid); // 공적 특성 후보를 지도에 맞게 (사막·동토가 없는 지도엔 「풍토」가 덜 나옴)
+  // 「역사 능력치」를 껐을 때: 처음 특성도 지도에 맞춰 다시 뽑음 (지도에 안 맞는 특성을 들고 시작하지 않게)
   if (!st.opts?.histStats) for (const g of Object.values(st.generals)) if (!g.boss && g.status !== 'gone') g.traits = randomTraits(makeRng(`trait14:${base.seed}:${g.id}`), st.traitW);
   rollWeather(st, grid);
   // 촘촘한 지역 지도(칸이 30km보다 작음)는 부대가 칸 단위로 더 빨리 움직여 실제 하루 거리를 맞춤
@@ -759,17 +763,16 @@ export const commandCap = (s, gids) => {
   return caps.length ? Math.round((caps[0] + caps.slice(1).reduce((a, c) => a + c * 0.5, 0)) * (mil + rm(s, gs[0].nation, 'cap'))) : 0;
 };
 export const speedOf = (s, u) => (gensOf(s, u.gens).some((g) => has(g, '기마')) ? 1.0 : 0.75) * (1 + t14(gensOf(s, u.gens), '신속')) * (1 + rm(s, u.nation, 'speed')) * (u.siege ? 0.75 : 1) * (u.routed ? 1.2 : 1) * (u.scout && u.troops <= SCOUT_LIGHT ? SCOUT_SPEED : 1) * (s.kmScale || 1); // 하루에 평지 0.75칸 (기마 1칸), 공성병기를 끌면 느림
+// 칸 하나를 지나는 데 드는 이동력. 날씨는 화면에 보이는 대로: 눈이 쌓인 만큼 최대 +45%, 젖은 만큼 최대 +18%, 불어난 강은 건너기 더 힘들고 꽁꽁 언 강은 그냥 건넘
 export const moveCost = (grid, from, to, s, u) => {
   if (grid.sea?.[to]) return 1; // 바다는 평지만큼
-  let c = (COST[grid.terrain[to]] || 1.2) + (grid.river[to] && !grid.river[from] ? 0.8 : 0);
-  if (u && grid.river[to] && gensOf(s, u.gens).some((g) => has(g, '수군'))) c *= 0.6; // 수군 장수는 강을 따라 빠름
-  if (u) {
-    const gs = gensOf(s, u.gens), tr = grid.terrain[to];
-    if (grid.river[to] && !grid.river[from]) c -= 0.8 * Math.min(1, t14(gs, '도하'));
-    if (tr === T.MOUNTAIN || tr === T.HILLS) c *= 1 - t14(gs, '산악') / 2;
-    if (tr === T.DESERT || tr === T.TUNDRA) c *= 1 - t14(gs, '사막') / 2.5;
-  }
-  return s ? weatherCost(s, grid, to, c) : c;
+  const g = s ? groundAt(s, grid, to) : null, tr = grid.terrain[to], cross = grid.river[to] && !grid.river[from] && !(g && g.snow >= FROZEN) ? (g && g.wet >= 0.5 ? 1.6 : 0.8) : 0;
+  const gs = u ? gensOf(s, u.gens) : null, wild = u ? 1 - t14(gs, '풍토') / 2.5 : 1;
+  let c = (COST[tr] || 1.2) + (u && cross ? cross * (1 - Math.min(1, t14(gs, '도하'))) : cross);
+  if (u && grid.river[to] && gs.some((x) => has(x, '수군'))) c *= 0.6; // 수군 장수는 강을 따라 빠름
+  if (u && (tr === T.MOUNTAIN || tr === T.HILLS)) c *= 1 - t14(gs, '산악') / 2;
+  if (u && (tr === T.DESERT || tr === T.TUNDRA)) c *= wild;
+  return g ? c * (1 + (0.45 * g.snow + 0.18 * g.wet) * wild) : c; // 풍토: 눈밭·진흙에도 덜 느려짐
 };
 // 땅, 얕은 바다(뭍에서 3칸)는 누구나 · 깊은 바다는 항구에서 나온 부대만
 const canGo = (grid, t, navy) => grid.passable(t) || grid.water[t] || (navy && grid.sea[t]);
@@ -1188,9 +1191,9 @@ export function stepDay(s, grid) {
     // 지형·상황 특성: 기마(평원·사막·동토), 산악(산·구릉), 돌격(병력 열세), 위압(적 방어↓), 화공(맑은 날 숲·구릉)
     const tg = gensOf(s, tgt.gens);
     const tb = (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(ug, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(ug, '산악') : 0)
-      + (u.troops < tgt.troops ? t14(ug, '돌격') + rm(s, u.nation, 'under') : u.troops > tgt.troops ? t14(ug, '추격') : 0) /* 돌격: 열세일 때 · 추격: 우세할 때 몰아붙임 */ + (tr === T.DESERT || tr === T.TUNDRA ? t14(ug, '사막') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(ug, '화공') : 0)
+      + (u.troops < tgt.troops ? t14(ug, '돌격') + rm(s, u.nation, 'under') : u.troops > tgt.troops ? t14(ug, '추격') : 0) /* 돌격: 열세일 때 · 추격: 우세할 때 몰아붙임 */ + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, tgt.tile).snow >= 0.5 ? t14(ug, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(ug, '화공') : 0)
       + (grid.river[tgt.tile] ? t14(ug, '도하') / 2 : 0)) / (1 - t14(ug, '위압')) / (1 + t14(tg, '매복'));
-    let dmg = tb * (u.siege ? 0.8 : 1) * u.troops * 0.03 * (a.atk / d.def) * (0.6 + u.morale / 250) / (DEF[grid.terrain[tgt.tile]] || 1) * rng.range(0.9, 1.1) * sea(u) / sea(tgt) * (u.atkB || 1);
+    let dmg = tb * (u.siege ? 0.8 : 1) * u.troops * 0.03 * (a.atk / d.def) * (0.6 + u.morale / 250) / (DEF14[grid.terrain[tgt.tile]] || 1) * rng.range(0.9, 1.1) * sea(u) / sea(tgt) * (u.atkB || 1);
     // 일기토
     maybeDuel(s, u, tgt, rng);
     // 전법: 고유 전법(이름난 장수) 또는 능력 70 이상의 돌격·일제사격·화계 (부대마다 3일에 한 번)
@@ -1219,7 +1222,7 @@ export function stepDay(s, grid) {
     s.fx.push({ type: 'clash', a: u.tile, b: tgt.tile });
     if (!hits.has(tgt)) hits.set(tgt, []);
     // 전투 기록 (내 부대가 낀 싸움만): 결과 보고서에서 피해와 그 까닭(능력·특성·사기·지형·협공·전법)을 보여 줌
-    const rec = !s.spectator && (u.nation === s.playerId || tgt.nation === s.playerId) ? { turn: s.turn, day: s.day, a: u.id, an: u.nation, al: leader(s, u)?.name, d: tgt.id, dn: tgt.nation, dl: leader(s, tgt)?.name, terr: tr, ratio: a.atk / d.def, trait: tb, morale: 0.6 + u.morale / 250, tdef: DEF[tr] || 1, tac: tac && tac.kind !== 'guard' ? tac.name : null, dmg: 0, back: 0, pincer: 1 } : null;
+    const rec = !s.spectator && (u.nation === s.playerId || tgt.nation === s.playerId) ? { turn: s.turn, day: s.day, a: u.id, an: u.nation, al: leader(s, u)?.name, d: tgt.id, dn: tgt.nation, dl: leader(s, tgt)?.name, terr: tr, ratio: a.atk / d.def, trait: tb, morale: 0.6 + u.morale / 250, tdef: DEF14[tr] || 1, tac: tac && tac.kind !== 'guard' ? tac.name : null, dmg: 0, back: 0, pincer: 1 } : null;
     if (rec) { (s.btl ||= []).push(rec); if (s.btl.length > 120) s.btl.splice(0, s.btl.length - 120); }
     hits.get(tgt).push({ u, dmg, rec });
   }
@@ -1282,7 +1285,7 @@ export function stepDay(s, grid) {
     // 성을 지키는 장수의 특성: 수성·궁술 방어↑, 철벽 피해↓, 축성 성벽↑ / 공격 쪽 공성은 성벽을 더 깎음
     const cg = castleGens(s, c);
     const guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard');
-    const wall = u.troops * 0.004 * (a.atk / 100) * (u.siege ? 5 : 1) * (1 + t14(ug, '공성') + rm(s, u.nation, 'wall')) / (1 + t14(cg, '철벽'));
+    const wall = u.troops * 0.004 * (a.atk / 100) * (u.siege ? (weatherAt(s, grid, c.tile) === 'rain' ? 3.5 : 5) : 1) * (1 + t14(ug, '공성') + rm(s, u.nation, 'wall')) / (1 + t14(cg, '철벽'));
     c.dur = Math.max(0, c.dur - wall);
     const kill = u.troops * 0.012 * (a.atk / 100) * (walled ? 0.35 : 1.8) * rng.range(0.9, 1.1) / guardT;
     c.troops -= kill;
@@ -1311,6 +1314,9 @@ export function stepDay(s, grid) {
     if (!supplied[u.nation]) supplied[u.nation] = supplyMap(s, grid, u.nation, SC);
     if (!u.scout && !grid.sea[u.tile] && !supplied[u.nation].has(u.tile)) { u.troops *= 0.995; u.morale -= 1; u.cut = true; continue; } // 보급이 끊기면 병력·사기가 천천히 줄어듦
     u.cut = false;
+    // 눈밭 야영: 깊은 눈이 쌓인 남의 땅에서는 날마다 병력 0.25%·사기 1이 깎임 (진지 안, 내 땅, 풍토에 익은 장수는 괜찮음)
+    delete u.cold;
+    if (!u.scout && !grid.sea[u.tile] && s.owner[u.tile] !== u.nation && !(s.forts || []).some((f) => f.tile === u.tile && f.kind === 'camp' && f.owner === u.nation && !f.left) && groundAt(s, grid, u.tile).snow >= 0.55 && !t14(gensOf(s, u.gens), '풍토')) { u.troops *= 0.9975; u.morale -= 1; u.cold = true; continue; }
     // 사기 회복: 보급되면 +1, 싸우지 않고 내 땅에서 쉬면 +3, 내 진지 안이면 +6
     const rest = !hits.has(u) && ![...hits.values()].some((l) => l.some((x) => x.u === u)) && !sieges.some(([x]) => x === u);
     const camp = (s.forts || []).some((f) => f.tile === u.tile && f.kind === 'camp' && f.owner === u.nation && !f.left);

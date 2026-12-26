@@ -4,6 +4,8 @@
 const U = 160, OY = 92, CY = 0.58, CZ = 0.84, YAW = 0.62, cs = Math.cos(YAW), sn = Math.sin(YAW);
 const L = [-0.7, 0.14, 0.7], STONE = 15, TILE = 16, PLAIN = 19;
 const C = { wall: [206, 192, 164], dark: [168, 154, 130], plaster: [236, 226, 204], red: [158, 58, 42], tile: [84, 100, 120], gold: [214, 162, 48], wood: [134, 92, 52], earth: [176, 156, 118], thatch: [172, 140, 84], cloth: [232, 222, 198] };
+let SN = 0; // 지금 그리는 그림에 쌓인 눈 (0~1): 하늘을 보는 면일수록 하얗게
+const SNOWY = [0, 0.4, 0.68, 0.88], WHITE = [240, 245, 252];
 const rot = (x, y) => [x * cs - y * sn, x * sn + y * cs];
 const P = (p) => [U / 2 + p[0], OY + p[1] * CY - p[2] * CZ];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -11,6 +13,7 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 function face(g, q, col, mode = PLAIN, uv = null, ao = null, two = false) {
   const a = sub(q[1], q[0]), b = sub(q[2], q[0]); let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; let l = Math.hypot(...n); if (l < 1e-6) { const c = sub(q[3], q[0]); n = [b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]]; l = Math.hypot(...n) || 1; }
   const see = n[1] * CZ + n[2] * CY; if (see <= 0) { if (!two) return; n = n.map((v) => -v); }
+  if (SN && n[2] / l > 0.2) { const u = Math.min(1, (n[2] / l - 0.2) * 1.9) * SN; col = col.map((v, j) => v + (WHITE[j] - v) * u); }
   const d = (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / l, k = 0.62 + 0.52 * d, hi = Math.max(0, k - 0.85) * 1.1, lo = Math.max(0, 0.85 - k) * 0.95;
   const cc = q.map((_, i) => { const m = ao ? ao[i] : 1; return col.map((v, j) => Math.max(0, Math.min(255, (v + ([255, 244, 214][j] - v) * hi) * (1 - lo) * m + [30, 34, 60][j] * lo * 0.6))).concat(1); });
   const p = q.map(P), t = uv || [[0, 0], [0, 0], [0, 0], [0, 0]]; g.room(6, 1);
@@ -118,6 +121,7 @@ function fence(g, col) { // 목책: 뾰족한 말뚝 울타리와 비스듬한 �
 }
 const DRAW = { pass, camp, tower, fence };
 // 지도 붓(WebGL)으로 바로 그림: 크기마다 한 번만 그려 두고 다시 씀. (x, y)는 그림의 왼쪽 위
-export const drawCastle = (g, kind, capital, col, x, y, w) => { const far = kind !== 'pass' && w * g.m[0] < 118; return g.drawSprite(`${kind === 'pass' ? 'p' : capital ? 'k' : 'c'}${far ? 'f' : ''}${col}`, U, (c) => { const k = c.rgba(col).slice(0, 3); if (kind === 'pass') pass(c, k); else (far ? cityFar : city)(c, k, capital); }, x, y, w); };
-export const drawFort = (g, kind, col, x, y, w) => g.drawSprite(`f${kind}${col}`, U, (c) => (DRAW[kind] || fence)(c, c.rgba(col).slice(0, 3)), x, y, w);
+const snowed = (lv, fn) => { SN = SNOWY[lv] || 0; fn(); SN = 0; };
+export const drawCastle = (g, kind, capital, col, x, y, w, snow = 0) => { const far = kind !== 'pass' && w * g.m[0] < 118; return g.drawSprite(`${kind === 'pass' ? 'p' : capital ? 'k' : 'c'}${far ? 'f' : ''}${snow || ''}${col}`, U, (c) => snowed(snow, () => { const k = c.rgba(col).slice(0, 3); if (kind === 'pass') pass(c, k); else (far ? cityFar : city)(c, k, capital); }), x, y, w); };
+export const drawFort = (g, kind, col, x, y, w, snow = 0) => g.drawSprite(`f${kind}${snow || ''}${col}`, U, (c) => snowed(snow, () => (DRAW[kind] || fence)(c, c.rgba(col).slice(0, 3))), x, y, w);
 export const GROUND = OY / U; // 그림에서 땅 가운데의 높이 비율

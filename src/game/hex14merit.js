@@ -2,7 +2,7 @@
 // 문턱마다 무작위 후보 3가지(새 특성·가진 특성 올리기 섞어서) 중 하나를 고름 — 매 판 다르게
 //   · 내 장수: 할 일 목록·✨ 표시에서 직접 고름. 특성이 3개로 차 있는데 새 특성을 고르면 무엇을 잊을지도 고름 (포켓몬 기술 배우기처럼)
 //   · 컴퓨터 장수: 알아서 고름 (올리기 우선, 가득 차면 가장 낮은 것과 바꿈)
-// 후보는 지도에 맞게 뽑음: 사막이 거의 없는 지도에선 「사막」이, 항구가 적으면 「수군·교역」이 잘 안 나옴
+// 후보는 지도에 맞게 뽑음: 사막·동토가 드문 지도에선 「풍토」가, 항구가 적으면 「수군·교역」이 잘 안 나옴
 import { T14 } from './hex14traits.js';
 import { T } from './rules.js';
 import { makeRng } from './rng.js';
@@ -25,7 +25,7 @@ export function mapTraitWeights(s, grid) {
   const cities = s.castles.filter((c) => c.kind !== 'pass'), ports = cities.filter((c) => c.port).length / Math.max(1, cities.length);
   const cl = (v, a, b) => Math.max(a, Math.min(b, v));
   return {
-    사막: cl((sh(T.DESERT) + sh(T.TUNDRA)) / 0.12, 0.1, 1.5),
+    풍토: cl((sh(T.DESERT) + sh(T.TUNDRA)) / 0.12, 0.35, 1.5), // 겨울 눈밭에서도 쓰이니 아주 없애지는 않음
     산악: cl((sh(T.HILLS) + sh(T.MOUNTAIN)) / 0.2, 0.2, 1.5),
     화공: cl((sh(T.FOREST) + sh(T.HILLS)) / 0.3, 0.3, 1.4),
     기마: cl(sh(T.PLAINS) / 0.4, 0.4, 1.4),

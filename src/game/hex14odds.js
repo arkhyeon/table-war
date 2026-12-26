@@ -1,6 +1,7 @@
 // 싸우기 전에 어림하기: 성을 치면 어떻게 될지(승산·며칠·잃을 병사), 포위된 성이 며칠 버틸지, 들판 싸움이 어떨지.
 // 실제 싸움(hex14.js stepDay)과 같은 식을 운(±10%·전법·일기토)만 빼고 하루씩 돌려 봄. 판은 바꾸지 않음
-import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath } from './hex14.js';
+import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, DEF14 } from './hex14.js';
+import { weatherAt, groundAt } from './hex14extra.js';
 import { isOutlaw } from './hex14outlaw.js';
 import { pathDays } from './hex14reach.js';
 import { t14, castleGens } from './hex14traits.js';
@@ -15,7 +16,6 @@ export const GRADES = {
   hard: { t: '힘겨움', c: '#ffb46b', bg: 'rgba(104,48,8,0.94)' },
   no: { t: '무리', c: '#ffc2b4', bg: 'rgba(110,20,14,0.94)' },
 };
-const DEF = { [T.PLAINS]: 1, [T.DESERT]: 1, [T.TUNDRA]: 1, [T.FOREST]: 1.15, [T.HILLS]: 1.25, [T.MOUNTAIN]: 1.35 };
 const afloat = (s, grid, u) => (grid.sea[u.tile] ? (t14(gensOf(s, u.gens), '수군') ? 1 + t14(gensOf(s, u.gens), '수군') : u.ships || hasPolicy(s, u.nation, 'navy') ? 1 : 0.75) : 1);
 
 // 못 본 지 두 순이 넘은 남의 성은 그새 병사가 늘었을 수 있어, 순마다 600명(4천까지) 더 있다고 봄 (AI끼리 다섯 판에서 넷 가운데 셋은 이 안에 듦). 빈 성(중립)은 늘지 않음
@@ -31,7 +31,7 @@ export function knownGuard(s, grid, c, pid = s.playerId) {
 // 성 하나를 부대 여럿이 함께 칠 때: 하루씩 깎아 봄 → 빼앗는 데 걸리는 날(못 뺏으면 null)과 잃는 병사
 export function siegeSim(s, grid, us, c, K, max = 45) {
   const cg = K.sure ? castleGens(s, c) : [], guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard'), iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술');
-  const L = us.map((u) => { const gs = gensOf(s, u.gens); return { n: u.troops, a: (unitStats(s, u).atk / 100) * afloat(s, grid, u), w: (u.siege ? 5 : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: 1 - t14(gs, '노련'), from: u.from || 0 }; });
+  const wet = weatherAt(s, grid, c.tile) === 'rain', L = us.map((u) => { const gs = gensOf(s, u.gens); return { n: u.troops, a: (unitStats(s, u).atk / 100) * afloat(s, grid, u), w: (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: 1 - t14(gs, '노련'), from: u.from || 0 }; });
   const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
   while (day < max && T0 > 0) {
     day++; const on = L.filter((x) => x.n > 300 && x.from < day), sum = on.reduce((a, x) => a + x.n, 0); if (!sum) { if (L.some((x) => x.n > 300)) continue; break; }
@@ -75,9 +75,9 @@ export function holdDays(s, grid, c, foes) {
 export function fieldOdds(s, grid, u, t) {
   const one = (x, y) => {
     const a = unitStats(s, x), d = unitStats(s, y), g = gensOf(s, x.gens), yg = gensOf(s, y.gens), tr = grid.terrain[y.tile];
-    const tb = (big) => (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(g, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(g, '산악') : 0) + (big ? t14(g, '추격') : t14(g, '돌격') + rm(s, x.nation, 'under')) + (tr === T.DESERT || tr === T.TUNDRA ? t14(g, '사막') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(g, '화공') : 0)) / (1 - t14(g, '위압')) / (1 + t14(yg, '매복'));
+    const tb = (big) => (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(g, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(g, '산악') : 0) + (big ? t14(g, '추격') : t14(g, '돌격') + rm(s, x.nation, 'under')) + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, y.tile).snow >= 0.5 ? t14(g, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(g, '화공') : 0)) / (1 - t14(g, '위압')) / (1 + t14(yg, '매복'));
     const camp = (s.forts || []).some((f) => f.tile === y.tile && f.kind === 'camp' && f.owner === y.nation && !f.left);
-    return { k: ((x.siege ? 0.8 : 1) * 0.03 * (a.atk / d.def) * afloat(s, grid, x) * (x.atkB || 1) * (camp ? 0.7 : 1) * (y.siege ? 1.35 : 1)) / (DEF[tr] || 1) / afloat(s, grid, y), tb, back: 0.012 * (d.atk / a.def) * (1 - t14(g, '노련')) / (1 + t14(g, '매복')), calm: 1 - t14(yg, '고무') };
+    return { k: ((x.siege ? 0.8 : 1) * 0.03 * (a.atk / d.def) * afloat(s, grid, x) * (x.atkB || 1) * (camp ? 0.7 : 1) * (y.siege ? 1.35 : 1)) / (DEF14[tr] || 1) / afloat(s, grid, y), tb, back: 0.012 * (d.atk / a.def) * (1 - t14(g, '노련')) / (1 + t14(g, '매복')), calm: 1 - t14(yg, '고무') };
   };
   const A = one(u, t), B = one(t, u); let a = u.troops, b = t.troops, ma = u.morale, mb = t.outlaw ? 100 : t.morale, day = 0;
   const down = (n, m, x) => n <= 300 || (m <= 5 && !x.outlaw && !(x.nation === s.playerId && n >= (x.max || x.troops) * 0.5));

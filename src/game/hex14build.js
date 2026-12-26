@@ -4,6 +4,7 @@ import { fmtGold } from './format.js';
 import { log, enemy } from './hex14.js';
 import { hasPolicy } from './hex14policy.js';
 import { goldOf, foodUse } from './hex14gov.js';
+import { weatherAt } from './hex14extra.js';
 
 // 도시 시설: 시장·농장(돈·병량, 유지비 없음), 성벽 증축, 조선소
 export const BUILDINGS = {
@@ -201,7 +202,7 @@ export function fortsDay(s, grid) {
       // 2칸 안에서 가장 가까운 적 부대 하나만 쏨 (여러 부대를 한꺼번에 녹이지 않게)
       const u = s.units.filter((x) => enemy(s, f.owner, x.nation) && grid.dist(x.tile, f.tile) <= 2).sort((a, b) => grid.dist(a.tile, f.tile) - grid.dist(b.tile, f.tile))[0];
       if (u) {
-        const dmg = Math.round(100 + u.troops * 0.005);
+        const dmg = Math.round((100 + u.troops * 0.005) * (weatherAt(s, grid, f.tile) === 'rain' ? 0.5 : 1)); // 비에 시위가 늘어짐
         u.troops -= dmg;
         u.morale -= 3; // 화살 비: 쉬어도 사기가 오르지 않음
         s.fx.push({ type: 'hit', tile: u.tile, amt: dmg }, { type: 'arrow', a: f.tile, b: u.tile });

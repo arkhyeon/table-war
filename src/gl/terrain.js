@@ -206,6 +206,8 @@ function paint(g, grid, F, r, sc, base) {
   }
   reliefFans(g, grid, F, cells);
   strokeRivers(g, F, r, sz * 2, [[sz * 0.84, 'rgba(60,52,34,0.16)'], [sz * 0.66, 'rgba(226,214,170,0.9)'], [sz * 0.5, '#9fd0dc'], [sz * 0.42, '#5fa9c8'], [sz * 0.24, '#4a90b6']]);
+  // 강 자리 표시 (눈 오면 얼고 비 오면 불어나게 — 땅 셰이더가 읽음). 나무는 이 뒤에 그려 저절로 지워짐
+  g.mark(() => strokeRivers(g, F, r, sz * 2, [[sz * 0.84, 'rgba(0,0,0,0.78)'], [sz * 0.66, 'rgba(0,0,0,0.5)'], [sz * 0.5, 'rgba(0,0,0,0.22)'], [sz * 0.42, 'rgba(0,0,0,0.02)']]));
   // 강어귀: 바다로 나간 강줄기 끝을 물로 덮어 바다에 스며들게
   if (sea) { const near = cells.filter(([i, x, y]) => (!T[i] || coastal(grid, F, i)) && F.rivers.some((p) => p.ends.some(([ex, ey]) => Math.abs(ex - x) < sz * 4 && Math.abs(ey - y) < sz * 4))); for (const [i, x, y] of near) if (!T[i] && !coastal(grid, F, i)) soft(g, x, y, sz, 1.02, ...sea(i)); shoreFans(g, grid, F, near.filter(([i]) => coastal(grid, F, i)), 14, sea); }
   // ── 숲: 위에서부터 차례로 (앞의 나무가 뒤를 가림) ──

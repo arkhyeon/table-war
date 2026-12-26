@@ -638,7 +638,7 @@ export const histTraitsOf = (name) => (HIST_TRAITS[name]?.length ? HIST_TRAITS[n
 
 // 「역사 능력치 사용」을 껐을 때: 특성 1~3개 무작위 (등급도 무작위, 능력치와 따로)
 const ALL = Object.keys(T14);
-// W: 지도에 맞춘 무게 (사막 없는 지도엔 「사막」이 드묾 — hex14merit mapTraitWeights)
+// W: 지도에 맞춘 무게 (사막·동토 없는 지도엔 「풍토」가 드묾 — hex14merit mapTraitWeights)
 export function randomTraits(rng, W = {}) {
   const r = rng(), n = r < 0.45 ? 1 : r < 0.8 ? 2 : 3;
   const out = [];

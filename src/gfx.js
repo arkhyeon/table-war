@@ -5,7 +5,7 @@ export const LEVELS = [['auto', '자동'], ['low', '저'], ['mid', '중'], ['hig
 export const LEVEL_DESC = { auto: '기기에 맞춰 고르고 끊기면 한 단계 내려요', low: '옛날 폰·배터리 아끼기. 해상도를 낮추고 움직임을 멈춰요', mid: '보통 폰. 또렷함은 조금 줄이고 가벼운 움직임만', high: '새 폰·PC. 가장 또렷하고 모든 효과' };
 // [이름, 표시, 설명, 켜지는 가장 가벼운 단계(0 고 · 1 중 · 2 저)]
 export const EFFECTS = [
-  ['weather', '비·눈·바람', '날씨가 화면에 내림. 꺼도 날씨의 규칙은 그대로', 1], ['water', '바다·강 물결', '물이 일렁이고 반짝임', 1], ['clouds', '구름 그림자', '땅 위로 구름 그림자가 지나감', 0],
+  ['weather', '비·눈·바람', '날씨가 화면에 내림. 꺼도 날씨의 규칙은 그대로', 1], ['ground', '땅의 눈·계절', '쌓인 눈, 비에 젖은 땅, 언 강, 철마다 바뀌는 풀과 나무 색', 2], ['water', '바다·강 물결', '물이 일렁이고 반짝임', 1], ['clouds', '구름 그림자', '땅 위로 구름 그림자가 지나감', 0],
   ['flags', '깃발 흔들림', '부대 깃발이 바람에 흔들림', 1], ['fire', '불·연기·먼지', '공격받는 성의 불길, 행군 먼지', 1], ['fog', '안개 일렁임', '가려진 땅의 안개가 흐름', 0], ['ui', '단추 반짝임', '단추 빛과 알림 깜빡임', 1],
 ];
 const DPR = [2.5, 1.75, 1.25], DPR_PC = [3, 2, 1.25], DPR_UI = [3, 2, 1.5], FPS = [30, 15, 10];
@@ -25,7 +25,7 @@ let st = (() => {
   return { mode, lv: Math.max(guess, (v.lv || 0) - (old ? 1 : 0)), at: v.at || 0, fx };
 })();
 const subs = new Set(); let now = null;
-const calc = () => { const q = st.mode === 'auto' ? st.lv : { high: 0, mid: 1, low: 2 }[st.mode], on = {}; for (const [k, , , min] of EFFECTS) on[k] = st.fx[k] ?? q <= min; now = { q, on, mode: st.mode, any: EFFECTS.some(([k]) => k !== 'ui' && on[k]), fx: st.fx, grid: pref('grid', false) }; };
+const calc = () => { const q = st.mode === 'auto' ? st.lv : { high: 0, mid: 1, low: 2 }[st.mode], on = {}; for (const [k, , , min] of EFFECTS) on[k] = st.fx[k] ?? q <= min; now = { q, on, mode: st.mode, any: EFFECTS.some(([k]) => k !== 'ui' && k !== 'ground' && on[k]), fx: st.fx, grid: pref('grid', false) }; };
 calc();
 const save = () => { setPref('gfx', { mode: st.mode, lv: st.lv, at: st.at }); setPref('gfxFx', st.fx); calc(); for (const f of subs) f(now); };
 export const setGrid = (v) => { setPref('grid', v); save(); }; // 칸 눈금 항상 보기 (단계를 바꿔도 그대로)

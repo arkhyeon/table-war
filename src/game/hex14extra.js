@@ -57,30 +57,66 @@ export function weatherShare(s, grid, tile, kind) {
   for (let k = 0; k < 9; k++) if (s.wx[z[o + k]] === kind) n++;
   return n / 9;
 }
+const zonesOf = (s, grid, turn) => { const z = [], m = Math.floor((turn - 1) / 3) % 12; for (let zy = 0; zy < WX_R; zy++) for (let zx = 0; zx < WX_C; zx++) z.push(climateRoll(makeRng(`wx:${s.seed}:${turn}:${zx}:${zy}`), (m + 12) % 12, latOfZone(grid, zx, zy))); return z; };
 export function rollWeather(s, grid) {
-  const m = monthOf(s);
-  const z = [];
-  for (let zy = 0; zy < WX_R; zy++) for (let zx = 0; zx < WX_C; zx++) z.push(climateRoll(makeRng(`wx:${s.seed}:${s.turn}:${zx}:${zy}`), m, latOfZone(grid, zx, zy)));
-  s.wx = z;
+  const m = monthOf(s), z = zonesOf(s, grid, s.turn);
+  if (s.coldTill >= s.turn) for (let k = 0; k < z.length; k++) if (z[k] !== 'snow' && Math.abs(latOfZone(grid, k % WX_C, (k / WX_C) | 0)) > 18) z[k] = 'snow'; // 대한파: 온 땅에 눈
+  s.wx = z; stepGround(s, grid, z);
   // 위쪽 표시줄 날씨 = 내 도읍(관전이면 지도 가운데) 날씨
   const cap = s.castles?.find((c) => c.owner === s.playerId && c.capital) || s.castles?.find((c) => c.owner === s.playerId);
   const kind = grid && cap ? z[zoneOf(grid, cap.tile)] : z[Math.floor(WX_R / 2) * WX_C + Math.floor(WX_C / 2)];
   const rng = makeRng(`wx:${s.seed}:${s.turn}`);
   s.weather = { kind, wind: Math.floor(rng() * 6), winter: m === 11 || m <= 1 };
 }
+// ── 땅의 상태: 구역마다 쌓인 눈(sn)과 젖음(wt) 0~100. sn0·wt0은 이번 순이 시작될 때 값 — 열흘에 걸쳐 바뀜 ──
+// 눈은 오면 쌓이고 날이 풀리면 녹아 땅을 적심. 비는 땅을 적시고 개면 마름
+const thaw = (m0, lat) => { const m = lat < 0 ? (m0 + 6) % 12 : m0, a = Math.abs(lat); return m === 11 || m <= 1 ? (a >= 48 ? 4 : 10) : m === 2 || m === 10 ? (a >= 48 ? 22 : 45) : 100; };
+function groundStep(sn, wt, kind, m, lat) {
+  const melt = kind === 'snow' ? 0 : Math.min(sn, thaw(m, lat) + (kind === 'rain' ? 35 : 0)), s2 = Math.min(100, sn - melt + (kind === 'snow' ? 55 : 0));
+  return [s2, Math.min(100, Math.round((kind === 'rain' ? Math.min(100, wt + 75) : wt * (kind === 'wind' ? 0.15 : 0.35)) + melt * 0.6))];
+}
+function stepGround(s, grid, z) {
+  let g = s.gnd; const n = WX_C * WX_R, lat = (k) => latOfZone(grid, k % WX_C, (k / WX_C) | 0);
+  if (!g || g.t < s.turn - 1) { // 처음이거나 옛 저장: 지난 아홉 순의 날씨를 되짚어 셈 (날씨는 씨앗과 순에서 정해지므로 똑같이 나옴)
+    g = { t: s.turn - 1, sn: Array(n).fill(0), wt: Array(n).fill(0) };
+    for (let t = s.turn - 9; t < s.turn; t++) { const m = (((Math.floor((t - 1) / 3) % 12) + 12) % 12), w = zonesOf(s, grid, t); for (let k = 0; k < n; k++) [g.sn[k], g.wt[k]] = groundStep(g.sn[k], g.wt[k], w[k], m, lat(k)); }
+  }
+  const m = monthOf(s), sn = [], wt = []; for (let k = 0; k < n; k++) [sn[k], wt[k]] = groundStep(g.sn[k], g.wt[k], z[k], m, lat(k));
+  s.gnd = { t: s.turn, sn0: g.sn, wt0: g.wt, sn, wt };
+}
+// 지도 위 한 점이 걸친 네 구역과 비중 (경계가 스르르 이어지게), 눈이 쌓일 만큼 추운 위도인지(0~1)
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export function zoneMix(grid, x, y) {
+  const u = x / (grid.wrap ? grid.period : grid.W), v = y / grid.H, jx = Math.sin(v * 13 + u * 5) * 0.28 + Math.sin(v * 37 + u * 23) * 0.12, jy = Math.sin(u * 17 + v * 3) * 0.28 + Math.sin(u * 41 + v * 29) * 0.12;
+  const a = u * WX_C + jx - 0.5, b = Math.max(0, Math.min(WX_R - 1, v * WX_R + jy - 0.5)), i = Math.floor(a), j = Math.min(WX_R - 2, Math.floor(b)), f = smooth(0.15, 0.85, a - i), g = smooth(0.15, 0.85, b - j);
+  const X = (k) => (grid.wrap ? ((k % WX_C) + WX_C) % WX_C : Math.max(0, Math.min(WX_C - 1, k))), lat = grid.latAt ? grid.latAt(x, y) : 49 - v * 40;
+  return { z: [j * WX_C + X(i), j * WX_C + X(i + 1), (j + 1) * WX_C + X(i), (j + 1) * WX_C + X(i + 1)], w: [(1 - f) * (1 - g), f * (1 - g), (1 - f) * g, f * g], cold: smooth(22, 31, Math.abs(lat)), lat };
+}
+export const groundDay = (s) => Math.max(0, Math.min(1, (s.day || 0) / 10)); // 이번 순 안에서 얼마나 지났나
+// 그 칸에 쌓인 눈·젖음 (0~1): 화면에 하얗게·짙게 보이는 만큼
+const mixCache = new WeakMap(); // 지도마다 칸 → 걸친 구역과 비중 (한 번 본 칸은 다시 셈하지 않음)
+export const ensureGround = (s, grid) => { if (!s.gnd && s.wx && grid) stepGround(s, grid, s.wx); return s.gnd; }; // 옛 저장: 순 가운데서 열어도 바로 땅 상태가 있게 (씨앗과 순에서 정해지는 값이라 언제 셈해도 같음)
+export function groundAt(s, grid, tile) {
+  const G = s.gnd || ensureGround(s, grid); if (!G || !grid || !(tile >= 0)) return { snow: 0, wet: 0 };
+  let C = mixCache.get(grid); if (!C) mixCache.set(grid, (C = new Map())); let q = C.get(tile); if (!q) C.set(tile, (q = zoneMix(grid, ...grid.center(tile))));
+  const d = groundDay(s); let sn = 0, wt = 0;
+  for (let k = 0; k < 4; k++) { const z = q.z[k], w = q.w[k]; sn += (G.sn0[z] + (G.sn[z] - G.sn0[z]) * d) * w; wt += (G.wt0[z] + (G.wt[z] - G.wt0[z]) * d) * w; }
+  return { snow: (sn * q.cold) / 100, wet: wt / 100 };
+}
+export const FROZEN = 0.6; // 눈이 이만큼 쌓이면 강이 얼어 그냥 걸어서 건넘
 // 그 칸의 날씨
 export const weatherAt = (s, grid, tile) => (s.wx && grid && tile !== undefined && tile >= 0 ? s.wx[zoneOf(grid, tile)] : s.weather?.kind) || 'clear';
 export const weatherText = (s) => { const w = s.weather || { kind: 'clear' }; return `${WEATHER[w.kind][0]} ${WEATHER[w.kind][1]}${w.kind === 'wind' ? `(${WIND_NAME[w.wind]})` : ''}`; };
-// 날씨에 따른 이동 비용: 눈 오는 곳 1.35배, 비 오면 강 칸 +1·전체 +15%
-export function weatherCost(s, grid, to, cost) {
-  if (grid.sea?.[to]) return cost;
-  const k = weatherAt(s, grid, to);
-  if (k === 'snow') return cost * 1.35;
-  if (k === 'rain') return cost * 1.15 + (grid.river[to] ? 1 : 0);
-  return cost;
+// 땅 상태를 말로: [짧은 말, 이동에 미치는 까닭]
+export function groundWords(s, grid, tile) {
+  const g = groundAt(s, grid, tile), r = grid.river[tile], o = [];
+  if (r) o.push(g.snow >= FROZEN ? '꽁꽁 언 강 (그냥 건넘)' : g.wet >= 0.5 ? '불어난 강 (건너기 힘듦)' : '강');
+  if (g.snow >= 0.6) o.push('깊은 눈'); else if (g.snow >= 0.25) o.push('쌓인 눈'); else if (g.snow >= 0.06) o.push('살짝 덮인 눈');
+  if (g.wet >= 0.5) o.push('질척한 땅'); else if (g.wet >= 0.2) o.push('젖은 땅');
+  return o;
 }
 // 불(화계·화공) 배율
-export const fireMult = (s, grid, tile) => ({ wind: 1.6, rain: 0.5, snow: 0.8 })[grid ? weatherAt(s, grid, tile) : s.weather?.kind] || 1;
+export const fireMult = (s, grid, tile) => { const k = grid ? weatherAt(s, grid, tile) : s.weather?.kind, g = grid ? groundAt(s, grid, tile) : { snow: 0, wet: 0 }; return ({ wind: 1.6, rain: 0.5, snow: 0.7 })[k] * (k !== 'rain' && g.wet > 0.5 ? 0.8 : 1) || (g.wet > 0.5 || g.snow > 0.5 ? 0.75 : 1); };
 
 // ── 고유 전법: 이름난 장수만 쓰는 전법 ──
 // kind: atk(큰 피해) · fire(불, 옆 적까지·날씨 영향) · shout(주변 적 사기↓·발 묶음) · guard(이틀 동안 받는 피해 절반) · scare(적 사기 크게↓)

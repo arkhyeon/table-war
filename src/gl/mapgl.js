@@ -47,15 +47,6 @@ void main(){
     else if(md<18.5){ // 바늘잎나무: 층층이 처진 가지 (uv.x -1~1, uv.y 꼭대기 0 → 밑 1)
       float k=ne(uv*vec2(3.,7.)+q)-.5, y=uv.y, s=fract(y*3.6+.15), wd=y*(.5+.42*s)+k*.16, e=fwidth(uv.x)*1.2; a*=(1.-smoothstep(wd-e,wd+e,abs(uv.x)))*step(.01,y); float l=-uv.x/max(wd,.05)*.55+.12-s*.0+(1.-s)*-.22+k*.5; c=l>0.?mix(c,vec3(.74,.84,.52),min(l*.62,.5)):mix(c,vec3(.04,.10,.15),min(-l*.95,.7)); }
     o=vec4(c*a,a); return; }
-  if(md<3.5){ // 지형: 푸른 곳(바다·강)에 물결
-    vec4 s=texture(img,uv); float px=max(fwidth(q.x),1e-4); float w=smoothstep(.1,.2,s.b-s.r)*smoothstep(-.02,.05,s.b-s.g)*s.a;
-    if(w>.01&&live>.5){
-      vec2 p=q*min(1.,.22/px); // 멀리서 볼수록 물결도 큼직하게 (자글거리지 않게)
-      float a1=n(p*.5+vec2(t*.4,t*.17)), a2=n(p*.5-vec2(t*.27,-t*.33)+9.); vec4 s2=texture(img,uv+vec2(a1-.5,a2-.5)*w*.0012); s=mix(s,s2,w*step(.1,s2.b-s2.r));
-      float ca=pow(max(1.-abs(a1-a2)*2.2,0.),7.), sw=n(p*.11+vec2(t*.07,t*.02));
-      s.rgb*=mix(1.,.8+.4*sw,w); s.rgb+=w*ca*vec3(.08,.12,.135)*smoothstep(.3,.7,sw); s.rgb+=w*pow(ca,3.)*smoothstep(.55,.8,sw)*.16;
-    }
-    o=s*col.a; return; }
   if(md<4.5){ // 안개: 가장자리가 흐르듯 일렁임
     vec2 p=q*.045, ts=1./vec2(textureSize(img,0)); vec2 tc=uv/ts, u=uv+vec2(gn(tc*vec2(.21,.36)+t*.02)*3.6,gn(tc*vec2(.21,.36)+40.)*2.4)*ts; float a=texture(img,u).a; if(a<.004){ o=vec4(0.); return; } vec2 p2=p+vec2(t*.03,t*.012); float f=clamp(.5+gn(p2*.8)*.42+gn(p2*1.9+7.)*.26,0.,1.); // 둘레 섞기는 그림을 만들 때 해 둠 (Hex14 fogBlur)
     a=clamp(a+(f-.5)*.9*a*(1.-a),0.,.99); vec3 k=mix(vec3(.035,.045,.07),vec3(.16,.18,.23),f*f*1.2); o=vec4(k*a,a)*col.a; return; }
@@ -86,6 +77,52 @@ void main(){
   { // 구름 그림자
     vec2 p=q*.0065; float f=n(p+vec2(t*.02,t*.008))*.68+n(p*2.3+vec2(t*.03,4.))*.22+n(p*4.9+vec2(t*.05,1.))*.1; float a=smoothstep(.5,.72,f)*.17*col.a; float l=smoothstep(.46,.2,f)*.08*col.a; o=vec4(vec3(1.,.96,.82)*l,a); }
 }`;
+// 땅 전용 셰이더: 지형 그림 위에 물결·계절 색·쌓인 눈·젖은 땅을 한 번에. 지형 그림의 투명도(a) = 강 자리 표시 (1 땅 · 0 강 가운데)
+// gm: 땅 상태 그림 (r 쌓인 눈 · g 젖음 · b 계절이 뚜렷한 정도 · a 남반구)
+const GS = `#version 300 es
+precision highp float; in vec2 uv; in vec4 col; flat in float md; in vec2 q; uniform sampler2D img, nz, gm; uniform float t, live, gon; uniform vec4 gk, sn, ss; out vec4 o;
+float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return textureLod(nz,(i+f+.5)/128.,0.).r; }
+float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
+void main(){
+  vec4 s=texture(img,uv); vec3 c=s.rgb; float px=max(fwidth(q.x),1e-4), riv=1.-s.a;
+  float sea=smoothstep(.1,.2,c.b-c.r)*smoothstep(-.02,.05,c.b-c.g), w=max(sea,smoothstep(.55,.85,riv));
+  vec4 m=gon>.5?texture(gm,q*gk.xy+gk.zw):vec4(0.);
+  float ice=0.;
+  if(m.r>.3&&w>.01) ice=smoothstep(.42,.72,m.r)*max(smoothstep(.55,.85,riv),smoothstep(.46,.62,lum(c))*.72)*w;
+  if(w>.01&&live>.5&&ice<.95){ // 물결 (멀리서 볼수록 큼직하게)
+    vec2 p=q*min(1.,.22/px); float a1=n(p*.5+vec2(t*.4,t*.17)), a2=n(p*.5-vec2(t*.27,-t*.33)+9.); vec3 s2=texture(img,uv+vec2(a1-.5,a2-.5)*w*.0012).rgb; vec3 k=mix(c,s2,w*step(.1,s2.b-s2.r));
+    float ca=pow(max(1.-abs(a1-a2)*2.2,0.),7.), sw=n(p*.11+vec2(t*.07,t*.02));
+    k*=mix(1.,.84+.3*sw,w); k+=w*ca*vec3(.05,.075,.085)*smoothstep(.3,.7,sw); k+=w*pow(ca,3.)*smoothstep(.55,.8,sw)*.1; c=mix(k,c,ice);
+  }
+  float land=1.-w;
+  // ── 계절: 풀과 넓은잎나무만 물듦 (모래·바위·바늘잎나무는 그대로) ──
+  if(m.b>.02&&land>.02){
+    vec4 k=m.a>.5?ss:sn; float mx=max(c.r,max(c.g,c.b)), sat=(mx-min(c.r,min(c.g,c.b)))/max(mx,.01), L=lum(c), g=c.g-c.r;
+    float veg=smoothstep(-.075,.03,g)*smoothstep(.05,.2,sat)*land*m.b, leaf=smoothstep(.045,.115,g+max(0.,.5-L)*.12), broad=smoothstep(.02,-.07,c.b-c.r);
+    if(veg>.01){
+      float r=n(q*1.15+3.), r2=n(q*.31+17.);
+      vec3 sp=mix(c*vec3(.92,1.04,.8),L*vec3(1.72,1.22,1.36),leaf*broad*smoothstep(.70,.80,r)*.85);
+      vec3 au=mix(c*vec3(1.05,.955,.79),L*mix(mix(vec3(1.92,.74,.40),vec3(1.86,1.08,.36),smoothstep(.34,.48,r)),vec3(1.70,1.38,.46),smoothstep(.54,.68,r)),leaf*mix(.12,.88,broad)*(.72+.5*(r2-.5)));
+      vec3 wi=mix(L*vec3(1.12,1.0,.79),L*vec3(1.10,.98,.84)*.96,leaf*broad); wi=mix(c*vec3(.98,.97,1.02),wi,mix(.8,.62+.2*broad,leaf));
+      c=mix(c,sp*k.x+c*k.y+au*k.z+wi*k.w,veg);
+    }
+  }
+  // ── 비: 젖은 땅은 짙고 차가운 색, 우묵한 곳엔 물웅덩이. 강은 둑까지 불어나고 흙탕이 섞임 ──
+  if(m.g>.02){
+    float wt=m.g, L=lum(c); c*=mix(vec3(1.),vec3(.70,.755,.80),wt*land);
+    float pu=smoothstep(.60,.70,n(q*.62+41.)*.72+n(q*1.9+7.)*.28)*smoothstep(.45,.9,wt)*smoothstep(.52,.72,L)*land*smoothstep(1.4,.5,px*4.);
+    if(pu>.01){ float gl=live>.5?n(q*2.2+vec2(t*.9,t*.5)):.5; c=mix(c,vec3(.50,.58,.66)+pow(gl,4.)*.34,pu*.72); }
+    float sw=smoothstep(.2,.42,riv)*wt, ed=smoothstep(.03,.2,riv)*(1.-smoothstep(.24,.44,riv))*wt; c*=1.-ed*.42; c=mix(c,mix(vec3(.36,.60,.74),vec3(.56,.56,.42),smoothstep(.85,.35,riv)*.5+.12)*(.88+.3*(live>.5?n(q*1.6+vec2(t*.7,t*.35)):.5)),sw*.88);
+  }
+  // ── 눈: 볕 받는 쪽부터 덮이고(산마루·나무 꼭대기), 깊어질수록 그늘까지. 강과 얕은 물은 얼음 ──
+  if(m.r>.01){
+    float d=m.r, L=lum(c), a=n(q*.55+23.)*.5+n(q*1.7+5.)*.32+n(q*5.1)*.18*smoothstep(.5,.1,px);
+    float th=mix(1.02,.12,pow(d,.75)), cv=smoothstep(th-.13,th+.13,L+(a-.5)*.62)*land;
+    vec3 wh=mix(vec3(.66,.73,.85),vec3(.965,.98,1.),smoothstep(.18,.86,L+(a-.5)*.12)); c=mix(mix(c,c*vec3(.86,.93,1.08)+.03,d*.6*land),wh,cv*mix(.86,.96,d));
+    if(ice>.01){ float cr=1.-smoothstep(.0,.045,abs(n(q*.9+61.)-.5))*1.; vec3 ic=mix(vec3(.70,.82,.90),vec3(.90,.95,.98),smoothstep(.35,.7,a)); c=mix(c,ic-cr*.09*smoothstep(.6,.2,px),ice*.93); }
+  }
+  o=vec4(c,1.)*col.a;
+}`;
 const F = 11, CAP = 72000, B = 2048;
 const COL = new Map(), col = (s) => { let c = COL.get(s); if (!c) { c = color(s) || [0, 0, 0, 1]; if (COL.size > 900) COL.clear(); COL.set(s, c); } return c; };
 const FONTS = new Map(), fontOf = (s) => { let f = FONTS.get(s); if (!f) { const m = s.match(/^(?:(bold|\d+)\s+)?([\d.]+)px\s+(.+)$/) || [0, '', '12', 'sans-serif']; f = { w: m[1] || '400', px: +m[2], fam: m[3] }; f.k = f.w + f.fam; if (FONTS.size > 600) FONTS.clear(); FONTS.set(s, f); } return f; };
@@ -103,8 +140,8 @@ export class MapGL {
   init() {
     const gl = (this.gl = this.gl || this.cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: gfx().q < 2, powerPreference: gfx().q ? 'default' : 'high-performance' })); if (!gl) throw new Error('WebGL2를 쓸 수 없습니다');
     const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(x)); return x; };
-    const vs = sh(gl.VERTEX_SHADER, VS), mk = (f) => { const p = gl.createProgram(), u = {}; gl.attachShader(p, vs); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); gl.useProgram(p); for (const k of ['res', 't', 'live', 'atlas', 'img', 'nz']) u[k] = gl.getUniformLocation(p, k); gl.uniform1i(u.atlas, 0); gl.uniform1i(u.img, 1); gl.uniform1i(u.nz, 2); return { p, u }; };
-    this.prog = [mk(FS), null]; this.mk = () => mk(FX); this.pi = 0; gl.useProgram(this.prog[0].p); this.base = 0; this.fb = null; this.held = null; this.W = this.cv.width; this.H = this.cv.height;
+    const vs = sh(gl.VERTEX_SHADER, VS), mk = (f) => { const p = gl.createProgram(), u = {}; gl.attachShader(p, vs); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); gl.useProgram(p); for (const k of ['res', 't', 'live', 'atlas', 'img', 'nz', 'gm', 'gon', 'gk', 'sn', 'ss']) u[k] = gl.getUniformLocation(p, k); gl.uniform1i(u.atlas, 0); gl.uniform1i(u.img, 1); gl.uniform1i(u.nz, 2); gl.uniform1i(u.gm, 3); return { p, u }; };
+    this.prog = [mk(FS), null, null]; this.mk = (i) => mk(i === 2 ? GS : FX); this.gt = null; this.pi = 0; gl.useProgram(this.prog[0].p); this.base = 0; this.fb = null; this.held = null; this.W = this.cv.width; this.H = this.cv.height;
     { this.tex(2); const a = new Uint8Array(128 * 128); let r = 7; for (let i = 0; i < a.length; i++) { r = (r * 1103515245 + 12345) & 0x7fffffff; a[i] = (r >> 12) & 255; } gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 128, 128, 0, gl.RED, gl.UNSIGNED_BYTE, a); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT); }
     gl.bindVertexArray(gl.createVertexArray()); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, this.buf.byteLength, gl.DYNAMIC_DRAW);
     [[4, 0], [4, 16], [3, 32]].forEach(([k, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, k, gl.FLOAT, false, F * 4, o); });
@@ -114,11 +151,15 @@ export class MapGL {
   tex(unit, mip) { const gl = this.gl, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; }
   clearAtlas() { this.atl.clear(); this.ax = this.ay = this.ah = 0; this.gen++; }
   begin(t) { const gl = this.gl; this.W = this.cv.width; this.H = this.cv.height; gl.viewport(0, 0, this.cv.width, this.cv.height); this.t = t; this.fr = (this.fr || 0) + 1; gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); this.n = 0; this.calls = 0; this.verts = 0; this.pi = -1; this.pick(0); }
-  pick(i) { if (this.pi === i) return; this.flush(); const gl = this.gl, P = (this.prog[i] = this.prog[i] || this.mk()); gl.useProgram(P.p); this.pi = i; if (P.fr !== this.fr) { P.fr = this.fr; gl.uniform2f(P.u.res, this.W, this.H); gl.uniform1f(P.u.t, this.t); } }
+  pick(i) { if (this.pi === i) return; this.flush(); const gl = this.gl, P = (this.prog[i] = this.prog[i] || this.mk(i)); gl.useProgram(P.p); this.pi = i; if (P.fr !== this.fr) { P.fr = this.fr; gl.uniform2f(P.u.res, this.W, this.H); gl.uniform1f(P.u.t, this.t); if (i === 2) this.landU(P.u); } }
   flush() { // 버퍼를 이어 쓰고 다 차면 새로 받음 (그래픽 칩이 앞 그림을 다 쓸 때까지 기다리지 않게)
     if (!this.n) return; const gl = this.gl; if (this.base + this.n > CAP) { gl.bufferData(gl.ARRAY_BUFFER, this.buf.byteLength, gl.DYNAMIC_DRAW); this.base = 0; }
     gl.bufferSubData(gl.ARRAY_BUFFER, this.base * F * 4, this.buf.subarray(0, this.n * F)); gl.drawArrays(gl.TRIANGLES, this.base, this.n); this.base += this.n; this.verts += this.n; this.calls++; this.n = 0; this.broke = true;
   }
+  // 땅 상태(쌓인 눈·젖음·계절)와 물결. m = { d 점 넷씩(RGBA), w, h, ver, k: [지도 좌표 → 그림 자리 곱·더하기], sn·ss 계절 비중(봄·여름·가을·겨울) }
+  land(m, waves) { this.gmap = m; this.waves = waves; if (!m) return; const gl = this.gl; if (this.gt && this.gtv === m.ver) return; gl.activeTexture(gl.TEXTURE3); if (!this.gt) { this.gt = this.tex(3); this.gtw = 0; if (m.wrap) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); } else gl.bindTexture(gl.TEXTURE_2D, this.gt);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); if (this.gtw === m.w) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, m.w, m.h, gl.RGBA, gl.UNSIGNED_BYTE, m.d); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, m.w, m.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, m.d); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); this.gtw = m.w; this.gtv = m.ver; }
+  landU(u) { const gl = this.gl, m = this.gmap, s = this.ws; gl.uniform1f(u.live, this.waves ? 1 : 0); gl.uniform1f(u.gon, m ? 1 : 0); if (m) { gl.uniform4f(u.gk, m.k[0] / s, m.k[1] / s, m.k[2], m.k[3]); gl.uniform4f(u.sn, ...m.sn); gl.uniform4f(u.ss, ...m.ss); } }
   room(k, fx = 0) { this.pick(fx); if (this.n + k > CAP) this.flush(); }
   // ── 큰 그림(지형·영토·안개): 그림 하나 = 텍스처 하나 ──
   layer(img, X, Y, W, H, mode = 2, al = 1, sx0 = 0, sy0 = 0, sw = 0, sh = 0) {
@@ -160,6 +201,8 @@ export class MapGL {
   // 여러 번 겹쳐 그려도 더 짙어지지 않게 (그림자)
   union(fn) { this.flush(); const gl = this.gl; gl.blendEquation(gl.MAX); fn(); this.flush(); gl.blendEquation(gl.FUNC_ADD); }
   erase(fn) { this.flush(); const gl = this.gl; gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); fn(); this.flush(); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
+  // 투명도 칸만 바꿔 칠함 (색은 그대로): 지형 그림에 강 자리를 표시
+  mark(fn) { this.flush(); const gl = this.gl, bk = this.bk; this.bk = false; gl.colorMask(false, false, false, true); gl.blendFunc(gl.ONE, gl.ZERO); fn(); this.flush(); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.colorMask(true, true, true, true); this.bk = bk; }
   // ── 다 그린 장면을 잡아 두기: 비·눈은 그 위에 날씨만 새로 얹어 매끄럽게 움직임 ──
   hold() { this.flush(); const gl = this.gl, w = this.cv.width, h = this.cv.height; let H = this.held; if (!H || H.w !== w || H.h !== h) { if (H) gl.deleteTexture(H.t); H = this.held = { t: this.tex(1), w, h }; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); } else { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, H.t); } this.cur = H; gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h); }
   show(t) { const H = this.held, gl = this.gl; if (!H || H.w !== this.cv.width || H.h !== this.cv.height) return false; this.begin(t); this.m = [1, 0, 0, 1, 0, 0]; gl.activeTexture(gl.TEXTURE1); if (this.cur !== H) { gl.bindTexture(gl.TEXTURE_2D, H.t); this.cur = H; } this.quad(0, 0, H.w, H.h, 0, 1, 1, 0, [255, 255, 255, 1], 1, 2); this.flush(); return true; }
@@ -168,7 +211,7 @@ export class MapGL {
   texMB() { let t = B * B; for (const L of this.layers.values()) t += (L.px || 0) * 1.33; return Math.round((t * 4) / 1e6); }
   // ── 꼭짓점 ──
   v(x, y, u, w, c, al, mode, a, b) { const f = this.buf, m = this.m; let i = this.n++ * F; f[i++] = m[0] * x + m[4]; f[i++] = m[3] * y + m[5]; f[i++] = u; f[i++] = w; f[i++] = c[0] / 255; f[i++] = c[1] / 255; f[i++] = c[2] / 255; f[i++] = c[3] * al; f[i++] = mode; f[i++] = a; f[i] = b; }
-  quad(x, y, w, h, u0, v0, u1, v1, c, al, mode, a0 = 0, b0 = 0, a1 = a0, b1 = b0) { this.room(6, mode > 2 ? 1 : 0); const X = x + w, Y = y + h; this.v(x, y, u0, v0, c, al, mode, a0, b0); this.v(X, y, u1, v0, c, al, mode, a1, b0); this.v(x, Y, u0, v1, c, al, mode, a0, b1); this.v(X, y, u1, v0, c, al, mode, a1, b0); this.v(X, Y, u1, v1, c, al, mode, a1, b1); this.v(x, Y, u0, v1, c, al, mode, a0, b1); }
+  quad(x, y, w, h, u0, v0, u1, v1, c, al, mode, a0 = 0, b0 = 0, a1 = a0, b1 = b0) { this.room(6, mode === 3 ? 2 : mode > 2 ? 1 : 0); const X = x + w, Y = y + h; this.v(x, y, u0, v0, c, al, mode, a0, b0); this.v(X, y, u1, v0, c, al, mode, a1, b0); this.v(x, Y, u0, v1, c, al, mode, a0, b1); this.v(X, y, u1, v0, c, al, mode, a1, b0); this.v(X, Y, u1, v1, c, al, mode, a1, b1); this.v(x, Y, u0, v1, c, al, mode, a0, b1); }
   // 셰이더 효과 네모 (mode 5 불 · 6 연기 · 7 빛 · 8 눈 · 9 비 · 10 바람 · 11 구름)
   fxq(mode, x, y, w, h, c = '#fff', al = 1, seed = 0) { const s = mode >= 8, z = mode === 11 ? this.ws : 1; this.quad(x, y, w, h, 0, 0, 1, 1, col(c), al, mode, s ? x * z : seed, s ? y * z : 0, s ? (x + w) * z : seed, s ? (y + h) * z : 0); }
   gradRect(x, y, w, h, c, a0, a1, hor) { const k = col(c), A = [k[0], k[1], k[2], a0], Z = [k[0], k[1], k[2], a1], X = x + w, Y = y + h, tr = hor ? Z : A, bl = hor ? A : Z; this.room(6); this.v(x, y, 0, 0, A, 1, 0, 0, 0); this.v(X, y, 0, 0, tr, 1, 0, 0, 0); this.v(x, Y, 0, 0, bl, 1, 0, 0, 0); this.v(X, y, 0, 0, tr, 1, 0, 0, 0); this.v(X, Y, 0, 0, Z, 1, 0, 0, 0); this.v(x, Y, 0, 0, bl, 1, 0, 0, 0); }
