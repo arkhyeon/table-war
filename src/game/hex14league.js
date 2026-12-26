@@ -7,11 +7,11 @@ import { log } from './hex14.js';
 import { powerOf, pactOf, makePact, relOf, addRel, bordering } from './hex14gov.js';
 
 const LOYAL = 60, LAST = 24, REST = 18;
-export const inLeague = (s, nid) => !!s.league?.members.includes(nid);
+export const inLeague = (s, nid) => !!s.league?.members.includes(nid) || (s.final?.stage === 'war' && s.final.ids.includes(nid)); // 천하 결전(hex14final)도 연합
 
 export function leagueTurn(s, grid) {
   const me = s.playerId, my = s.nations[me];
-  if (s.spectator || s.tutGame || s.over || !my?.alive) { s.league = null; return; }
+  if (s.spectator || s.tutGame || s.over || !my?.alive || s.final) { s.league = null; return; } // 천하 결전 중에는 온 천하가 이미 뭉침
   const cities = s.castles.filter((c) => c.kind !== 'pass'), cnt = (id) => cities.filter((c) => c.owner === id).length;
   const vassal = (id) => (s.pacts || []).some((p) => p.type === 'vassal' && ((p.a === me && p.b === id) || (p.b === me && p.a === id)));
   const rest = s.nations.filter((n) => n.alive && !n.horde && !n.outlaw && n.id !== me && !vassal(n.id));

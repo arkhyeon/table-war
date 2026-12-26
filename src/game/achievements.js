@@ -1,5 +1,5 @@
 // 업적·명성·나라별 최고 기록: 판이 끝나면 한 번 계산해 이 기기에 기록 (판을 넘어 이어지는 것)
-import { CARDS, ORIGINS, LEVELS, RUN, cityN } from './hex14rogue.js';
+import { CARDS, ORIGINS, LEVELS, runEnd, earlyBonus, cityN } from './hex14rogue.js';
 import { vassalsOf } from './hex14vassal.js';
 
 const won = (s) => s.over?.winner === s.playerId;
@@ -13,6 +13,8 @@ export const ACHIEVEMENTS = [
   { id: 'duelist', icon: '⚔️', name: '만인지적', desc: '한 판에서 일기토 10승', ok: (s) => (s.tally?.duel || 0) >= 10 },
   { id: 'emperor', icon: '👑', name: '황제', desc: '속국 3곳 이상을 거느린 채 승리', ok: (s) => won(s) && vassalsOf(s, s.playerId).length >= 3 },
   { id: 'veteran', icon: '🎖️', name: '백전노장', desc: '한 판에서 성 50곳 함락', ok: (s) => (s.tally?.cap || 0) >= 50 },
+  { id: 'final', icon: '⚔️', name: '천하 결전', desc: '남은 나라가 모두 뭉친 결전에서 맹주의 도읍을 빼앗아 승리', ok: (s) => won(s) && !!s.finalWon },
+  { id: 'early', icon: '⏳', name: '단숨에', desc: '난세 도전에서 마지막 결전을 앞당겨 승리', ok: (s) => won(s) && !!s.rogue?.end },
   { id: 'nofog', icon: '🌫️', name: '안개 속 승리', desc: '지도 전체 공개를 끄고 승리', ok: (s) => won(s) && s.opts?.revealMap === false },
   { id: 'rogue1', icon: '🎲', name: '난세를 넘다', desc: '난세 도전에서 처음으로 승리', ok: (s) => won(s) && !!s.rogue },
   { id: 'rogue3', icon: '🌪️', name: '난세의 주인', desc: '난세 3단계에서 승리', ok: (s) => won(s) && s.rogue?.lv >= 3 },
@@ -37,8 +39,9 @@ export function scoreOf(s) {
   if (s.rogue) {
     add(`성 ${n}곳`, n * 60);
     add(`고비 ${s.rogue.clear}번 넘김`, s.rogue.clear * 150);
-    add(`${Math.min(RUN, s.turn - 1)}순 버팀`, Math.min(RUN, s.turn - 1) * 5);
+    add(`${Math.min(runEnd(s), s.turn - 1)}순 버팀`, Math.min(runEnd(s), s.turn - 1) * 5);
     add('목표 달성', w ? 800 : 0);
+    add('결전 앞당김', w && s.rogue.end ? earlyBonus(s.rogue.end) : 0);
     add(`목표 +${n - s.rogue.goal}곳`, w ? (n - s.rogue.goal) * 40 : 0);
   } else {
     const all = s.castles.filter((c) => c.kind !== 'pass').length;
@@ -46,6 +49,7 @@ export function scoreOf(s) {
     add(`함락 ${s.tally?.cap || 0}번`, Math.min(500, (s.tally?.cap || 0) * 5));
     add(`일기토 ${s.tally?.duel || 0}승`, (s.tally?.duel || 0) * 20);
     add('천하통일', w ? 1500 : 0);
+    add('천하 결전 승리', w && s.finalWon ? 500 : 0);
     add(`${s.turn}순 만에`, w ? Math.max(0, 400 - s.turn) * 4 : 0);
   }
   const mult = s.rogue ? 1 + 0.25 * (s.rogue.lv - 1) : { easy: 0.8, hard: 1.3 }[s.opts?.difficulty] || 1;

@@ -9,12 +9,13 @@ import { document } from '../gl/host.js';
 import { canScout, scoutAim, startScout, SCOUT_LIGHT } from '../game/hex14scout.js';
 import { fmtTroops } from '../game/format.js';
 import { fixJosa } from '../game/josa.js';
+import { pref, setPref } from '../prefs.js';
 
 // 출진 창: 장수 목록만 밀리고, 목표·병력·단추는 늘 아래에 남음.
 // 목표(가까운 적 성·부대)를 고르면 지금 고른 장수·병력으로 쳤을 때의 승산이 바로 보이고, 출진하자마자 그리로 감
 const K = 1000, low = (v) => Math.max(0, Math.floor(v / K) * K);
 export default function SortieSheet({ open, onClose, castle, game, grid, pid, gens, row, act, toast, onDone, aim0 = null }) {
-  const [ids, setIds] = useState([]), [amt, setAmt] = useState(0), [aim, setAim] = useState(null), [top, setTop] = useState([]); // top: 알아서 골라 준 장수 — 목록 맨 위로 (하나씩 눌러 고칠 때는 줄이 뛰지 않게 그대로)
+  const [ids, setIds] = useState([]), [amt, setAmt] = useState(0), [aim, setAim] = useState(null), [top, setTop] = useState([]), [march, setMarch] = useState(() => pref('march', false)); // march: 연속 진격으로 내보냄 (마지막에 고른 대로 기억) · top: 알아서 골라 준 장수 — 목록 맨 위로 (하나씩 눌러 고칠 때는 줄이 뛰지 않게 그대로)
   const see = useMemo(() => { const v = fogOn(game) || troopsHidden(game) ? sightOf(game, grid) : null; return (t) => !v || !!v[t]; }, [game, grid]);
   // 둘레의 위험: 6칸 안을 돌아다니는 적 부대 + 8칸 안 적 성 가운데 가장 센 곳 (보이는 것만)
   const danger = useMemo(() => {
@@ -48,12 +49,13 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
   const nameOf = (x) => { if (x.kind === 'castle') return game.castles[x.id].name; const u = game.units.find((q) => q.id === x.id); return `${gensOf(game, u.gens)[0]?.name || (u.outlaw ? u.outlaw : '적')} 부대`; };
   const look = aim?.kind === 'scout' && eyes, cur = aim && foes.find((x) => x.kind === aim.kind && x.id === aim.id), od = cur && oddsOf(cur), left = castle.troops - n, weak = danger.foes > 0 && left < danger.foes, thin = cur && (left < 1500 || (left < 5000 && left + 500 < holdBack(game, grid, castle, cur.kind === 'unit' ? cur.id : null)));
   const aimName = cur ? nameOf(cur).replace(/ 부대$/, '') : '';
+  const many = game.castles.filter((c) => c.owner === pid).length >= 3, on3 = many && march && cur?.kind === 'castle'; // 성이 셋은 되어야 의미가 있음
   const go = () => {
     let u = null;
     const r = act((s) => {
       const q = sortie(s, grid, castle.id, ids, n, false, cur ? cur.tile : null); if (!q.ok) return q; u = q.unit;
       if (look) { const o = startScout(s, grid, q.unit); return { ...q, went: o.ok, msg: o.msg }; }
-      if (cur) { const o = orderNew(s, grid, q.unit, cur.kind, cur.id); return { ...q, went: o.ok, msg: o.ok ? `${gensOf(s, ids)[0].name} 부대 ${fmtTroops(q.unit.troops)} → ${nameOf(cur)} 공격 · ${cur.days <= 1 ? '바로 앞' : `${cur.days}일 뒤`}` : '' }; }
+      if (cur) { const o = orderNew(s, grid, q.unit, cur.kind, cur.id); if (on3) q.unit.march = 1; return { ...q, went: o.ok, msg: o.ok ? `${gensOf(s, ids)[0].name} 부대 ${fmtTroops(q.unit.troops)} → ${nameOf(cur)} 공격 · ${cur.days <= 1 ? '바로 앞' : `${cur.days}일 뒤`}` : '' }; }
       return { ...q, msg: '' };
     });
     if (r?.ok) { onDone(u, !!r.went); if (!r.went) toast('부대가 나왔습니다. 지도에서 갈 곳이나 칠 곳을 누르세요.'); }
@@ -81,7 +83,8 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
       <div className="so-btns">
         <button disabled={max < 2 * K} onClick={() => setAmt(low(max / 2))}>절반</button>
         <button disabled={max < K} onClick={() => setAmt(max)}>최대</button>
-        <button className="primary sortie-go" disabled={!ids.length || n < K} onClick={go}>{look ? '🧭 정찰 보내기' : <>⚔️ {!cur || aimName.length > 11 ? '출진' : aimName.length > 6 ? `${aimName} 치기` : <>{aimName}<small> 치러 출진</small></>}</>}</button>
+        {many && cur?.kind === 'castle' && <button className={'so-march' + (march ? ' on' : '')} aria-pressed={march} aria-label="연속 진격" title="연속 진격: 성을 빼앗으면 지킬 병사를 남기고, 이길 만한 다음 성으로 스스로 나아갑니다" onClick={() => { setPref('march', !march); setMarch(!march); toast(march ? '빼앗은 성에 들어가 지킵니다' : '🔁 연속 진격 — 빼앗으면 지킬 병사를 남기고 다음 성으로 나아갑니다'); }}>🔁</button>}
+        <button className="primary sortie-go" disabled={!ids.length || n < K} onClick={go}>{look ? '🧭 정찰 보내기' : <>⚔️ {!cur || aimName.length > 11 ? '출진' : aimName.length > 6 ? `${aimName} 치기` : <>{aimName}<small> 치기</small></>}</>}</button>
       </div>
     </div>
   );

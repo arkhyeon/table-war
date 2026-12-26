@@ -21,7 +21,7 @@ import { fmtTroops, fmtGold } from './format.js';
 import { POOLS, randomStats, fairTarget, gradeScore } from './generals.js';
 import { EXTRA, FREE_NAMES, RULERS } from './hex14roster.js';
 import { log, districtTiles, landShare, enemy } from './hex14.js';
-import { hasPolicy, POLICY_UPKEEP } from './hex14policy.js';
+import { hasPolicy, policyKeep } from './hex14policy.js';
 import { bl, topOf, foodMake, marketGold } from './hex14build.js';
 import { initPeople, peopleTurn } from './hex14people.js';
 import { makeVassal, vassalTurn, answerLord } from './hex14vassal.js';
@@ -163,8 +163,14 @@ export function dominantOf(s) {
 }
 // 난세 도전: 우리가 맺을 수 있는 동맹·정전·공동 방어는 둘까지 (모두와 화친해 48순을 가만히 보내지 않게) — 유세객 카드면 하나 더
 export const pactMax = (s) => 2 + rm(s, s.playerId, 'pact');
-export const pactFull = (s) => !!s.rogue && (s.pacts || []).filter((p) => p.type !== 'vassal' && p.until > s.turn && (p.a === s.playerId || p.b === s.playerId)).length >= pactMax(s);
+export const pactFull = (s) => !!s.rogue && (s.pacts || []).filter((p) => p.type !== 'vassal' && !p.edict && p.until > s.turn && (p.a === s.playerId || p.b === s.playerId)).length >= pactMax(s);
+// 카드 「천자의 조서」로 맺은 정전은 우리가 먼저 치면 그 나라만 풀림
+export function liftEdict(s, nid) {
+  const p = nid === null || nid === undefined || nid < 0 ? null : pactOf(s, s.playerId, nid); if (!p?.edict) return;
+  s.pacts = s.pacts.filter((q) => q !== p); log(s, `📜 조서를 거두고 ${s.nations[nid].name}을(를) 칩니다.`, 'diplo', [s.playerId, nid]);
+}
 export function acceptChance(s, a, b, type) {
+  if (isMe(s, a) && s.final?.stage === 'war' && s.final.ids.includes(b)) return 0; // 천하 결전 중인 나라는 사신을 받지 않음
   const rel = relOf(s, a, b);
   const env = envoyOf(s, a).bonus + rm(s, a, 'dip');
   const pa = powerOf(s, a), pb = powerOf(s, b);
@@ -233,6 +239,7 @@ export function renewPact(s, a, b, rng = Math.random) {
 }
 export function propose(s, a, b, type, rng = Math.random) {
   if (pactOf(s, a, b)) return { ok: false, msg: '이미 맺은 약조가 있습니다.' };
+  if (s.noPact > s.turn) return { ok: false, msg: `천하가 어지러워 ${s.noPact - s.turn}순 동안 약조를 맺을 수 없습니다.` }; // 고비 「천하 대란」
   if ((a === s.playerId || b === s.playerId) && pactFull(s)) return { ok: false, msg: `난세 도전에서는 약조를 ${pactMax(s)}곳까지만 맺을 수 있습니다.` };
   const n = s.nations[a];
   if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
@@ -327,6 +334,7 @@ export function recruit(s, gid, nid, rng = Math.random) {
   if (rng() >= recruitChance(s, g, nid, g.status === 'free' ? city.id : undefined)) return { ok: true, msg: `${g.name}이(가) 거절했습니다.` };
   const at = city;
   if (g.status === 'prisoner' && s.nations[g.nation]?.alive) addRel(s, nid, g.nation, -5);
+  if (g.status === 'prisoner') at.troops += rm(s, nid, 'bring'); // 카드 「항장 우대」
   Object.assign(g, { nation: nid, status: 'active', castle: at.id, held: 0, captor: null });
   log(s, `⭐ ${g.name}(무${g.war}/통${g.lead}/지${g.intel}/정${g.pol})이(가) ${s.nations[nid].name}에 들어왔습니다.`, 'info', [nid]);
   return { ok: true, msg: `${g.name} 등용 성공!` };
@@ -477,7 +485,7 @@ export function govTurn(s, grid) {
     // 난이도: 컴퓨터 나라의 금·병량 수입 보정 (쉬움 −15%, 어려움 +20%)
     if ((n.id !== s.playerId || s.spectator) && !n.outlaw) { const tx = DIFFICULTY[s.opts?.difficulty]?.tax || 0; gold *= 1 + tx; food *= 1 + tx; }
     else if (!n.outlaw) { const me = DIFFICULTY[s.opts?.difficulty]?.me; if (me) { gold = gold * (1 + me.tax) + me.aid; food = food * (1 + me.tax) + me.aid; } } // 쉬움: 플레이어를 직접 도움
-    n.gold = Math.round(n.gold + gold - gens * SALARY * (hasPolicy(s, n.id, 'talent') ? 0.6 : 1) - (n.policies || []).length * POLICY_UPKEEP - rm(s, n.id, 'pay'));
+    n.gold = Math.round(n.gold + gold - gens * SALARY * (hasPolicy(s, n.id, 'talent') ? 0.6 : 1) - policyKeep(s, n.id) - rm(s, n.id, 'pay'));
     n.food = Math.round(n.food + food - foodUse(s, n.id));
     if (harvest && n.id === s.playerId) log(s, `🌾 가을 수확! 병량 +${fmtTroops(food)}`, 'info', [n.id]);
     if (n.gold < 0) n.gold = 0;

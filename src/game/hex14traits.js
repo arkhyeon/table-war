@@ -8,6 +8,7 @@
 //   · 공성: 앞에 나간 장수가 날의 10%를 성 앞에서 보냄, 하루 반격 손실 약 67명
 //   · 성 지키기: 성이 포위되는 날 11%, 하루 수비병 손실 약 38명(성벽이 있을 때), 잃으면 성 하나(순 2,300금+땅)를 통째로 잃으니 ×2
 //   · 내정: 성 하나 금 수입 약 2,300/순, 나라 금 수입 약 1.3만/순, 징병 담당 자원병 약 900명/순
+import { ITEMS } from './itemdata.js';
 export const TIER_GOLD = [0, 200, 400, 700];
 export const TIER_NAME = ['', '브론즈', '실버', '골드'];
 
@@ -32,6 +33,9 @@ export const T14 = {
   노련: { cat: 'mil', val: [0.15, 0.3, 0.48], desc: (v) => `반격 피해 −${p(v)}` },
   추격: { cat: 'mil', val: [0.17, 0.35, 0.58], desc: (v) => `적보다 병력이 많을 때 공격 +${p(v)}, 적 부대를 무너뜨릴 때 적장 포로율 +${p(v)}p` },
   고무: { cat: 'mil', val: [0.15, 0.3, 0.5], desc: (v) => `공격 +${p(v / 3)}, 사기 깎임 −${p(v)}, 쉬는 날 사기 회복 +${Math.round(v * 6)}/일` },
+  천기: { cat: 'mil', val: [0.2, 0.42, 0.72], desc: (v) => `비·눈·바람 부는 곳 공격 +${p(v)}` }, // 맑지 않은 날이 열에 넷쯤
+  보좌: { cat: 'mil', val: [0.06, 0.12, 0.2], desc: (v) => `부장으로 함께 가면 그 부대 공격·방어 +${p(v)}` },
+  공병: { cat: 'mil', val: [0.3, 0.5, 0.75], desc: (v) => `야전 시설 짓는 날 −${p(v)}, 놓은 함정 피해 +${p(v)}, 적 시설을 부수는 힘 +${p(v * 2)}` },
   // ── 무관: 성 ──
   공성: { cat: 'mil', val: [0.6, 1.2, 2.0], desc: (v) => `성벽 피해 +${p(v)}` },
   수성: { cat: 'mil', val: [0.15, 0.3, 0.5], desc: (v) => `지키는 성 수비병 피해 −${p(v / (1 + v))}` },
@@ -61,7 +65,7 @@ export const tlabel = ([id, tier]) => `${id}${['', 'Ⅰ', 'Ⅱ', 'Ⅲ'][tier] ||
 // 장수 무리에서 그 특성의 가장 높은 값 (없으면 0)
 export function t14(gens, id) {
   let bt = 0;
-  for (const g of gens) for (const [t, tier] of g?.traits || []) if (t === id && tier > bt) bt = tier;
+  for (const g of gens) { if (!g) continue; for (const [t, tier] of g.traits || []) if (t === id && tier > bt) bt = tier; if (g.item) for (const [t, tier] of ITEMS[g.item]?.tr || []) if (t === id && tier > bt) bt = tier; } // 지닌 보물의 특성도
   return bt ? tval(id, bt) : 0;
 }
 // 성에 머무는 (부대에 없는) 그 나라 장수들

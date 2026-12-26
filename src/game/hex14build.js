@@ -71,7 +71,7 @@ export function startBuild(s, cid, k) {
   const why = canBuild(s, c, k);
   if (why) return { ok: false, msg: why };
   s.nations[c.owner].gold -= buildCost(s, c, k);
-  const left = hasPolicy(s, c.owner, 'fortify') ? 1 : BTURNS;
+  const left = hasPolicy(s, c.owner, 'fortify') || rm(s, c.owner, 'haste') ? 1 : BTURNS;
   c.build = { type: k, left };
   return { ok: true, msg: `${c.name}: ${BUILDINGS[k].name} 공사 시작 (${left}순)` };
 }
@@ -205,7 +205,7 @@ export function springTrap(s, grid, u, f, rng) {
   f.dead = true; s.forts = s.forts.filter((x) => x !== f);
   const sage = u.gens.map((id) => s.generals[id]).filter(Boolean).reduce((m, g) => (g.intel > (m?.intel ?? 0) ? g : m), null), who = s.generals[u.gens[0]]?.name || u.outlaw || '적', own = s.nations[f.owner]?.name;
   if (sage && sage.intel >= 70 && rng() < Math.min(0.85, (sage.intel - 60) / 45)) { s.fx.push({ type: 'tactic', tile: u.tile, to: u.tile, text: `${sage.name} 함정 간파!`, nation: u.nation }); log(s, `🧠 ${sage.name}이(가) ${own}의 함정을 꿰뚫어 보고 걷어 냈습니다.`, 'battle', [u.nation, f.owner]); return false; }
-  const loss = Math.round(Math.min(2500, u.troops * 0.12)); u.troops -= loss; u.morale = Math.max(6, u.morale - 15); u.stun = 1;
+  const loss = Math.round(Math.min(2500, u.troops * 0.12) * (f.k || 1)); u.troops -= loss; u.morale = Math.max(6, u.morale - 15); u.stun = 1;
   s.fx.push({ type: 'hit', tile: u.tile, amt: loss }, { type: 'tactic', tile: u.tile, to: u.tile, text: '함정!', nation: f.owner, trap: true });
   log(s, `🕳️ ${who} 부대가 ${own}의 함정에 빠져 ${fmtTroops(loss)}을(를) 잃고 발이 묶였습니다!`, 'battle', [u.nation, f.owner]);
   return true;
@@ -250,11 +250,11 @@ export function fortCheck(s, grid, u, kind) {
 // 부대(u)가 지금 선 칸에 공사 시작. 부대가 그 칸을 떠나면 공사가 멈춤 (builder가 null이면 성 수비대가 지음)
 export function startFort(s, grid, u, kind, tile = u?.tile, nid = u?.nation) {
   if (u) { const why = fortCheck(s, grid, u, kind); if (why) return { ok: false, msg: why }; }
-  const f = FORTS[kind];
+  const f = FORTS[kind], eng = u ? t14(u.gens.map((id) => s.generals[id]), '공병') : 0, days = f.days ? Math.max(1, Math.round(f.days * (1 - eng))) : 0; // 공병: 빨리 짓고 함정이 더 셈
   s.nations[nid].gold -= f.cost;
   s.nextFort = (s.nextFort || 0) + 1;
-  s.forts = [...(s.forts || []), { id: s.nextFort, kind, tile, owner: nid, hp: f.hp, maxHp: f.hp, left: f.days, builder: u && f.days ? u.id : null }];
-  return { ok: true, msg: f.days ? `${f.icon} ${f.name} 공사 시작 (${f.days}일${u ? ', 부대가 그 자리에 있어야 함' : ''})` : `${f.icon} ${f.name}을(를) 세웠습니다` };
+  s.forts = [...(s.forts || []), { id: s.nextFort, kind, tile, owner: nid, hp: f.hp, maxHp: f.hp, left: days, builder: u && days ? u.id : null, ...(eng && kind === 'trap' ? { k: 1 + eng } : {}) }];
+  return { ok: true, msg: days ? `${f.icon} ${f.name} 공사 시작 (${days}일${u ? ', 부대가 그 자리에 있어야 함' : ''})` : `${f.icon} ${f.name}을(를) 세웠습니다` };
 }
 
 // 하루마다: 공사 진행, 망루 화살, 부서진 시설 정리

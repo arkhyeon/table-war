@@ -31,6 +31,17 @@ export const ringFx = (p, { r = 120, col = [255, 210, 120, 1], dur = 700, layer 
 export const flash = (col = [255, 240, 210, 1], dur = 350, a = 0.5, layer = 'over') => push({ layer, dur, draw: (g, t, ms, C) => g.add(ID, 0, 0, view.w, view.h, 0, col, (1 - t) ** 2 * a * (view.reduce ? 0.3 : 1), {}, C, 0) });
 // 기둥처럼 솟는 빛
 export const beam = (p, { col = [255, 214, 130, 1], dur = 1200, w = 46, h = 260, layer = 'under', wait = 0 } = {}) => push({ layer, dur, wait, draw: (g, t, ms, C) => { const [x, y, k = 1] = at(p) || []; if (x == null) return; const a = Math.sin(Math.PI * clamp(t)) * 0.8, H = h * k * out(clamp(t * 2)), W = w * k; g.add([0, -1, 1, 0, x, y], 0, -W, H * 2, W * 2, 12, col, a, { col2: NO, sf: 2 }, C, 0); } });
+// 벼락: 위에서 내리꽂히는 꺾인 빛줄기 (두 번 번쩍임)
+export const bolt = (p, { col = [205, 220, 255, 1], h = 300, dur = 620, layer = 'under', wait = 0 } = {}) => {
+  const N = 9, xs = Array.from({ length: N + 1 }, (_, i) => (i === N ? 0 : (Math.random() - 0.5) * 46 + (N - i) * 3)), br = 3 + ((Math.random() * 3) | 0), bx = (Math.random() < 0.5 ? -1 : 1) * (34 + Math.random() * 30);
+  push({ layer, dur, wait, draw: (g, t, ms, C) => {
+    const [x, y, k = 1] = at(p) || []; if (x == null) return; const a = (t < 0.18 ? 1 : t < 0.28 ? 0.25 : t < 0.42 ? 0.9 : (1 - t) / 0.58) * (view.reduce ? 0.5 : 1);
+    const seg = (x0, y0, x1, y1, w, al) => { const L = Math.hypot(x1 - x0, y1 - y0), c = (x1 - x0) / L, s = (y1 - y0) / L, M = [c, s, -s, c, x0, y0]; g.add(M, -w, -w * 4, L + w * 2, w * 8, 9, col, al * 0.35, { col2: NO }, C, 0); g.add(M, -w / 2, -w / 2, L + w, w, 0, [250, 252, 255, 1], al, { r: [w / 2, w / 2, w / 2, w / 2] }, C, 0); };
+    const P = xs.map((q, i) => [x + q * k, y - h * k * (1 - i / N)]);
+    for (let i = 0; i < N; i++) seg(...P[i], ...P[i + 1], (2.2 + i * 0.14) * k, a);
+    seg(...P[br], P[br][0] + bx * 0.5 * k, P[br][1] + h * 0.1 * k, 1.5 * k, a * 0.8); seg(P[br][0] + bx * 0.5 * k, P[br][1] + h * 0.1 * k, P[br][0] + bx * k, P[br][1] + h * 0.24 * k, 1.1 * k, a * 0.6);
+  } });
+};
 // 꽂히는 깃발
 export const flag = (p, col, { dur = 1900, layer = 'under', wait = 0 } = {}) => push({ layer, dur, wait, draw: (g, t, ms, C) => { const [x, y, k = 1] = at(p) || []; if (x == null) return; const d = clamp(ms / 260), y0 = y - 90 * (1 - d * d) * k, a = t > 0.8 ? (1 - t) / 0.2 : 1, H = 58 * k; g.add(ID, x - 1.6 * k, y0 - H, 3.2 * k, H, 0, [92, 62, 34, 1], a, { r: [2, 2, 2, 2] }, C, 0); const N = 9; for (let i = 0; i < N; i++) { const w = Math.sin(ms * 0.012 - i * 0.65) * (i * 0.42) * k; g.add(ID, x + (1.5 + i * 3.8) * k, y0 - H + 2 * k + w, 4.2 * k, 23 * k, 0, col.map((v, j) => (j < 3 ? Math.min(255, v * (0.86 + 0.2 * Math.sin(ms * 0.012 - i * 0.65 + 1))) : v)), a, {}, C, 0); } g.add(ID, x - 4 * k, y0 - H - 6 * k, 8 * k, 8 * k, 9, [255, 220, 120, 1], a, { col2: SOLID, sf: 0.4 }, C, 0); } });
 // 붓으로 그은 띠 위 큰 글씨

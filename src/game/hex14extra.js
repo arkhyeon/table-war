@@ -2,6 +2,8 @@
 import { makeRng } from './rng.js';
 import { fmtTroops, fmtGold } from './format.js';
 import { t14 } from './hex14traits.js';
+import { rm } from './hex14mod.js';
+import { T } from './rules.js';
 import { log, gensOf, enemy, districtTiles } from './hex14.js';
 import { makePact, powerOf } from './hex14gov.js';
 
@@ -140,16 +142,29 @@ export const uniqueOf = (g) => UNIQUE[g.name] || null;
 
 // 오늘 부대 u가 쓸 전법: 고유 전법이 있으면 먼저(25%), 없으면 능력 70 이상으로 돌격·일제사격·화계
 const BASIC = { war: ['돌격', 'atk', 2.2, 8], lead: ['일제사격', 'atk', 1.8, 5], intel: ['화계', 'fire', 1.6, 10] };
-export function tacticOf(s, u, rng) {
-  let best = null;
+// 같은 장수라도 형세에 맞는 전법을 고름: 비 온 강가의 수공, 눈밭의 야습, 산의 낙석, 밀릴 때의 방원진, 사기가 꺾였을 때의 독려
+function basicOf(s, u, g, k, grid, tgt) {
+  if (!grid || !tgt) return BASIC[k];
+  const tr = grid.terrain[tgt.tile], flat = tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA;
+  if (k === 'war') return flat && t14([g], '기마') ? ['기마돌격', 'atk', 2.4, 10] : BASIC.war;
+  if (k === 'lead') return u.morale < 40 ? ['독려', 'cheer', 1.3, 0] : u.troops < tgt.troops * 0.65 ? ['방원진', 'guard', 1, 3] : BASIC.lead;
+  if (rm(s, u.nation, 'fire')) return BASIC.intel;
+  const e = groundAt(s, grid, tgt.tile), hill = tr === T.HILLS || tr === T.MOUNTAIN, river = grid.river[tgt.tile] || grid.nb[tgt.tile].some((j) => grid.river[j]);
+  if (e.snow >= 0.55) return ['설야 기습', 'snow', 1.9, 12];
+  if (river && e.wet >= 0.3) return ['수공', 'water', 2.1, 12];
+  if (hill && fireMult(s, grid, tgt.tile) < 1.1) return ['낙석', 'rock', 1.9, 9];
+  return BASIC.intel;
+}
+export function tacticOf(s, u, rng, grid, tgt) {
+  let best = null; const more = 1 + rm(s, u.nation, 'tac'), hot = rm(s, u.nation, 'fire') ? 1.5 : 1;
   for (const g of gensOf(s, u.gens)) {
     const un = uniqueOf(g);
     if (un && rng() < 0.25) { const [name, kind, mult, morale] = un; return { g, name, kind, mult, morale, unique: true }; }
     for (const k of ['war', 'lead', 'intel']) {
       const v = g[k];
       if (v < 70) continue;
-      const ch = Math.min(0.4, (v - 60) / 100);
-      if (rng() < ch && (!best || v > best.v)) { const [name, kind, mult, morale] = BASIC[k]; best = { g, v, name, kind, mult, morale }; }
+      const ch = Math.min(0.4, (v - 60) / 100) * more * (k === 'intel' ? hot : 1);
+      if (rng() < ch && (!best || v > best.v)) { const [name, kind, mult, morale] = basicOf(s, u, g, k, grid, tgt); best = { g, v, name, kind, mult, morale }; }
     }
   }
   return best;
@@ -159,13 +174,14 @@ export function tacticOf(s, u, rng) {
 export function maybeDuel(s, u, t, rng) {
   if (s.duelDone?.[`${u.id}-${t.id}`] || s.duelDone?.[`${t.id}-${u.id}`]) return null;
   const a = gensOf(s, u.gens).sort((x, y) => y.war - x.war)[0], b = gensOf(s, t.gens).sort((x, y) => y.war - x.war)[0];
-  if (!a || !b || a.war < 75 || b.war < 75 || rng() > 0.06) return null;
+  const da0 = rm(s, u.nation, 'duel'), db0 = rm(s, t.nation, 'duel'); // 카드 「만인지적」
+  if (!a || !b || a.war < 75 || b.war < 75 || rng() > (da0 || db0 ? 0.18 : 0.06)) return null;
   s.duelDone = s.duelDone || {};
   s.duelDone[`${u.id}-${t.id}`] = 1;
   // 세 합: 무력 + 운으로 체력을 깎음
   // 위력 = 무력 + 특성(맹장·무쌍)
   const pw = (g) => g.war + t14([g], '맹장') * 60 + t14([g], '무쌍');
-  const pa = pw(a), pb = pw(b);
+  const pa = pw(a) + da0, pb = pw(b) + db0;
   let ha = 100, hb = 100;
   const rounds = [];
   for (let r = 0; r < 5 && ha > 0 && hb > 0; r++) {
@@ -189,7 +205,7 @@ export function maybeDuel(s, u, t, rng) {
   // 이긴 쪽: 사기 크게 오르고 진 쪽 병사가 겁먹고 흩어짐, 이긴 장수는 무력이 자라기도 함
   lu.morale -= 30;
   wu.morale = Math.min(100, wu.morale + 20);
-  const flee = Math.round(lu.troops * 0.08);
+  const flee = Math.round(lu.troops * ((winA ? da0 : db0) ? 0.25 : 0.08));
   lu.troops -= flee;
   const big = Math.abs(ha - hb) > 45;
   let fate = ` 적 병사 ${flee}명이 달아났습니다.`;
@@ -335,12 +351,10 @@ export function eventsTurn(s, grid) {
   outlaws(s, grid, rng);
   revolts(s, grid, rng);
   for (const n of s.nations) {
-    if (!n.alive || n.horde || rng() > 0.03) continue;
+    if (!n.alive || n.horde || rng() > 0.03 || (n.id === s.playerId && !s.spectator)) continue; // 내 나라에는 고를 거리가 있는 「사건」이 대신 옴 (hex14affairs)
     let r = rng(), pick = RANDOM[0];
     for (const e of RANDOM) { if ((r -= e[1]) <= 0) { pick = e; break; } }
-    const text = pick[2](s, n, rng);
-    if (!text) continue;
-    if (n.id === s.playerId && !s.spectator) pushEvent(s, { title: pick[0], text, nations: [n.id] });
+    pick[2](s, n, rng);
   }
 }
 

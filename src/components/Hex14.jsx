@@ -11,7 +11,7 @@ import { uiConfirm, uiAlert } from '../dialog.js';
 import SaveSlots from './SaveSlots.jsx';
 import Result from './Result.jsx';
 import { RogueHud, CardPick } from './RogueHud.jsx';
-import { pickCard, rerollCard, RUN } from '../game/hex14rogue.js';
+import { pickCard, rerollCard, runEnd, earlyOk, callLast, CRISES } from '../game/hex14rogue.js';
 import { settle } from '../game/achievements.js';
 import HexTour from './HexTour.jsx';
 import { versionText } from '../version.js';
@@ -37,7 +37,13 @@ import { drawCastle, drawFort, GROUND } from '../game/citysprite.js';
 import { weatherText, weatherAt, weatherShare, warmWeather, uniqueOf, groundAt, groundWords, WEATHER } from '../game/hex14extra.js';
 import { groundMap } from '../gl/ground.js';
 import { BUILDINGS, PERKS, BTURNS, canBuild, startBuild, cancelBuild, razeOne, buildPlan, buildAll, foodMake, fortSeen, bl, lv, slotsOf, usedSlots, foundCity, foundCheck, foundSpots, FOUND_COST, FOUND_TURNS, buildCost, FORTS, fortCheck, startFort, castleFortCheck } from '../game/hex14build.js';
-import { hasPolicy, POLICIES, POLICY_COST, POLICY_UPKEEP, policySlots, adoptPolicy, dropPolicy } from '../game/hex14policy.js';
+import { hasPolicy, POLICIES, POLICY_UPKEEP, policyCost, policyKeep, policySlots, adoptPolicy, dropPolicy } from '../game/hex14policy.js';
+import { AFFAIRS, answerAffair, rollAffair } from '../game/hex14affairs.js';
+import { AffairCard, Boons } from './AffairCard.jsx';
+import FinalHud from './FinalHud.jsx';
+import Assault from './Assault.jsx';
+import { setMarch, planGens, sendFrontAll } from '../game/hex14march.js';
+import { ITEMS, itemName, itemText, itemsOf, moveItem, brosOf } from '../game/hex14items.js';
 import { pref, setPref } from '../prefs.js';
 import { gfx, mapDpr, restMs, stepDown } from '../gfx.js';
 import { useGfx } from './GfxPanel.jsx';
@@ -59,7 +65,7 @@ const textW = (text, px) => textWidth('bold 100px sans-serif', text) * px / 100;
 const mapScale = (grid) => Math.min(3, (isPhone() ? 1600 : 4096) / Math.max(grid.W, grid.H));
 // 며칠 안에 닿는 땅의 색: [줄·바탕색, 바탕 짙기, 이름표 바탕, 이름표 글]
 const PACT_NOTE = { truce: '맺으면 반년(18순) 동안 서로 치지 않아요.', ally: '맺으면 1년(36순) 동안 서로 치지 않아요.', guard: '1년(36순) 동안 서로 치지 않고, 한쪽 성이 공격받으면 다른 쪽도 함께 싸워요. 우리도 6순 안에 도와야 해요.' };
-const runLeft = (g) => (g.rogue ? Math.max(1, RUN + 1 - g.turn) : 999); // 난세가 끝날 때까지 남은 순 (이번 순도 셈)
+const runLeft = (g) => (g.rogue ? Math.max(1, runEnd(g) + 1 - g.turn) : 999); // 난세가 끝날 때까지 남은 순 (이번 순도 셈)
 const pactNote = (g, type) => (runLeft(g) <= (type === 'truce' ? 18 : 36) ? PACT_NOTE[type].replace(/(반년|1년)\(\d+순\) 동안/, '판이 끝날 때까지') : PACT_NOTE[type]);
 const BAND = { 3: [[255, 226, 120, 1], 0.2, 'rgba(92,66,8,0.94)', '#ffe58a'], 6: [[116, 214, 255, 1], 0.13, 'rgba(14,66,100,0.94)', '#c4ecff'], 10: [[150, 160, 255, 1], 0.07, 'rgba(44,44,110,0.94)', '#d9dcff'] };
 const TILE_SC = 40; // 확대 조각의 가장 촘촘한 배율 (12로 묶었더니 끝까지 확대하면 강·국경이 계단처럼 보였음)
@@ -204,6 +210,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const [genMore, setGenMore] = useState(null); // 장수 더보기를 펼친 성
   const [booted, setBooted] = useState(false); // 처음 지도 그림을 마쳤는지
   const [offerGid, setOfferGid] = useState(null); // 공적 특성 고르기 창 (내 장수)
+  const [itemPick, setItemPick] = useState(null); // 보물을 누구에게 줄지 고르는 창
   const [offerPick, setOfferPick] = useState(null); // 가득 찬 장수가 새 특성을 골랐을 때: 무엇을 잊을지 고르는 단계
   const [cmodal, setCmodal] = useState(null); // 성 작업 창: draft·recv·jobs·build·fort (출진은 sortieOpen)
   const [savesOpen, setSavesOpen] = useState(false); // 💾 저장·불러오기 창
@@ -294,8 +301,8 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     const id = setInterval(look, 1500); return () => { clearInterval(id); setAmbient({}); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // 창이 저절로 뜰 때: 사건·사신·특성·카드
-  const popKey = playing ? '' : game.eventsQ?.length ? `e${game.turn}.${game.eventsQ.length}` : game.inbox?.length ? `i${game.turn}.${game.inbox.length}` : game.rogue?.offers?.length ? `c${game.turn}.${game.rogue.offers.length}` : '';
-  useEffect(() => { if (popKey) sfx({ e: 'event', i: 'envoy', c: 'flip' }[popKey[0]], { wait: 0.1 }); }, [popKey]);
+  const popKey = playing ? '' : game.eventsQ?.length ? `e${game.turn}.${game.eventsQ.length}` : game.inbox?.length ? `i${game.turn}.${game.inbox.length}` : game.rogue?.offers?.length ? `c${game.turn}.${game.rogue.offers.length}` : game.affair ? `a${game.affair.turn}` : '';
+  useEffect(() => { if (popKey) sfx({ e: 'event', i: 'envoy', c: 'flip', a: 'event' }[popKey[0]], { wait: 0.1 }); }, [popKey]);
   const [speed, setSpeed] = useState(420);
   const duelTurn = useRef(-1); // 마지막으로 일기토 장면을 본 순
   const [turnU, setTurnU] = useState(null), [aim0, setAim0] = useState(null); // turnU: 성을 누르기 바로 전에 골랐던 내 부대 · aim0: 적 성 창에서 「치기」로 열 때 출진 창에 미리 고를 목표
@@ -736,15 +743,18 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     for (const c of s.castles) {
       const [cx, cy] = grid.center(c.tile);
       if (!vis(cx, cy)) continue;
-      if (c.owner !== pid && !known(c.tile)) continue; // 안개 속 아직 못 본 성
+      const goal = s.final?.cap === c.id && c.owner !== pid; // 천하 결전에서 빼앗을 맹주의 도읍
+      if (c.owner !== pid && !known(c.tile) && !goal) continue; // 안개 속 아직 못 본 성
       const col = ownerColor(s, c.owner);
       const on = sl?.type === 'castle' && sl.id === c.id;
       // 도시·관문 그림 (나라 색 깃발), 바닥이 칸 아래쪽에 오게
       const S = sizeOf(c), baseY = cy + cz * 0.7;
       if (on) { ctx.fillStyle = 'rgba(255,224,102,0.45)'; ctx.beginPath(); ctx.ellipse(cx, baseY - cz * 0.2, S * 0.55, S * 0.2, 0, 0, 7); ctx.fill(); }
       if (c.founding) ctx.globalAlpha = 0.45;
+      if (goal) { ctx.beginPath(); ctx.ellipse(cx, baseY - cz * 0.25, S * 0.6, S * 0.25, 0, 0, 7); ctx.fillStyle = 'rgba(200,40,20,0.32)'; ctx.fill(); ctx.lineWidth = Math.max(cz * 0.14, 2.5 * px); ctx.strokeStyle = '#ffcf5a'; ctx.stroke(); }
       drawCastle(ctx, c.kind, c.capital, col, cx - S / 2, cy - S * GROUND, S, snowLv(c.tile));
       ctx.globalAlpha = 1;
+      if (goal) { const r = Math.max(cz * 0.75, 11 * px), gy = cy - S * 0.62 - r; ctx.beginPath(); ctx.arc(cx, gy, r, 0, 7); ctx.fillStyle = '#9c2214'; ctx.fill(); ctx.lineWidth = Math.max(r * 0.14, px); ctx.strokeStyle = '#ffcf5a'; ctx.stroke(); ctx.font = `bold ${r * 1.3}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('👑', cx, gy + r * 0.45); }
       if (c.founding || c.build) {
         // 공사 중: 비계와 망치
         ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = Math.max(cz * 0.12, px); ctx.fillStyle = '#ffd98a';
@@ -759,7 +769,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         ctx.fillRect(cx - S * 0.32, baseY + cz * 0.1, S * 0.64 * Math.max(0, c.dur / c.maxDur), cz * 0.28);
       }
       // 이름판: 바로 그리지 않고 모아 두었다가, 중요한 것부터 겹치지 않게 그림 (멀리서 볼 때 이름표가 뒤엉키지 않게)
-      if (k * sz > 2.2 || c.capital || c.owner === pid) labelJobs.push({ c, cx, cy, col, S, pri: on ? 0 : c.owner === pid ? 1 : c.capital ? 2 : c.owner !== null && c.owner >= 0 ? 3 : 4 });
+      if (k * sz > 2.2 || c.capital || c.owner === pid) labelJobs.push({ c, cx, cy, col, S, pri: on || goal ? 0 : c.owner === pid ? 1 : c.capital ? 2 : c.owner !== null && c.owner >= 0 ? 3 : 4 });
     }
     // 이름판 그리기: 선택 > 내 성 > 도읍 > 나라 성 > 주인 없는 성 순, 앞의 것과 겹치면 생략 (멀리서 볼 땐 주인 없는 성 이름은 숨김)
     const placed = []; // 성 이름판 자리 (부대 이름표와 함께 겹침 검사)
@@ -924,6 +934,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       if (u.transfer) badge(bx, by, br, '#3d7bd9', '➜');
       else if (u.nation === pid && u.stuck >= 2) badge(bx, by, br, '#d2622a', '🚧', '#ffe9c0');
       else if (u.nation === pid && u.scout) badge(bx, by, br, '#2c6e9e', '🧭', '#fff3d0');
+      else if (u.nation === pid && u.march) badge(bx, by, br, '#a0522d', '🔁', '#fff3d0');
       else if (u.nation === pid && !busy && !tight) { ctx.font = `${Math.max(uz * 0.8, 9 * px)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#e8f0ff'; ctx.fillText('💤', bx + uz * 0.15, by + uz * 0.1); }
       // 공성병기를 끌고 다니는 부대: 초상 왼쪽 아래 동그란 배지 안에 투석기 (바퀴 달린 받침 + 던지는 팔 + 돌)
       if (u.siege) {
@@ -1120,7 +1131,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       mood: (m) => { for (let i = 0; i < 4; i++) setMood(m); if (m !== 'calm') heat(9); },
       grid: () => grid,
       // 자동 시험용: 화면 버튼과 같은 명령을 함수로 (fn(s, grid, api))
-      act: (fn) => { const s = clone(gameRef.current); const r = fn(s, grid, { sortie, order, draft14, draftMax14, sendTroops, startFort, castleFortCheck, propose, gift, renewPact, summonGeneral, adoptPolicy, buildSiege, commandCap, enemy, powerOf, relOf, pactOf, acceptChance, startBuild, canBuild, unitStats, nearestCastle, askProtection, demandVassal, urgeSurrender, surrenderChance, trade, recruit, sendFront, buildAll, razeOne, buildPlan }); if (!(r && r.ok === false)) { gameRef.current = s; setGame(s); } return JSON.parse(JSON.stringify(r ?? null, (k, v) => (k === 'unit' ? v?.id : v))); },
+      act: (fn) => { const s = clone(gameRef.current); const r = fn(s, grid, { sortie, order, draft14, draftMax14, sendTroops, startFort, castleFortCheck, propose, gift, renewPact, summonGeneral, adoptPolicy, buildSiege, commandCap, enemy, powerOf, relOf, pactOf, acceptChance, startBuild, canBuild, unitStats, nearestCastle, askProtection, demandVassal, urgeSurrender, surrenderChance, trade, recruit, sendFront, buildAll, razeOne, buildPlan, rollAffair, moveItem }); if (!(r && r.ok === false)) { gameRef.current = s; setGame(s); } return JSON.parse(JSON.stringify(r ?? null, (k, v) => (k === 'unit' ? v?.id : v))); },
       gensAt: (cid) => Object.values(gameRef.current.generals).filter((g) => g.castle === cid && g.status === 'active').length,
     };
   });
@@ -1142,10 +1153,10 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     return () => clearFx();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // 난세 도전의 고비: 큰 글씨가 지나간 뒤 설명 창
-  const crisis = !playing && game.eventsQ?.[0]?.title?.match(/고비 (\d\/\d): (.+)|^🎉 .+ 격파$/u); // 고비가 옴 · 두목을 쓰러뜨림(큰 글씨는 그날 이미 나감)
+  const ev0 = !playing && !game.inbox?.length && game.eventsQ?.[0], crisis = ev0 && (ev0.big ? [ev0.title, '', ev0.big] : ev0.title?.match(/고비 (\d\/\d): (.+)|^🎉 .+ 격파$/u)); // 고비가 옴 · 천하 결전(big) · 두목을 쓰러뜨림(큰 글씨는 그날 이미 나감)
   const crisisKey = crisis ? `${game.turn}${crisis[0]}` : '';
   const [heldKey, setHeldKey] = useState('');
-  useEffect(() => { if (!crisisKey || heldKey === crisisKey) return undefined; if (crisis[2]) { crisisFx(crisis[2], `고비 ${crisis[1]}`); sfx('crisis'); } const t = setTimeout(() => setHeldKey(crisisKey), 1500); return () => clearTimeout(t); }, [crisisKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!crisisKey || heldKey === crisisKey) return undefined; if (crisis[2]) { crisisFx(crisis[2], crisis[1] ? `고비 ${crisis[1]}` : '온 천하가 맞섭니다'); sfx('crisis'); } const t = setTimeout(() => setHeldKey(crisisKey), 1500); return () => clearTimeout(t); }, [crisisKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // 판이 끝남
   const endSeen = useRef(!!game.over);
   useEffect(() => { if (game.over && !endSeen.current && !game.spectator) { endSeen.current = true; const won = game.over.winner === pid; endFx(won, !!game.over.held); musicOnce(won ? 'win' : 'lose'); if (won) sfx('duelWin'); } }, [game.over, game.result]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1163,7 +1174,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const [x, y] = grid.center(e.tile);
       const jit = (Math.random() - 0.5) * grid.size;
       if (e.type === 'hit' && e.amt >= 30) fx.current.push({ x: x + jit, y: y - grid.size * 2.6, text: `-${e.amt.toLocaleString()}`, color: e.wall ? '#ffd27a' : '#ff6b5a', size: 0.85, min: 11, t0: now, life: 1100, rise: 2 });
-      if (e.type === 'tactic') fx.current.push({ x, y: y - grid.size * 4, text: e.text, color: e.text === '협공!' ? '#ff9f43' : e.unique ? '#ff7ad9' : '#ffe066', size: e.unique ? 1.6 : 1.3, min: e.unique ? 18 : 15, t0: now, life: e.unique ? 2000 : 1600, rise: 1.5, pop: true });
+      if (e.type === 'tactic' || e.type === 'bolt') fx.current.push({ x, y: y - grid.size * 4, text: e.text, color: e.text === '협공!' ? '#ff9f43' : e.unique ? '#ff7ad9' : '#ffe066', size: e.unique ? 1.6 : 1.3, min: e.unique ? 18 : 15, t0: now, life: e.unique ? 2000 : 1600, rise: 1.5, pop: true });
       if (e.type === 'capture') fx.current.push({ x, y: y - grid.size * 3, text: `🏯 ${e.text}!`, color: '#fff', size: 1.8, min: 18, t0: now, life: 2200, rise: 1, pop: true });
     }
   };
@@ -1256,7 +1267,9 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   // 판이 끝나면 한 번: 점수·업적·명성을 셈해 상태에 담음 (다시 열어도 같은 결산)
   useEffect(() => { if (game.over && !game.result && !game.spectator && !game.tutGame) { const r = settle(game); setGame((g) => (g.over && !g.result ? { ...g, result: r } : g)); } }, [game]); // eslint-disable-line react-hooks/exhaustive-deps
   // 난세 도전: 새 카드가 오면 고르기 창을 엶
-  const [cardOpen, setCardOpen] = useState(true);
+  const [cardOpen, setCardOpen] = useState(true), [hudOpen, setHudOpen] = useState(false), [assaultOpen, setAssaultOpen] = useState(false); // hudOpen: 난세·결전 상태 줄을 눌러 연 창
+  const [affairOpen, setAffairOpen] = useState(true); // 사건 창 (「지도 먼저 보기」로 접으면 할 일 목록에서 다시 엶)
+  useEffect(() => { if (game.affair) setAffairOpen(true); }, [game.affair?.turn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (game.rogue?.offers.length) setCardOpen(true); }, [game.turn]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = (fn) => {
     const s = clone(game);
@@ -1383,8 +1396,11 @@ ${what}
       const id = u ? u.id : c ? c.id : t;
       const other = u ? u.nation : c && c.owner !== pid ? c.owner : null;
       if (other !== null && other !== undefined && !enemy(game, pid, other)) {
-        const p = pactOf(game, pid, other); if (p.type !== 'vassal') return toast(`${game.nations[other].name}과(와)는 ${PACT[p.type]} 중이라 칠 수 없습니다 (${p.until - game.turn}순 남음)`);
-        if (p.a === pid) return toast(`${game.nations[other].name}은(는) 우리 속국이라 칠 수 없습니다.`);
+        const p = pactOf(game, pid, other), lift = p.edict && edictAsk.current === other;
+        if (p.edict && !lift) { edictAsk.current = other; return toast(`📜 조서로 정전 중이에요 (${p.until - game.turn}순). 한 번 더 누르면 ${game.nations[other].name}만 조서를 거두고 칩니다`); }
+        if (p.type !== 'vassal' && !lift) return toast(`${game.nations[other].name}과(와)는 ${PACT[p.type]} 중이라 칠 수 없습니다 (${p.until - game.turn}순 남음)`);
+        if (p.type === 'vassal' && p.a === pid) return toast(`${game.nations[other].name}은(는) 우리 속국이라 칠 수 없습니다.`);
+        if (lift) { edictAsk.current = null; act((s) => { const su = s.units.find((x) => x.id === selUnit.id), q = orderNew(s, grid, su, kind, id); return q.ok ? { ok: true, msg: orderText(s, su, kind, id) } : q; }); return; }
         if (await askIndep()) act((s) => { const r = declareIndependence(s, pid); if (!r.ok) return r; const su = s.units.find((x) => x.id === selUnit.id), q = orderNew(s, grid, su, kind, id); return { ok: true, msg: `독립 선언! ${q.ok ? orderText(s, su, kind, id) : ''}` }; });
         return;
       }
@@ -1483,7 +1499,7 @@ ${what}
   const turnStart = useRef(null);
   useEffect(() => { if (game.day === 0 && turnStart.current?.turn !== game.turn) turnStart.current = tally(game, pid); }, [game]);
   // mode: false = 하루, 숫자 n = n일(순이 끝나면 정산하고 다음 순으로 이어 감), true = 이번 순 끝까지
-  const multiRef = useRef(false);
+  const multiRef = useRef(false), edictAsk = useRef(null); // edictAsk: 조서로 정전 중인 나라를 한 번 누름
   const runTurn = (mode = false) => {
     if (game.over) return;
     // 진행 중에 또 누르면: 지금 날의 남은 움직임을 건너뜀 (하루 진행이면 바로 다음 날로)
@@ -1559,7 +1575,7 @@ ${what}
       }
       if (!s.spectator) pushNews(dayNews(s, D));
       // 순 끝까지 넘기는 중에 내 부대가 도착해 할 일이 없어지면 그날 멈춤 (모르고 며칠을 흘려보내지 않게)
-      const idleNow = s.spectator ? [] : s.units.filter((u) => u.nation === pid && !u.corps && movingBefore.has(u.id) && !u.path.length && !u.queue?.length);
+      const idleNow = s.spectator ? [] : s.units.filter((u) => u.nation === pid && !u.corps && !u.march && movingBefore.has(u.id) && !u.path.length && !u.queue?.length);
       // 효과음: 내 부대·성이 낀 일만
       let live = s.spectator || (s.duels || []).some((x) => x.an === pid || x.bn === pid), wary = false; // live 내 싸움 · wary 적이 근처를 지나감
       {
@@ -1574,14 +1590,14 @@ ${what}
         if ((s.duels || []).some((x) => x.an === pid || x.bn === pid)) sfx('duel');
         // 싸움 소리: 내 싸움은 또렷하게, 보이는 남의 싸움은 멀리서 나는 것처럼 작게
         const fogA = fogOn(s) ? sightOf(s, grid) : null, war = fx.filter((e) => e.type !== 'capture' && e.type !== 'boss').map((e) => ({ e, at: e.a ?? e.to ?? e.tile, mine: near(e) })).filter((x) => x.mine || (inView(x.at) && (!fogA || fogA[x.at]))).sort((a, b) => b.mine - a.mine || (b.e.amt || 0) - (a.e.amt || 0));
-        war.slice(0, 4).forEach(({ e, at, mine }, i) => { const k = e.trap ? 'wall' : e.type === 'tactic' ? (/화계|화공|불|업화/.test(e.text) ? 'fire' : 'tactic') : e.type === 'clash' ? ((i + s.day) % 2 ? 'crowd' : 'clash') : e.wall ? (i && s.day % 3 === 1 ? 'arrow' : 'wall') : (e.amt || 0) >= 900 ? 'heavy' : 'hit'; sfx(k, { pan: panOf(at), g: mine || s.spectator ? 1 : 0.35, wait: i * 0.09 }); });
+        war.slice(0, 4).forEach(({ e, at, mine }, i) => { const k = e.trap ? 'wall' : e.type === 'tactic' ? (e.kind === 'fire' || (!e.kind && /화계|화공|불|업화/.test(e.text)) ? 'fire' : e.kind === 'rock' ? 'wall' : 'tactic') : e.type === 'bolt' ? 'heavy' : e.type === 'clash' ? ((i + s.day) % 2 ? 'crowd' : 'clash') : e.wall ? (i && s.day % 3 === 1 ? 'arrow' : 'wall') : (e.amt || 0) >= 900 ? 'heavy' : 'hit'; sfx(k, { pan: panOf(at), g: mine || s.spectator ? 1 : 0.35, wait: i * 0.09 }); });
         if (!war.length && s.units.some((u) => u.nation === pid && movingBefore.has(u.id) && inView(u.tile))) sfx('walk', { pan: panOf(s.units.find((u) => u.nation === pid && movingBefore.has(u.id) && inView(u.tile)).tile) });
         // 분위기: 내 싸움이 벌어졌거나 내 부대가 적과 3칸 안이면 전투, 적 부대가 내 성 6칸 안에 오면 긴장, 그 밖엔 평상시
         const fv = fogOn(s) ? sightOf(s, grid) : null;
         const fighting = war.some((x) => x.mine) || s.units.some((u) => u.nation === pid && s.units.some((v) => enemy(s, pid, v.nation) && (!fv || fv[v.tile]) && grid.dist(u.tile, v.tile) <= 3));
         const tense = !fighting && s.castles.some((c) => c.owner === pid && s.units.some((v) => enemy(s, pid, v.nation) && (!fv || fv[v.tile]) && grid.dist(c.tile, v.tile) <= 6));
         live = live || fighting || gained || lost || fx.some(near); wary = tense;
-        const cap = s.castles.find((c) => c.owner === pid && c.capital), dire = fighting && (!!s.rogue?.cur || (cap && s.units.some((v) => enemy(s, pid, v.nation) && v.order?.kind === 'castle' && v.order.id === cap.id && grid.dist(cap.tile, v.tile) <= 2))); // 고비를 치르는 중이거나 도읍이 공격받음
+        const cap = s.castles.find((c) => c.owner === pid && c.capital), dire = fighting && (!!s.rogue?.cur || s.final?.stage === 'war' || (cap && s.units.some((v) => enemy(s, pid, v.nation) && v.order?.kind === 'castle' && v.order.id === cap.id && grid.dist(cap.tile, v.tile) <= 2))); // 고비를 치르는 중이거나 도읍이 공격받음
         setMood(dire ? 'crisis' : fighting ? 'battle' : tense ? 'tension' : 'calm');
         if (fighting || war.some((x) => x.mine)) heat(3.2);
       }
@@ -1645,7 +1661,7 @@ ${what}
   const inc = useMemo(
     () =>
       game.castles.filter((c) => c.owner === pid).reduce((a, c) => a + castleIncome(game, grid, c), 0) -
-      Object.values(game.generals).filter((g) => g.nation === pid && g.status === 'active').length * 200 * (hasPolicy(game, pid, 'talent') ? 0.6 : 1) - (me.policies || []).length * POLICY_UPKEEP,
+      Object.values(game.generals).filter((g) => g.nation === pid && g.status === 'active').length * 200 * (hasPolicy(game, pid, 'talent') ? 0.6 : 1) - policyKeep(game, pid),
     [calmGame, grid, pid], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // 위급한가: 이대로면 열흘 남짓에 무너지거나, 노리는 적이 수비보다 확실히 많을 때 (예전엔 수비의 60%만 넘어도 빨갛게 떠서 늘 위급해 보였음)
@@ -1681,6 +1697,7 @@ ${what}
   const turnsToHarvest = (((HARVEST_MONTH * 3 - (game.turn - 1)) % 36) + 36) % 36;
   // 후방 병력을 전선으로: 적과 먼 성에 남는 병력을 한 번에
   const frontPlan = useMemo(() => (game.spectator ? [] : planFront(game, grid, pid)), [calmGame, grid, pid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const genPlan = useMemo(() => (game.spectator ? [] : planGens(game, grid)), [calmGame, grid, pid]); // eslint-disable-line react-hooks/exhaustive-deps
   // ── 할 일 목록: 지금 손봐야 할 것을 모음 (대신 해 주지 않음 — 누르면 그곳으로, 버튼은 사람이 누를 때만) ──
   const focusTile = (t) => glideTo(t);
   const tipC = useRef(null), scoutC = useRef(null); // 추천은 길을 다 훑어야 해서 하루에 한 번만 셈
@@ -1695,6 +1712,9 @@ ${what}
     const idle = idleUnits(g, grid, pid), ldOf = (u) => gensOf(g, u.gens)[0]?.name || '부대', used = new Set();
     // 쉬는 부대에게 바로 치라고 하는 버튼
     const hitAct = (u, q) => ({ label: '치기', primary: true, tip: '이 부대에 바로 치라고 명령합니다', fn: () => act((s) => { const x = s.units.find((y) => y.id === u.id), r = x ? orderNew(s, grid, x, q.kind, q.x.id) : { ok: false, msg: '부대가 없습니다.' }; return r.ok ? { ok: true, msg: orderText(s, x, q.kind, q.x.id) } : r; }) });
+    if (g.final) { const f = g.final, c = g.castles[f.cap]; out.push({ id: 'final', sev: 'tip', icon: '⚔️', title: f.stage === 'war' ? `천하 결전 — ${Math.max(0, f.until - g.turn)}순 남음` : `천하 결전 ${Math.max(0, f.at - g.turn)}순 전`, sub: fixJosa(`맹주의 도읍 ${c.name}을(를) 빼앗으면 천하통일`), go: () => pingTile(c.tile), act: { label: '보기', fn: () => setHudOpen(true) } }); }
+    if (earlyOk(g)) out.push({ id: 'early', sev: 'tip', icon: '⏳', title: '결전을 앞당길 수 있어요', sub: `목표 ${g.rogue.goal}곳을 채웠으니 여덟 순만 버티면 바로 승리`, act: { label: '보기', fn: () => setHudOpen(true) } });
+    if (g.affair) out.push({ id: 'affair', sev: 'todo', icon: AFFAIRS[g.affair.id].icon, title: `사건: ${AFFAIRS[g.affair.id].name}`, sub: '이번 순이 끝나기 전에 골라 주세요', go: () => setAffairOpen(true) });
     // 위급: 내 성을 노리는 적
     const help0 = new Map(); // 위급한데 나가 칠 수도 없는 성을 노리는 나라 → 그 병력
     for (const c of mine) {
@@ -1791,6 +1811,7 @@ ${what}
     if (!playing) {
       const key = `${g.turn}.${g.day}.${g.units.length}.${mine.reduce((a, c) => a + Math.round(c.troops / 500), 0)}`; if (tipC.current?.key !== key) tipC.current = { key, v: strikeTip(g, grid) };
       const x = tipC.current.v; if (x && mine.some((c) => c.id === x.m.id)) out.push({ id: 'tip', sev: 'tip', icon: '⚔️', title: `${x.c.name} — 지금 치면 유리`, sub: `${x.m.name}에서 ${x.days}일 · 병사 ${fmtTroops(x.n)}으로 약 ${x.od.days}일 만에 빼앗음`, go: () => goTo(x.c), act: { label: '출진', tip: '출진 창이 목표까지 골라진 채 열립니다', fn: () => { strikeGo(x, 'castle', x.c.id); if (isPhone()) setTodoOpen(false); } } });
+      if (x && mine.length >= 5) out.push({ id: 'assault', sev: 'tip', icon: '🔥', title: '총공격', sub: '이길 만한 적 성마다 한 부대씩, 한꺼번에 내보내기', act: { label: '보기', tip: '어디로 얼마나 가는지 먼저 보여 드려요', fn: () => { if (isPhone()) setTodoOpen(false); setAssaultOpen(true); } } });
     }
     return out;
   }, [calmGame, pid, grid, threats]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1910,7 +1931,7 @@ ${what}
   const GenCard = ({ g, pick = false }) => { const tn = tacticName(g); return (
     <div className="gen-main">
       <div className="gen-top"><b data-tip={pick ? undefined : `${g.name} · 공적 ${fmtTroops(g.merit || 0)}${nextMerit(g) ? ` — ${fmtTroops(nextMerit(g))}이면 특성을 하나 익히거나 올림 (적 병사를 쓰러뜨리거나 내정을 맡으면 쌓임)` : ' — 더 익힐 수 없음'}`}>{g.name}</b><Job g={g} />{(game.traitOffers || []).some((o) => o.gid === g.id) && (pick ? <span className="offer-dot" title="새 특성을 익힐 수 있어요">✨</span> : <button className="xs offer-badge" title="새 특성을 익힐 수 있어요" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOfferPick(null); setOfferGid(g.id); }}>✨ 새 특성</button>)}</div>
-      <div className="gen-line"><Stats g={g} traits={false} /><Traits g={g} />{tn && <span className="tac" data-tip={tacticTip(g)} role="button" tabIndex={0}>「{tn}」</span>}</div>
+      <div className="gen-line"><Stats g={g} traits={false} /><Traits g={g} />{tn && <span className="tac" data-tip={tacticTip(g)} role="button" tabIndex={0}>「{tn}」</span>}{ITEMS[g.item] && <span className="it-chip" data-tip={`보물 「${itemName(game, g.item)}」 — ${itemText(g.item)}`} role="button" tabIndex={0}>{ITEMS[g.item].icon} {itemName(game, g.item)}</span>}{g.bro && brosOf(game, g).some((x) => x.nation === g.nation) && <span className="bro-chip" data-tip={`의형제 ${brosOf(game, g).filter((x) => x.nation === g.nation).map((x) => x.name).join('·')} — 같은 부대에 있으면 공격·방어 +8%`} role="button" tabIndex={0}>🤝 의형제</span>}</div>
     </div>); };
   const SortBar = ({ v, set }) => { const i = Math.max(0, GSORT.findIndex(([k]) => k === v)); return <button className="xs gsort" aria-label={`장수 줄 세우기: ${GSORT[i][1]} 높은 순`} title="누를 때마다 종합 → 무력 → 통솔 → 지력 → 정치 순으로 바뀝니다" onClick={(e) => { e.preventDefault(); set(GSORT[(i + 1) % GSORT.length][0]); }}>{GSORT[i][1]} 높은 순 ▾</button>; };
   // 지금 맡은 내정 (그 성 담당이면 배지)
@@ -1985,6 +2006,7 @@ ${what}
     return /반란|떠났|끝났|끝냈|끝납|배신|잃었|의심|거절/.test(T) ? ' alert' : '';
   };
   // 사건 카드가 가리키는 자리: 그 무리가 보이면 무리, 안개 속이면 노리는 성
+  const pingTile = (t) => { focusTile(t); pulses.current.push({ tile: t, t0: performance.now(), col: '#ff9d7a' }); draw(); };
   const eventTile = (ev) => { const u = ev.unit != null && game.units.find((x) => x.id === ev.unit); return u && (!fogOn(game) || sightOf(game, grid)[u.tile]) ? u.tile : ev.tile ?? null; };
   const hasSel = !!(selCastle || selUnit || selFort);
   const wxText = weatherText(wxMid ? { weather: { ...game.weather, kind: wxMid } } : game);
@@ -2118,6 +2140,7 @@ ${what}
               {!castleGens.length && <div className="muted" style={{ fontSize: 11 }}>이 도시에 내 장수가 있어야 설득할 수 있습니다.</div>}
             </div>
           )}
+          {selCastle.owner !== pid && selCastle.owner !== null && selCastle.capital && itemsOf(game, selCastle.owner).length > 0 && <div className="it-loot">🎁 이 도읍을 빼앗으면 보물 한 점: {itemsOf(game, selCastle.owner).map((k) => <span key={k} className="it-chip" data-tip={`「${itemName(game, k)}」 — ${itemText(k)}`} role="button" tabIndex={0}>{ITEMS[k].icon} {itemName(game, k)}</span>)}</div>}
           {selCastle.owner !== pid && selCastle.owner !== null && (
             <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
               {game.nations[selCastle.owner].name} · 우호 {Math.round(relOf(game, pid, selCastle.owner))}{pactOf(game, pid, selCastle.owner) ? ` · ${PACT[pactOf(game, pid, selCastle.owner).type]} 중` : ''}{selCastle.owner !== pid && guardsOf(game, selCastle.owner).filter((x) => x !== pid).length > 0 && <div style={{ color: 'var(--danger)', fontSize: 12 }}>🛡️ 치면 함께 싸울 나라: {guardsOf(game, selCastle.owner).filter((x) => x !== pid).map((x) => game.nations[x].name).join('·')}</div>}
@@ -2179,7 +2202,7 @@ ${what}
                 <div className={selUnit.cut || selUnit.cold ? 'warn' : ''}><small>보급</small><b>{selUnit.cut ? '끊김' : selUnit.cold ? '눈밭 추위' : '이어짐'}</b><small>{selUnit.cut || selUnit.cold ? '병력·사기 감소' : TERRAIN_NAME[grid.terrain[selUnit.tile]] || '\u00a0'}</small></div>
               </div>); })()}
             <div className="kv">
-              <span>목표</span><span>{selUnit.scout ? '🧭 스스로 정찰' : tgt}{days ? ` · ${days}일 거리` : ''}{(() => { const o = selUnit.nation === pid && selUnit.order && selUnit.order.kind !== 'tile' && selUnit.order.kind !== 'fort' ? oddsFor(game, grid, selUnit, selUnit.order.kind, selUnit.order.id) : null; return o && <> · <b style={{ color: GRADES[o.g].c }}>{GRADES[o.g].t}</b>{o.days ? <small className="muted"> ({selUnit.order.kind === 'castle' ? '빼앗는 데' : '이기는 데'} 약 {o.days}일)</small> : null}</>; })()}</span>
+              <span>목표</span><span>{selUnit.scout ? '🧭 스스로 정찰' : selUnit.march && !selUnit.order ? '🔁 다음 성을 찾는 중' : tgt}{days ? ` · ${days}일 거리` : ''}{(() => { const o = selUnit.nation === pid && selUnit.order && selUnit.order.kind !== 'tile' && selUnit.order.kind !== 'fort' ? oddsFor(game, grid, selUnit, selUnit.order.kind, selUnit.order.id) : null; return o && <> · <b style={{ color: GRADES[o.g].c }}>{GRADES[o.g].t}</b>{o.days ? <small className="muted"> ({selUnit.order.kind === 'castle' ? '빼앗는 데' : '이기는 데'} 약 {o.days}일)</small> : null}</>; })()}</span>
               {selUnit.nation === pid && selUnit.stuck >= 2 && selUnit.path.length > 0 && <><span>길</span><span className="bad">🚧 {selUnit.stuck}일째 막힘{(() => { const b = unitById(selUnit.jam); return b ? ` — 앞에 ${b.nation === pid ? '우리 ' : ''}${gensOf(game, b.gens)[0]?.name || '적'} 부대` : ''; })()}</span></>}
               {selUnit.queue?.length > 0 && <><span>경유지</span><span>{selUnit.queue.map((q, i) => `${i + 1}. ${q.kind === 'castle' ? (game.castles[q.id]?.owner === selUnit.nation ? `${game.castles[q.id]?.name} 입성` : `${game.castles[q.id]?.name} 공략`) : q.kind === 'unit' ? `${gensOf(game, game.units.find((x) => x.id === q.id)?.gens || [])[0]?.name || '적'} 부대 공격` : q.kind === 'fort' ? '시설 파괴' : '이동'}`).join(' → ')} <small className="muted">(최대 8개 · 목표가 사라지면 다음으로)</small></span></>}
             </div>
@@ -2189,7 +2212,8 @@ ${what}
                 <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>지도를 눌러: 이동 · 공격 · 공략 · 입성</div>
                 <div className="row" style={{ marginTop: 6, gap: 6 }}>
                   <button onClick={() => act((s) => { const u = s.units.find((x) => x.id === selUnit.id); const h = nearestCastle(s, grid, u.tile, pid); if (!h) return { ok: false, msg: '돌아갈 성이 없습니다.' }; const r = orderNew(s, grid, u, 'castle', h.id); if (r.ok) r.msg = orderText(s, u, 'castle', h.id); return r; })}>🏠 귀환</button>
-                  <button onClick={() => act((s) => { const u = s.units.find((x) => x.id === selUnit.id); u.path = []; u.order = null; u.queue = []; delete u.scout; return { ok: true, msg: `${gensOf(s, u.gens)[0]?.name} 부대가 그 자리에 멈춥니다` }; })}>✋ 정지</button>
+                  <button onClick={() => act((s) => { const u = s.units.find((x) => x.id === selUnit.id); u.path = []; u.order = null; u.queue = []; delete u.scout; delete u.march; return { ok: true, msg: `${gensOf(s, u.gens)[0]?.name} 부대가 그 자리에 멈춥니다` }; })}>✋ 정지</button>
+                  <button className={selUnit.march ? 'primary' : ''} aria-pressed={!!selUnit.march} title="켜면 성을 빼앗은 뒤 지킬 병사를 남기고, 이길 만한 다음 성으로 스스로 나아갑니다. 지치거나 칠 곳이 없으면 가까운 성으로 돌아와요" onClick={() => act((s) => setMarch(s, selUnit.id, !selUnit.march))}>🔁 연속 진격{selUnit.march ? ' 켬' : ''}</button>
                   {canScout(game) && !selUnit.scout && <button title="못 본 땅으로 스스로 다니며 지도를 밝힙니다. 센 적은 피하고, 다 보면 가까운 성으로 돌아옵니다. 병사 3천 이하면 1.5배 빠름" onClick={() => act((s) => startScout(s, grid, s.units.find((x) => x.id === selUnit.id)))}>🧭 정찰</button>}
                 </div>
                 <div className="row" style={{ marginTop: 6, gap: 6, flexWrap: 'wrap' }}>
@@ -2230,10 +2254,12 @@ ${what}
                   </div>
                 );
               })()}
+              <Boons game={game} />
               {(() => {
                 const idle = idleUnits(game, grid, pid);
                 const list = [
-                  frontPlan.length > 0 && <button key="front" className="qa" disabled={playing || !frontPlan.length} title="적 성과 6칸보다 먼 내 성에서 2천(도읍 5천)씩만 남기고, 나머지 병력을 가까운 전선 성으로 보냅니다 (장수가 있고 자리가 남은 전선 성만)" onClick={() => act((s) => sendFront(s, grid, pid))}>🚚 후방 병력을 전선으로<small>{frontPlan.length ? `${new Set(frontPlan.map((m) => m.from)).size}곳 → ${new Set(frontPlan.map((m) => m.to)).size}곳 · ${fmtTroops(frontPlan.reduce((a, m) => a + m.amt, 0))}` : '보낼 병력 없음'}</small></button>,
+                  me.alive && game.castles.filter((c) => c.owner === pid).length >= 3 && <button key="assault" className="qa" disabled={playing} title="이길 만한 적 성마다 한 부대씩 짝지어 한꺼번에 내보냅니다. 어디로 얼마나 가는지 먼저 보여 드려요" onClick={() => setAssaultOpen(true)}>🔥 총공격<small>유리한 곳마다 한 부대씩</small></button>,
+                  frontPlan.length + genPlan.length > 0 && <button key="front" className="qa" disabled={playing} title="적 성과 6칸보다 먼 내 성에서 2천(도읍 5천)씩만 남기고 나머지 병력을 가까운 전선 성으로 보냅니다. 장수가 모자란 전선 성에는 후방의 쉬는 맹장도 함께 보냅니다" onClick={() => act((s) => sendFrontAll(s, grid))}>🚚 후방에서 전선으로<small>{[frontPlan.length ? `병력 ${fmtTroops(frontPlan.reduce((a, m) => a + m.amt, 0))}` : '', genPlan.length ? `장수 ${genPlan.length}명` : ''].filter(Boolean).join(' · ')}</small></button>,
                   idle.length > 0 && <button key="home" className="qa" disabled={playing} title="들판에서 명령을 기다리는 부대가 저마다 가까운 내 성으로 돌아갑니다" onClick={() => act((s) => sendHome(s, grid, pid))}>🏠 쉬는 부대 성으로<small>{idle.length}곳 · {fmtTroops(idle.reduce((a, u) => a + u.troops, 0))}</small></button>,
                   (() => { const pl = draftAgainPlan(game), sum = pl.reduce((a, x) => a + x.amt, 0), done = me.draftPlan?.turn === game.turn; return (sum > 0 || done) && <button key="draft" className="qa" disabled={playing || !sum} title="지난번에 징병한 성들에서 같은 수만큼 한 번에 다시 뽑습니다. 금이 모자라면 같은 비율로 줄이고, 인구는 처음의 30%를 남깁니다" onClick={() => act((s) => draftAgain(s))}>💂 지난번처럼 징병<small>{sum ? `${pl.length}개 성 ${fmtTroops(sum)} · 금 ${fmtGold(pl.reduce((a, x) => a + x.amt * draftCost(x.c, game), 0))}` : done ? '이번 순엔 했음' : me.draftPlan ? '금·인구 모자람' : '먼저 성에서 징병'}</small></button>; })(),
                 ].filter(Boolean);
@@ -2276,13 +2302,13 @@ ${what}
                 <button className="qa" disabled={playing || me.gold < FOUND_COST} onClick={() => { setFounding(true); setSheet(false); toast('지도에서 새 도시 자리를 누르세요.'); }}>🏗️ 새 도시<small>금 {fmtGold(FOUND_COST)} · {FOUND_TURNS}순</small></button>
               </div>
               <div className="sec">
-                <div className="row sec-h" style={{ justifyContent: 'space-between' }}><span>📜 정책</span><small className="muted">{(me.policies || []).length}/{policySlots(game, pid)}칸 · 펼칠 때 금 {fmtGold(POLICY_COST)}, 순마다 {fmtGold(POLICY_UPKEEP)}</small></div>
+                <div className="row sec-h" style={{ justifyContent: 'space-between' }}><span>📜 정책</span><small className="muted">{(me.policies || []).length}/{policySlots(game, pid)}칸 · {policyCost(game, pid) ? `펼칠 때 금 ${fmtGold(policyCost(game, pid))}, 순마다 ${fmtGold(POLICY_UPKEEP)}` : '변법: 금이 들지 않음'}</small></div>
                 {Object.entries(POLICIES).map(([k, p]) => {
                   const on = (me.policies || []).includes(k);
                   return (
                     <div key={k} className={'pol-row' + (on ? ' on' : '')}>
                       <span className="pol-tx"><b>{p.icon} {p.name}</b><small className="muted">{p.desc}</small></span>
-                      {on ? <button className="sm" disabled={playing} onClick={() => act((s) => dropPolicy(s, pid, k))}>거두기</button> : <button className="sm" disabled={playing || (me.policies || []).length >= policySlots(game, pid) || me.gold < POLICY_COST} onClick={() => act((s) => adoptPolicy(s, pid, k))}>펼치기</button>}
+                      {on ? <button className="sm" disabled={playing} onClick={() => act((s) => dropPolicy(s, pid, k))}>거두기</button> : <button className="sm" disabled={playing || (me.policies || []).length >= policySlots(game, pid) || me.gold < policyCost(game, pid)} onClick={() => act((s) => adoptPolicy(s, pid, k))}>펼치기</button>}
                     </div>
                   );
                 })}
@@ -2314,6 +2340,8 @@ ${what}
                     <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
                       {pacts.length ? pacts.map((x) => { const o = x.a === pid ? x.b : x.a; return <span key={o} className={'pact-pill ' + x.type}>{x.type === 'ally' ? '🤝' : x.type === 'guard' ? '🛡️' : x.type === 'vassal' ? '👑' : '🕊️'} {game.nations[o].name} {x.type === 'vassal' ? (x.a === pid ? '(우리 속국)' : '(종주국)') : PACT[x.type]}{x.type !== 'vassal' ? ` ${x.until - game.turn}순` : ''}</span>; }) : <small className="muted">맺은 약조 없음</small>}
                     </div>
+                    {game.noPact > game.turn && <div className="dip-note">{CRISES.chaos.icon} 천하 대란 — {game.noPact - game.turn}순 동안 새 약조를 맺을 수 없어요</div>}
+                    {game.final && <div className="dip-note">⚔️ 천하 결전 — {game.final.stage === 'war' ? '연합에 든 나라는 사신을 받지 않아요' : `${Math.max(0, game.final.at - game.turn)}순 안에 약조를 맺은 나라는 결전에 끼지 않아요`}</div>}
                     {game.league && <div style={{ marginTop: 6, color: 'var(--danger)', fontSize: 12, lineHeight: 1.5 }}>🛡️ 반{me.name} 연합: {game.league.members.map((id) => game.nations[id]?.name).join(' · ')} — 정전을 맺거나 우호 60을 넘기면 빠집니다</div>}
                   </div>
                 );
@@ -2331,7 +2359,7 @@ ${what}
                 return (
                   <div key={n.id} className="dip-row" style={{ borderLeftColor: n.color }}>
                     <div className="row dip-top" style={{ justifyContent: 'space-between' }}>
-                      <b><span className="chip" style={{ background: n.color }} /> {n.name}{!p && atWar(n) && <span className="pact-pill war" style={{ marginLeft: 6 }}>⚔️ 교전 중</span>}{inLeague(game, n.id) && <span className="pact-pill war" style={{ marginLeft: 6 }}>🛡️ 연합</span>}{p && <span className={'pact-pill ' + p.type} style={{ marginLeft: 6 }}>{p.type === 'ally' ? '🤝 동맹' : p.type === 'guard' ? '🛡️ 공동 방어' : p.type === 'vassal' ? (p.a === pid ? '👑 우리 속국' : '👑 우리 종주국') : '🕊️ 정전'}{p.type !== 'vassal' ? ` ${p.until - game.turn}순` : ''}</span>}</b>
+                      <b><span className="chip" style={{ background: n.color }} /> {n.name}{!p && atWar(n) && <span className="pact-pill war" style={{ marginLeft: 6 }}>⚔️ 교전 중</span>}{inLeague(game, n.id) && <span className="pact-pill war" style={{ marginLeft: 6 }}>{game.final ? '⚔️ 결전' : '🛡️ 연합'}</span>}{p && <span className={'pact-pill ' + p.type} style={{ marginLeft: 6 }}>{p.type === 'ally' ? '🤝 동맹' : p.type === 'guard' ? '🛡️ 공동 방어' : p.type === 'vassal' ? (p.a === pid ? '👑 우리 속국' : '👑 우리 종주국') : '🕊️ 정전'}{p.type !== 'vassal' ? ` ${p.until - game.turn}순` : ''}</span>}</b>
                       <small className="muted">{game.castles.filter((c) => c.owner === n.id && c.kind !== 'pass').length}도시 · {fmtTroops(powerOf(game, n.id))}</small>
                     </div>
                     <div className="dip-rel"><span>우호 <b style={{ color: r >= 60 ? '#8fe0a0' : r >= 30 ? '#f0cf74' : '#ff9a8a' }}>{r}</b></span><i><em style={{ width: `${r}%`, background: r >= 60 ? '#6fd37f' : r >= 30 ? '#e8c35a' : '#e2655a' }} /></i></div>
@@ -2395,6 +2423,13 @@ ${what}
                   </details>
                 );
               })()}
+              {game.items && (() => { const L = itemsOf(game, pid); return (
+                <div className="my-items">
+                  <div className="sec-h"><span>🎁 보물 {L.length}점</span><Help t="지닌 장수의 능력치와 특성이 올라요. 적의 도읍을 빼앗거나, 보물을 지닌 장수를 사로잡거나, 나라를 무너뜨리면 얻습니다. 이름난 적장을 쓰러뜨려도 나와요. 우리 장수가 사로잡히면 보물도 빼앗깁니다." /></div>
+                  {!L.length && <div className="muted" style={{ fontSize: 13 }}>아직 없어요. 다른 나라의 도읍을 빼앗으면 하나를 얻습니다.</div>}
+                  {L.map((k) => { const g = game.generals[game.items[k].g]; return (
+                    <div key={k} className="cd-row it-row"><span className="cd-ic r3" style={{ background: '#7a5a1e' }}>{ITEMS[k].icon}</span><span><b>{itemName(game, k)}</b><small className="hl">{itemText(k)}</small><small className="muted">{g ? fixJosa(`${g.name}이(가) 지님`) : '창고에 있음'}</small></span>{!playing && <button className="sm" onClick={() => setItemPick(k)}>{g ? '바꾸기' : '주기'}</button>}</div>); })}
+                </div>); })()}
               {(() => {
                 const cand = Object.values(game.generals).filter((g) => g.tried !== game.turn && !isRuler(g) && ((g.status === 'free' && game.castles[g.castle]?.owner === pid) || (g.status === 'prisoner' && g.captor === pid)) && recruitChance(game, g, pid, g.status === 'free' ? g.castle : undefined) >= 0.01);
                 return (
@@ -2586,6 +2621,7 @@ ${what}
               <span className="uh-btns">
                 <button className={'xs' + (chain ? ' primary' : '')} title="켜면 누른 곳들을 차례대로 이어서 감 (망루 부수고 → 성 치고 → 이동). PC는 Shift+클릭, 폰은 꾹 누르기로도 경유지 추가" onClick={() => setChain((v) => !v)}>➕ 이어서{chain ? ' 켬' : ''}</button>
                 {selUnit.queue?.length ? <button className="xs" title="마지막 경유지 하나 취소 (모두 지우려면 길게)" onClick={() => act((s) => { const su = s.units.find((x) => x.id === selUnit.id); su.queue = su.queue.slice(0, -1); return { ok: true, msg: `경유지 하나 취소 (${su.queue.length}개 남음)` }; })}>↩️</button> : null}
+                <button className={'xs' + (selUnit.march ? ' primary' : '')} aria-pressed={!!selUnit.march} aria-label="연속 진격" title="연속 진격: 성을 빼앗으면 지킬 병사를 남기고 다음 성으로 스스로 나아감" onClick={() => act((s) => setMarch(s, selUnit.id, !selUnit.march))}>🔁{selUnit.march ? ' 켬' : ''}</button>
                 <button className="xs h14-menu" title="부대 정보·명령" onClick={() => setSheet(true)}>ℹ️</button>
                 <button className="xs hint-clear" title="선택 해제 (Esc)" onClick={() => { setSel(null); setChain(false); }}>✕</button>
               </span>
@@ -2632,14 +2668,15 @@ ${what}
             );
           })()}
           {!playing && !game.over && !game.inbox?.length && game.eventsQ?.length > 0 && !(crisisKey && heldKey !== crisisKey) && (() => {
-            const ev = game.eventsQ[0], [, ic = '📜', name = ev.title] = ev.title.match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*(.+)$/u) || [], cr = name.match(/^고비 (\d\/\d): (.+)/);
+            const ev = game.eventsQ[0], [, ic = '📜', name = ev.title] = ev.title.match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*(.+)$/u) || [], cr = ev.big ? [0, '', ev.big] : name.match(/^고비 (\d\/\d): (.+)/);
             return (
               <div className="h14-over" style={{ fontSize: 15, fontWeight: 'normal' }}>
                 <div className={'card event-card' + (cr ? ' crisis' : '')}>
-                  <div className="ev-art" style={cr ? { background: '#8e2016' } : undefined}>
-                    {ev.faces?.length > 0 ? ev.faces.map((nm) => { const gg = Object.values(game.generals).find((x) => x.name === nm) || { name: nm, war: 60, lead: 60, intel: 60, pol: 60 }; return <span key={nm} className="ev-face"><img src={portraitURL(gg, gg.nation !== null && gg.nation !== undefined ? game.nations[gg.nation]?.color : '#fff')} alt="" width={64} height={64} /><small>{nm}</small></span>; }) : <span className="ev-ic">{ic}</span>}
+                  <div className="ev-art" style={cr ? { background: '#8e2016' } : ev.item ? { background: '#7a5a1e' } : undefined}>
+                    {ev.item && <span className="ev-ic">{ITEMS[ev.item]?.icon}</span>}
+                    {ev.faces?.length > 0 ? ev.faces.map((nm) => { const gg = Object.values(game.generals).find((x) => x.name === nm) || { name: nm, war: 60, lead: 60, intel: 60, pol: 60 }; return <span key={nm} className="ev-face"><img src={portraitURL(gg, gg.nation !== null && gg.nation !== undefined ? game.nations[gg.nation]?.color : '#fff')} alt="" width={64} height={64} /><small>{nm}</small></span>; }) : !ev.item && <span className="ev-ic">{ic}</span>}
                   </div>
-                  {cr && <div className="ev-kind">고비 {cr[1]}</div>}
+                  {cr && <div className="ev-kind">{cr[1] ? `고비 ${cr[1]}` : '온 천하가 맞섭니다'}</div>}
                   <h3>{cr ? cr[2] : name}</h3>
                   <div style={{ lineHeight: 1.6 }}>{fixJosa(ev.text)}</div>
                   <div className="row event-btns">{(() => { const at = eventTile(ev); return at != null && <button onClick={() => { act((s) => { s.eventsQ.shift(); }); focusTile(at); pulses.current.push({ tile: at, t0: performance.now(), col: '#ff9d7a' }); }}>📍 지도 보기</button>; })()}<button className="primary" onClick={() => act((s) => { s.eventsQ.shift(); })}>확인</button></div>
@@ -2647,12 +2684,14 @@ ${what}
               </div>
             );
           })()}
-          {game.rogue && !game.over && <RogueHud game={game} grid={grid} Modal={CModal} onCards={() => setCardOpen(true)} onFocus={(t) => { focusTile(t); pulses.current.push({ tile: t, t0: performance.now(), col: '#ff9d7a' }); draw(); }} />}
+          {game.rogue && !game.over && <RogueHud game={game} grid={grid} Modal={CModal} open={hudOpen} setOpen={setHudOpen} onCards={() => setCardOpen(true)} onFocus={pingTile} onEarly={() => act((s) => callLast(s, grid))} />}
+          {game.final && !game.over && <FinalHud game={game} Modal={CModal} open={hudOpen} setOpen={setHudOpen} onFocus={pingTile} onAssault={() => setAssaultOpen(true)} />}
+          <Assault open={assaultOpen && !playing && !game.over} onClose={() => setAssaultOpen(false)} onGo={() => { setAssaultOpen(false); setSheet(false); }} game={game} grid={grid} act={act} />
           <div className={'h14-left' + (placeFort || sendFrom !== null || sendGen || founding || (selUnit && selUnit.nation === pid && !playing) ? ' below-hint' : '')}>
           {(() => {
             // 내 명령: 부대 목적지·남은 날, 수송, 공사, 포로
             const etaOf = (u) => pathDays(game, grid, u);
-            const what = (u) => { const o = u.order; if (!o) return '대기'; if (o.kind === 'castle') { const c = game.castles[o.id]; return c?.owner === pid ? `${c.name} 입성` : `${c?.name} 공략`; } if (o.kind === 'unit') { const t = game.units.find((x) => x.id === o.id); return `${gensOf(game, t?.gens || [])[0]?.name || '적'} 부대 공격`; } if (o.kind === 'fort') return '시설 파괴'; return '이동'; };
+            const what = (u) => { const o = u.order; if (!o) return u.march ? '다음 성 찾는 중' : '대기'; if (o.kind === 'castle') { const c = game.castles[o.id]; return c?.owner === pid ? `${c.name} 입성` : `${c?.name} 공략`; } if (o.kind === 'unit') { const t = game.units.find((x) => x.id === o.id); return `${gensOf(game, t?.gens || [])[0]?.name || '적'} 부대 공격`; } if (o.kind === 'fort') return '시설 파괴'; return '이동'; };
             const sieging = (u) => { const c = !u.routed && u.order?.kind === 'castle' ? game.castles[u.order.id] : null; return !!c && c.owner !== pid && grid.dist(u.tile, c.tile) <= 1; }; // 성에 붙어 싸우는 중이면 남은 날 대신 몇 순째인지
             const units = game.units.filter((u) => u.nation === pid);
             const convoys = (game.convoys || []).filter((v) => v.nation === pid);
@@ -2834,6 +2873,17 @@ ${what}
               </CModal>
             );
           })()}
+          {itemPick && game.items?.[itemPick]?.n === pid && (() => {
+            const k = itemPick, it = ITEMS[k], add = Object.entries(it.add), was = game.items[k].g, val = (g) => (g[it.fit] || 0) - (g.itemAdd?.[it.fit] || 0);
+            const up = (g) => add.reduce((s, [a, v]) => { const b = (g[a] || 0) - (g.itemAdd?.[a] || 0); return s + Math.min(100, b + v) - b; }, 0), most = add.reduce((s, [, v]) => s + v, 0);
+            const L = Object.values(game.generals).filter((g) => g.nation === pid && g.status === 'active' && g.id !== was && !g.boss).sort((a, b) => (up(b) * 2 >= most) - (up(a) * 2 >= most) || val(b) - val(a)).slice(0, 20);
+            return (
+              <CModal open title={<>{it.icon} {itemName(game, k)} — 누구에게 줄까요?</>} onClose={() => setItemPick(null)}>
+                <div className="muted" style={{ fontSize: 13.5, lineHeight: 1.5 }}>{it.note}. {itemText(k)}</div>
+                <div className="it-pick">{L.map((g) => <div key={g.id} className="gen-row">
+                  <Face g={g} size={38} col={me.color} /><GenCard g={g} pick /><span className="it-up">{add.map(([a, v]) => { const base = (g[a] || 0) - (g.itemAdd?.[a] || 0); return <span key={a}>{{ war: '무', lead: '통', intel: '지', pol: '정' }[a]} {base}→<b>{Math.min(100, base + v)}</b></span>; })}<button className="sm" onClick={() => { setItemPick(null); act((s) => moveItem(s, k, g.id)); }}>{ITEMS[g.item] && ITEMS[k] && was != null ? '맞바꾸기' : ITEMS[g.item] ? '바꿔 주기' : '주기'}</button></span></div>)}</div>
+              </CModal>);
+          })()}
           {tip && createPortal((() => {
             const W = Math.min(270, window.innerWidth - 16), left = Math.max(8, Math.min(window.innerWidth - W - 8, tip.x - W / 2));
             const below = tip.y + 8 + 90 < window.innerHeight;
@@ -2841,7 +2891,8 @@ ${what}
           })(), document.body)}
           {tourOn && <HexTour steps={tourSteps} paused={!playing && !game.over && !!(game.inbox?.length || game.eventsQ?.length || (report && reportOpen))} onClose={() => { setTourOn(false); setSel(null); setTab('home'); if (game.tutorial) { setGame((g) => ({ ...g, tutorial: false })); toast('튜토리얼 끝! 이 판은 연습용이라 자동 저장되지 않아요. 🚪 나가서 원하는 나라로 새로 시작하세요.'); } }} />}
           {game.over && game.result && <Result game={game} onExit={onExit} onContinue={() => act((s) => { s.keepPlaying = { ...s.over, turn: s.turn }; s.over = null; s.famed = true; s.result = null; return { ok: true, msg: '계속 진행합니다 — 남은 나라를 모두 꺾으면 완전한 통일!' }; })} />}
-          {game.rogue && !game.over && cardOpen && !playing && !game.eventsQ?.length && !game.inbox?.length && <CardPick key={`${game.turn}.${game.rogue.offers.length}`} game={game} onFx={cardFx} onPick={(i) => act((s) => pickCard(s, i))} onReroll={() => act((s) => rerollCard(s))} onClose={() => setCardOpen(false)} />}
+          {game.affair && !game.over && affairOpen && !playing && !tourOn && !game.eventsQ?.length && !game.inbox?.length && <AffairCard key={game.affair.turn} game={game} onPick={(i) => act((s) => answerAffair(s, i, grid))} onClose={() => setAffairOpen(false)} />}
+          {game.rogue && !game.over && cardOpen && !playing && !game.eventsQ?.length && !game.inbox?.length && <CardPick key={`${game.turn}.${game.rogue.offers.length}`} game={game} onFx={cardFx} onPick={(i) => act((s) => pickCard(s, i, grid))} onReroll={() => act((s) => rerollCard(s))} onClose={() => setCardOpen(false)} />}
         </div>
         {!booted && <div className="boot-loading"><div className="spinner" /><b>지도를 그리는 중…</b><small className="muted">바다·지형·영토를 그리고 있어요 (큰 지도는 몇 초 걸려요)</small></div>}
         <div ref={panelRef} className={'h14-panel' + (sheet ? ' open' : '') + (sel ? ' has-sel' : '')} style={{ '--sheet-h': `${sheetH}vh` }}>

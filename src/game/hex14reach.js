@@ -1,5 +1,6 @@
 // 거리 읽기: 부대가 며칠 만에 어디까지 닿는지, 목표까지 몇 칸·며칠인지. stepDay의 하루 이동 규칙을 그대로 따라 셈 (판은 바꾸지 않음)
-import { speedOf, moveCost, unitAt, findPath, enemy } from './hex14.js';
+import { speedOf, moveCost, wayCost, unitAt, findPath, enemy } from './hex14.js';
+import { rm } from './hex14mod.js';
 import { fortAt } from './hex14build.js';
 
 export const BANDS = [3, 6, 10]; // 며칠 안에 닿는 땅을 나눠 보여 줄 날수 (10일 = 한 순)
@@ -11,7 +12,8 @@ const walk = (at, cost, sp) => { let { d, mp } = at; while (mp < cost && mp < 3)
 // 적 부대나 적 목책 옆에 서면 그날은 더 못 감
 function stopper(s, grid, u, see) {
   const occ = unitAt(s), walls = new Set((s.forts || []).filter((f) => f.kind === 'palisade' && !f.left && enemy(s, u.nation, f.owner)).map((f) => f.tile));
-  return (t) => grid.nb[t].some((j) => { const o = occ.get(j); return walls.has(j) || (o && o !== u && enemy(s, u.nation, o.nation) && see(j)); });
+  const slip = rm(s, u.nation, 'slip');
+  return (t) => grid.nb[t].some((j) => { const o = occ.get(j); return walls.has(j) || (!slip && o && o !== u && enemy(s, u.nation, o.nation) && see(j)); });
 }
 // 정해진 길을 다 가는 데 걸리는 날. 적 성·부대·시설이 목표면 바로 옆 칸까지 (거기서 싸움)
 export function pathDays(s, grid, u, path = u.path) {
@@ -34,7 +36,7 @@ export function reach(s, grid, u, max = BANDS[BANDS.length - 1], see = () => tru
       if (out.has(nx) || !(grid.passable(nx) || grid.water[nx] || (u.navy && grid.sea[nx]))) continue;
       const o = occ.get(nx), c = cas.get(nx), f = fortAt(s, nx);
       if ((o && o.nation !== u.nation && see(nx)) || (c && c.owner !== u.nation) || (f && f.owner !== u.nation && f.kind !== 'trap')) continue;
-      const g = A.g + moveCost(grid, cur, nx) + (grid.sea[nx] !== grid.sea[cur] ? 0.5 : 0) + (o ? 2 : 0), B = best.get(nx); if (B && B.g <= g) continue;
+      const g = A.g + wayCost(s, u.nation, grid, cur, nx) + (grid.sea[nx] !== grid.sea[cur] ? 0.5 : 0) + (o ? 2 : 0), B = best.get(nx); if (B && B.g <= g) continue;
       const at = walk(A, moveCost(grid, cur, nx, s, u), S.sp); if (at.d > max) continue; if (stop(nx)) at.mp = 0;
       best.set(nx, { g, ...at }); open.push(nx);
     }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ACHIEVEMENTS } from '../game/achievements.js';
-import { CARDS, CRISES, CRISIS_AT, LEVELS, RUN, cityN } from '../game/hex14rogue.js';
+import { CARDS, CRISES, CRISIS_AT, LEVELS, runEnd, cityN } from '../game/hex14rogue.js';
 import { portraitURL } from '../game/portrait.js';
 import { fmtTroops } from '../game/format.js';
 import { setPref } from '../prefs.js';
@@ -49,13 +49,13 @@ function Graph({ hist, me, rg }) {
         {!near(last[1], last[0]) && !(goal && near(last[1], goal)) && <span className="g-end" style={{ top: `${Y(last[1])}%` }}>{last[1]}</span>}
         {h && <><i className="g-dot" style={{ left: `${X(at)}%`, top: `${Y(h[0])}%`, background: col }} /><span className={'g-tip' + (at > n * 0.47 ? ' l' : '')} style={at > n * 0.47 ? { right: `${100 - X(at)}%` } : { left: `${X(at)}%` }}>{at + 1}순 · 우리 <b>{h[0]}</b> · 1등 <b>{h[1]}</b></span></>}
       </div>
-      <div className="g-x"><small>1순</small>{rg && CRISIS_AT.map((t, i) => t <= n && CRISES[rg.plan[i]] && <i key={t} style={{ left: `${X(t - 1)}%` }} data-tip={`${t}순: 고비 「${CRISES[rg.plan[i]].name}」`}>{CRISES[rg.plan[i]].icon}</i>)}<small>{n}순</small></div>
+      <div className="g-x"><small>1순</small>{rg && (rg.at || CRISIS_AT.map((t, i) => [t, rg.plan[i]])).map(([t, id]) => t <= n && CRISES[id] && <i key={t} style={{ left: `${X(t - 1)}%` }} data-tip={`${t}순: 고비 「${CRISES[id].name}」`}>{CRISES[id].icon}</i>)}<small>{n}순</small></div>
       <div className="g-key"><span><i style={{ background: col }} />{me.name}</span><span><i className="k-top" />그때 가장 큰 나라</span>{goal && <span><i className="k-goal" />목표 {goal}곳</span>}</div>
     </div>
   );
 }
 
-const ROW_IC = [[/^성 /, '🏯'], [/고비/, '☄️'], [/순 버팀|순 만에/, '⏳'], [/목표 달성/, '🎯'], [/목표보다|목표 \+/, '⭐'], [/함락/, '🔥'], [/일기토/, '⚔️'], [/천하통일/, '👑']];
+const ROW_IC = [[/^성 /, '🏯'], [/고비/, '☄️'], [/순 버팀|순 만에/, '⏳'], [/목표 달성/, '🎯'], [/목표보다|목표 \+/, '⭐'], [/함락/, '🔥'], [/일기토/, '⚔️'], [/천하통일/, '👑'], [/결전/, '⚔️']];
 const icOf = (k) => ROW_IC.find(([re]) => re.test(k))?.[1] || '⭐';
 
 export default function Result({ game, onExit, onContinue }) {
@@ -73,7 +73,7 @@ export default function Result({ game, onExit, onContinue }) {
             {king ? <span className="ev-face"><img src={portraitURL(king, me.color)} alt="" width={84} height={84} /><small>{king.ruler ? '♛ ' : ''}{king.name}</small></span> : <span className="ev-ic">🏯</span>}
             <span className={`res-grade g${r.grade}`} aria-label={`등급 ${r.grade}`}>{r.grade}</span>
           </div>
-          <div className="res-head"><h2>{title}</h2><span>{me.name} · {rg ? Math.min(RUN, game.turn - 1) : game.turn}순 · 성 {n}곳{rg ? ` (목표 ${rg.goal})` : ''}</span>
+          <div className="res-head"><h2>{title}</h2><span>{me.name} · {rg ? Math.min(runEnd(game), game.turn - 1) : game.turn}순 · 성 {n}곳{rg ? ` (목표 ${rg.goal})` : ''}</span>
             {!r.win && !o.held && !other && <small>나라를 잃었지만 겪은 만큼 명성이 남습니다.</small>}
             {r.win && !rg && !o.final && <small>성의 80%를 차지했습니다. 남은 나라까지 계속 싸울 수도 있습니다.</small>}
           </div>

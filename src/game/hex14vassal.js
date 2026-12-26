@@ -32,7 +32,9 @@ export function makeVassal(s, lord, vas) {
 }
 
 // a가 b에게 속국이 되라고 요구할 때 받아들일 확률
+const inFinal = (s, a, b) => a === s.playerId && s.final?.stage === 'war' && s.final.ids.includes(b); // 천하 결전 중인 나라는 말로 꺾이지 않음
 export function vassalChance(s, a, b, grid = null) {
+  if (inFinal(s, a, b)) return 0;
   if (!nearRealm(s, grid, a, b)) return 0;
   if (pactOf(s, a, b)?.type === 'vassal' || lordOf(s, b) !== null) return 0;
   const r = ratio(s, a, b);
@@ -49,6 +51,7 @@ export function protectChance(s, a, b) {
 }
 // a가 b에게 항복(흡수)을 권할 때: 도시 3곳 이하에 아주 약하거나, 1년(36순) 넘은 속국 — 큰 나라일수록 버팀
 export function surrenderChance(s, a, b, grid = null) {
+  if (inFinal(s, a, b)) return 0;
   if (!nearRealm(s, grid, a, b)) return 0;
   const r = ratio(s, a, b), rel = relOf(s, a, b);
   const vas = (s.pacts || []).find((p) => p.type === 'vassal' && p.a === a && p.b === b);

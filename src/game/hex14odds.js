@@ -1,6 +1,6 @@
 // 싸우기 전에 어림하기: 성을 치면 어떻게 될지(승산·며칠·잃을 병사), 포위된 성이 며칠 버틸지, 들판 싸움이 어떨지.
 // 실제 싸움(hex14.js stepDay)과 같은 식을 운(±10%·전법·일기토)만 빼고 하루씩 돌려 봄. 판은 바꾸지 않음
-import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, DEF14 } from './hex14.js';
+import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, DEF14 } from './hex14.js';
 import { weatherAt, groundAt } from './hex14extra.js';
 import { isOutlaw } from './hex14outlaw.js';
 import { pathDays } from './hex14reach.js';
@@ -31,7 +31,7 @@ export function knownGuard(s, grid, c, pid = s.playerId) {
 }
 // 성 하나를 부대 여럿이 함께 칠 때: 하루씩 깎아 봄 → 빼앗는 데 걸리는 날(못 뺏으면 null)과 잃는 병사
 export function siegeSim(s, grid, us, c, K, max = 45) {
-  const cg = K.sure ? castleGens(s, c) : [], guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0), iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall');
+  const cg = K.sure ? castleGens(s, c) : [], guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0), iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall'), under = rm(s, c.owner, 'under');
   const wet = weatherAt(s, grid, c.tile) === 'rain', L = us.map((u) => { const gs = gensOf(s, u.gens); return { n: u.troops, a: (unitStats(s, u).atk / 100) * afloat(s, grid, u), w: (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: 1 - t14(gs, '노련'), from: u.from || 0 }; });
   const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
   while (day < max && T0 > 0) {
@@ -39,7 +39,7 @@ export function siegeSim(s, grid, us, c, K, max = 45) {
     for (const x of on) {
       const walled = dur > 0; dur -= (x.n * 0.004 * x.a * x.w) / iron; if (dur <= 0 && wallDay === null) wallDay = day;
       T0 -= (x.n * 0.012 * x.a * (walled ? 0.35 : 1.8)) / guardT; if (T0 <= 0) break;
-      x.n -= T0 * 0.012 * (walled ? 1.4 : 1) * bow * x.k * (x.n / sum);
+      x.n -= T0 * 0.012 * (walled ? 1.4 : 1) * (bow + (T0 < sum ? under : 0)) * x.k * (x.n / sum);
     }
   }
   const left = L.reduce((a, x) => a + Math.max(0, x.n), 0);
@@ -76,7 +76,7 @@ export function holdDays(s, grid, c, foes) {
 export function fieldOdds(s, grid, u, t) {
   const one = (x, y) => {
     const a = unitStats(s, x), d = unitStats(s, y), g = gensOf(s, x.gens), yg = gensOf(s, y.gens), tr = grid.terrain[y.tile];
-    const tb = (big) => (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(g, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(g, '산악') : 0) + (big ? t14(g, '추격') : t14(g, '돌격') + rm(s, x.nation, 'under')) + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, y.tile).snow >= 0.5 ? t14(g, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(g, '화공') : 0)) / (1 - t14(g, '위압')) / (1 + t14(yg, '매복'));
+    const tb = (big) => (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(g, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(g, '산악') : 0) + (big ? t14(g, '추격') : t14(g, '돌격') + rm(s, x.nation, 'under')) + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, y.tile).snow >= 0.5 ? t14(g, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(g, '화공') : 0) + (weatherAt(s, grid, y.tile) !== 'clear' ? t14(g, '천기') : 0) + cardHit(s, grid, x, y)) * (mazeOn(s, x, x.tile) ? 0.8 : 1) / (1 - t14(g, '위압')) / (1 + t14(yg, '매복'));
     const camp = (s.forts || []).some((f) => f.tile === y.tile && f.kind === 'camp' && f.owner === y.nation && !f.left);
     return { k: ((x.siege ? 0.8 : 1) * 0.03 * (a.atk / d.def) * afloat(s, grid, x) * (x.atkB || 1) * (camp ? 0.7 : 1) * (y.siege ? 1.35 : 1)) / (DEF14[tr] || 1) / afloat(s, grid, y), tb, back: 0.012 * (d.atk / a.def) * (1 - t14(g, '노련')) / (1 + t14(g, '매복')), calm: 1 - t14(yg, '고무') };
   };
@@ -102,12 +102,12 @@ export function oddsFor(s, grid, u, kind, id) {
   const us = party(s, grid, u, c), r = siegeOdds(s, grid, us, c); return r && { ...r, pals: us.length - 1 };
 }
 // 명령을 기다리는 부대가 지금 치면 「유리」한 것: 닷새 안에 닿는 적 부대(내 성에 붙은 적 먼저)나 여드레 안의 적 성. only: 이 부대들 가운데서만
-export function unitStrike(s, grid, u, only = null) {
+export function unitStrike(s, grid, u, only = null, skip = null, eng = false) { // skip: 빼고 볼 성 · eng: 성 앞에서 공성병기를 만든다고 침
   const sight = fogOn(s) ? sightOf(s, grid) : null, k = grid.k || 1, pid = u.nation, out = [];
   const L = s.units.filter((x) => (only ? only.includes(x.id) : enemy(s, pid, x.nation)) && !x.routed && (!sight || sight[x.tile])).map((x) => ({ kind: 'unit', x }));
-  if (!only) for (const x of s.castles) if (x.owner !== pid && enemy(s, pid, x.owner)) L.push({ kind: 'castle', x });
+  if (!only) for (const x of s.castles) if (x.owner !== pid && enemy(s, pid, x.owner) && !skip?.(x)) L.push({ kind: 'castle', x });
   for (const q of L.map((q) => ({ ...q, n: grid.dist(q.x.tile, u.tile) })).filter((q) => q.n <= 7 * k).sort((a, b) => a.n - b.n).slice(0, 6)) {
-    const od = oddsFor(s, grid, u, q.kind, q.x.id); if (od?.g !== 'good') continue;
+    const od = oddsFor(s, grid, eng && q.kind === 'castle' ? { ...u, siege: true } : u, q.kind, q.x.id); if (od?.g !== 'good') continue;
     const path = findPath(s, grid, u.tile, q.x.tile, pid, u.navy), days = path && pathDays(s, grid, u, path); if (!path || days > (q.kind === 'unit' ? 5 : 8)) continue;
     const save = q.kind === 'unit' && s.castles.some((c) => c.owner === pid && grid.dist(c.tile, q.x.tile) <= 1); out.push({ ...q, od, days, v: days - (save ? 6 : 0) + (q.kind === 'castle' ? 2 : 0) });
   }
@@ -137,7 +137,7 @@ export function roomyKeep(s, grid, m, skip = null) {
 }
 // 성 m에서 장수 셋까지·병력 n으로 나가 목표(적 성·부대)를 치면. keep: 성에 남길 병력 (안 주면 넉넉히 남겨 보고, 그걸로 「유리」하지 않으면 빠듯하게 — 병력의 절반까지는 보냄). roomy: 넉넉히 남기는 쪽만 (급하지 않은데 성을 비우고 나가라고 하지 않게)
 export const RANK = { good: 3, fair: 2, hard: 1, no: 0 };
-export function strikeFrom(s, grid, m, kind, id, keep = null, roomy = false) {
+export function strikeFrom(s, grid, m, kind, id, keep = null, roomy = false, eng = false) {
   if (keep === null) {
     const skip = kind === 'unit' ? id : null, x = strikeFrom(s, grid, m, kind, id, roomyKeep(s, grid, m, skip)); if (roomy || x?.od.g === 'good') return x;
     const y = strikeFrom(s, grid, m, kind, id, Math.max(500, Math.min(m.troops * 0.5, holdBack(s, grid, m, skip)))); return !x || (y && RANK[y.od.g] > RANK[x.od.g]) ? y : x;
@@ -145,7 +145,7 @@ export function strikeFrom(s, grid, m, kind, id, keep = null, roomy = false) {
   const T = kind === 'castle' ? s.castles[id] : s.units.find((x) => x.id === id), gs = bestGens(s, m, 3); if (!T || !gs.length) return null;
   const n = Math.floor(Math.min(commandCap(s, gs), m.troops - keep) / 1000) * 1000; if (n < 1000) return null;
   const path = findPath(s, grid, m.tile, T.tile, m.owner, !!m.port); if (!path) return null;
-  const u = { ...wouldBe(s, m, gs, n), id: -1 }, od = kind === 'castle' ? siegeOdds(s, grid, party(s, grid, u, T), T) : fieldOdds(s, grid, u, T);
+  const u = { ...wouldBe(s, m, gs, n), id: -1 }, od = kind === 'castle' ? siegeOdds(s, grid, party(s, grid, eng ? { ...u, siege: true } : u, T), T) : fieldOdds(s, grid, u, T);
   return od && { m, n, od, days: pathDays(s, grid, u, path) };
 }
 // 이 목표를 치러 가기 가장 나은 내 성 (가까운 성 다섯 가운데 셋까지 견줌). 갈 만한 성이 없으면 null

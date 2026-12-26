@@ -10,6 +10,8 @@ import { gensOf, log } from './hex14.js';
 import { ROLES, jobGen } from './hex14gov.js';
 import { hasPolicy } from './hex14policy.js';
 import { bl } from './hex14build.js';
+import { rm } from './hex14mod.js';
+import { bondCredit } from './hex14items.js';
 
 // 이만큼 공적이 쌓일 때마다 하나 (적 병사 1명 = 공적 1, 내정 담당 1순 = 약 600~1,400: 그 일에 쓰는 능력이 높을수록 빨라 한꺼번에 몰리지 않음)
 export const MERIT_STEPS = [15000, 50000, 150000, 400000, 1000000];
@@ -34,6 +36,7 @@ export function mapTraitWeights(s, grid) {
     도하: cl(sh('river') / 0.05, 0.2, 1.3),
     수군: cl(ports / 0.3, 0.15, 1.3),
     교역: cl(ports / 0.3, 0.15, 1.3),
+    공병: 0.5,
     상업: 0.6, 외교: 0.6, // 나라에서 가장 높은 장수 하나만 쓰임
   };
 }
@@ -43,6 +46,8 @@ export function meritCredit(s, u, amt) {
   if (!u || u.outlaw || !(amt > 0)) return;
   const gs = gensOf(s, u.gens), k = hasPolicy(s, u.nation, 'talent') ? 1.3 : 1; // 인재 우대
   gs.forEach((g, i) => { g.merit = (g.merit || 0) + Math.round((i ? amt / 2 : amt) * k); });
+  if (gs.length > 1) bondCredit(s, gs, amt); // 함께 싸운 정
+  const sp = rm(s, u.nation, 'spoil'); if (sp) s.nations[u.nation].gold += Math.round(amt * sp); // 카드 「노획」
 }
 // 성을 지킨 장수: 성 수비대가 쓰러뜨린 만큼 (성에 있는 장수 중 통솔이 가장 높은 이)
 export function meritCreditCastle(cg, amt) {

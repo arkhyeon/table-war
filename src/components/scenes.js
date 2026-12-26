@@ -1,9 +1,10 @@
 // 장면 연출: 게임에서 일어난 일 → WebGL 효과(gl/fx.js)
-import { burst, ringFx, flash, beam, flag, title, edge, shakeScreen } from '../gl/fx.js';
+import { burst, ringFx, flash, beam, bolt, flag, title, edge, shakeScreen } from '../gl/fx.js';
 import { color } from '../gl/css.js';
 import { view } from '../gl/css.js';
 
 const FIRE = { col: [255, 190, 90, 1], col2: [255, 84, 34, 1] }, GOLD = { col: [255, 226, 140, 1], col2: [240, 170, 60, 1] }, ASH = { col: [190, 170, 150, 1], col2: [120, 100, 90, 1] };
+const WATER = { col: [150, 210, 240, 1], col2: [50, 120, 180, 1] }, SNOW = { col: [255, 255, 255, 1], col2: [190, 215, 240, 1] }, SPARK = { col: [215, 225, 255, 1], col2: [120, 150, 255, 1] };
 const mid = (y = 0.45) => [view.w / 2, view.h * y];
 
 // 하루 동안 주인이 바뀐 성들 (pos: 칸 → 화면 자리 함수, seen: 보이는 칸인가)
@@ -31,7 +32,16 @@ export function battleFx(list, pos, seen) {
     if (n > 7) break;
     if (e.type === 'hit' && e.amt >= 300 && seen(e.tile)) { n++; burst(pos(e.tile), { ...(e.wall ? ASH : GOLD), n: e.wall ? 12 : 9, size: e.wall ? 6 : 4, speed: 85, dur: 620, smoke: e.wall ? 2 : 0, wait: Math.random() * 260 }); }
     else if (e.trap && seen(e.tile)) { n++; burst(pos(e.tile), { ...ASH, n: 26, size: 7, speed: 120, smoke: 6, dur: 1100 }); }
-    else if (e.type === 'tactic' && seen(e.tile) && /화계|화공|불|업화/.test(e.text)) { n++; burst(pos(e.to ?? e.tile), { ...FIRE, n: 34, smoke: 5, dur: 1400 }); }
+    else if (e.type === 'bolt' && seen(e.tile)) { n++; const p = pos(e.tile), w = n * 170; bolt(p, { wait: w }); flash([200, 215, 255, 1], 260, 0.22); burst(p, { ...SPARK, n: 30, size: 6, speed: 170, smoke: 4, wait: w + 60 }); ringFx(p, { col: [190, 210, 255, 1], r: 90, wait: w }); }
+    else if (e.type === 'tactic' && seen(e.tile)) {
+      const p = pos(e.to ?? e.tile), k = e.kind;
+      if (k === 'fire' || (!k && /화계|화공|불|업화/.test(e.text))) { n++; burst(p, { ...FIRE, n: 34, smoke: 5, dur: 1400 }); }
+      else if (k === 'water') { n++; burst(p, { ...WATER, n: 44, size: 8, speed: 190, dur: 1300, grav: 300 }); ringFx(p, { col: [120, 190, 235, 1], r: 120, dur: 1000 }); }
+      else if (k === 'snow') { n++; burst(p, { ...SNOW, n: 40, size: 6, speed: 130, dur: 1500, grav: 60 }); ringFx(p, { col: [235, 245, 255, 1], r: 90 }); }
+      else if (k === 'rock') { n++; burst(p, { ...ASH, n: 30, size: 11, speed: 150, dur: 1200, grav: 420, smoke: 6 }); }
+      else if (k === 'guard') { n++; ringFx(pos(e.tile), { col: [150, 200, 255, 1], r: 70, dur: 1100, w: 0.3 }); }
+      else if (k === 'cheer' || k === 'scare' || k === 'shout') { n++; ringFx(pos(e.tile), { col: k === 'cheer' ? [255, 220, 130, 1] : [225, 110, 90, 1], r: 150, dur: 1000 }); ringFx(pos(e.tile), { col: k === 'cheer' ? [255, 220, 130, 1] : [225, 110, 90, 1], r: 95, dur: 900, wait: 180 }); }
+    }
   }
 }
 export const startFx = (name, sub) => { title(name, sub, { rays: true, dur: 2300, y: 0.4, col: [120, 24, 16, 1] }); };

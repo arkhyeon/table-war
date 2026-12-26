@@ -10,7 +10,7 @@ import { fmtTroops, fmtGold } from './format.js';
 import { fixJosa } from './josa.js';
 import { getScenario } from './scenarios.js';
 import { PLACES, placeExists, placeName } from './places.js';
-import { initGov, govTurn, pactOf, addRel, goldOf, ensureTraits } from './hex14gov.js';
+import { initGov, govTurn, pactOf, addRel, goldOf, ensureTraits, liftEdict } from './hex14gov.js';
 import { buildTurn, lv, bl, topOf, fortsDay, fortAt, fortSeen, campNear, springTrap, setPerks, buildAll } from './hex14build.js';
 import { hasPolicy } from './hex14policy.js';
 import { outlawTurn, outlawDay, outlawSack, outlawGrow } from './hex14outlaw.js';
@@ -18,7 +18,11 @@ import { meritCredit, meritCreditCastle, meritTurn, mapTraitWeights } from './he
 import { randomTraits } from './histtraits.js';
 import { t14, castleGens } from './hex14traits.js';
 import { rm } from './hex14mod.js';
-import { rogueTurn, rogueDay, fixRogue } from './hex14rogue.js';
+import { rogueTurn, rogueDay, cardDay, fixRogue } from './hex14rogue.js';
+import { affairTurn } from './hex14affairs.js';
+import { marchDay } from './hex14march.js';
+import { finalTurn, finalDay } from './hex14final.js';
+import { initItems, itemsDay, lootCapital, bossItem, bonded, initBonds, BOND } from './hex14items.js';
 import { scoutDay, SCOUT_LIGHT, SCOUT_SPEED } from './hex14scout.js';
 
 // 칸 배열(주인·관할)은 Int16Array로 둠: 일반 배열은 structuredClone을 거치면 다시 복사할 때 몇 배 느려짐 (하루마다 상태를 복사하므로)
@@ -48,11 +52,11 @@ export function sightOf(s, grid) {
   if (sightMemo && sightMemo.s === s && sightMemo.key === key) return sightMemo.v;
   const pid = s.playerId, v = new Uint8Array(grid.N), dist = new Int16Array(grid.N).fill(-1), q = [];
   const allies = new Set([pid, ...(s.pacts || []).filter((p) => (p.type === 'ally' || p.type === 'guard') && (p.a === pid || p.b === pid) && p.until > s.turn).map((p) => (p.a === pid ? p.b : p.a))]);
-  const R = (base) => Math.max(2, Math.round(base * (grid.k || 1)));
+  const R = (base) => Math.max(2, Math.round(base * (grid.k || 1))), far = rm(s, pid, 'sight');
   const push = (t, r) => { if (t < 0 || t >= grid.N) return; if (dist[t] < r) { dist[t] = r; q.push(t); } };
-  for (const c of s.castles) if (allies.has(c.owner)) push(c.tile, R(5) + Math.round(2 * bl(c, 'station'))); // 역참: 더 멀리 내다봄
+  for (const c of s.castles) if (allies.has(c.owner)) push(c.tile, R(5) + far + Math.round(2 * bl(c, 'station'))); // 역참: 더 멀리 내다봄
   for (const f of s.forts || []) if (f.kind === 'tower' && !f.left && allies.has(f.owner)) push(f.tile, R(5));
-  for (const u of s.units) if (allies.has(u.nation)) push(u.tile, R(4));
+  for (const u of s.units) if (allies.has(u.nation)) push(u.tile, R(4) + far);
   // 남은 거리가 큰 것부터 퍼뜨림 (거리 단위 BFS)
   q.sort((a, b) => dist[b] - dist[a]);
   for (let i = 0; i < q.length; i++) { const t = q[i]; v[t] = 1; const r = dist[t] - 1; if (r < 0) continue; for (const j of grid.nb[t]) if (dist[j] < r) { dist[j] = r; q.push(j); } }
@@ -655,7 +659,7 @@ export function createHex14(world, base) {
   st.kmScale = Math.min(2, 30 / kmOf(getScenario(base.scenarioId)));
   st.start = base.stats || null; // 업적용: 시작 국력 순위·섬 출발
   st.playerStart = castles.filter((c) => c.owner === base.playerId && c.kind !== 'pass').length; // 작은 나라로 시작하면 숨 돌릴 틈이 김
-  fixCapitals(st, true); setPerks(st, grid);
+  fixCapitals(st, true); setPerks(st, grid); initItems(st); initBonds(st);
   return st;
 }
 
@@ -691,7 +695,7 @@ export const log = (s, text, kind = 'info', nations = []) => {
 };
 export const gensOf = (s, ids) => ids.map((id) => s.generals[id]).filter(Boolean);
 const leader = (s, u) => gensOf(s, u.gens).reduce((a, b) => (b.lead + b.war > a.lead + a.war ? b : a), { name: '?', lead: -1, war: -1 });
-const has = (g, t) => (g.traits || []).some(([x]) => x === t);
+const has = (g, t) => t14([g], t) > 0;
 // 의술: 잃은 병사 가운데 이만큼은 다쳤을 뿐이라 쉬면 돌아옴
 // 의원: 우리 성의 의원에서 10칸 안이면 단계마다 10%가 다쳤다 돌아옴 (가장 좋은 의원 하나)
 const clinicAt = (s, grid, u) => { let b = 0; for (const c of s.castles) if (c.bld?.clinic && c.owner === u.nation && grid.dist(c.tile, u.tile) <= 10 * (grid.k || 1)) b = Math.max(b, bl(c, 'clinic')); return b * 0.1; };
@@ -702,9 +706,11 @@ export const unitStats = (s, u) => {
   const best = (k) => (gs.length ? Math.max(...gs.map((g) => g[k])) : 30); // 대장을 잃은 부대는 약함
   // 부장 보좌: 부장 하나마다 공격·방어 +12% (둘까지) — 둘이 따로 나가 협공하는 것과 비슷하게
   const aid = 1 + 0.12 * Math.min(2, Math.max(0, gs.length - 1));
-  // 특성: 명장·맹장 공격↑, 책략 공격·방어↑
-  const ta = 1 + t14(gs, '명장') + t14(gs, '맹장') + t14(gs, '책략') + t14(gs, '고무') / 3 + rm(s, u.nation, 'atk'), td = 1 + t14(gs, '책략') + rm(s, u.nation, 'def'); // 고무: 북돋운 병사가 더 세게 침
-  return { atk: (40 + best('war') * 0.4 + best('lead') * 0.6) * aid * ta, def: (40 + best('lead') * 0.6 + best('intel') * 0.4) * aid * td, intel: best('intel') };
+  // 특성: 명장·맹장 공격↑, 책략 공격·방어↑, 보좌는 부장일 때만
+  const aide = gs.length > 1 ? t14(gs.slice(1), '보좌') : 0;
+  const ta = 1 + aide + t14(gs, '명장') + t14(gs, '맹장') + t14(gs, '책략') + t14(gs, '고무') / 3 + rm(s, u.nation, 'atk'), td = Math.max(0.3, 1 + aide + t14(gs, '책략') + rm(s, u.nation, 'def')); // 고무: 북돋운 병사가 더 세게 침
+  const team = (gs.length > 1 && bonded(gs) ? 1 + BOND : 1) * (gs.length >= 3 ? 1 + rm(s, u.nation, 'trio') : 1); // 의형제 · 카드 「삼군」
+  return { atk: (40 + best('war') * 0.4 + best('lead') * 0.6) * aid * ta * team * (gs.length === 1 ? 1 + rm(s, u.nation, 'solo') : 1), def: (40 + best('lead') * 0.6 + best('intel') * 0.4) * aid * td * team, intel: best('intel') };
 };
 // 장수 부르기: 다른 내 성의 장수가 병력을 이끌고 이 성으로 행군해 옴
 export function summonGeneral(s, grid, gid, toCid, troops) {
@@ -765,19 +771,27 @@ export const commandCap = (s, gids) => {
   const mil = gs[0] && hasPolicy(s, gs[0].nation, 'military') ? 1.2 : 1; // 군비 확장: 지휘 한도 +20%
   return caps.length ? Math.round((caps[0] + caps.slice(1).reduce((a, c) => a + c * 0.5, 0)) * (mil + rm(s, gs[0].nation, 'cap'))) : 0;
 };
-export const speedOf = (s, u) => (gensOf(s, u.gens).some((g) => has(g, '기마')) ? 1.0 : 0.75) * (1 + t14(gensOf(s, u.gens), '신속')) * (1 + rm(s, u.nation, 'speed') + (hasPolicy(s, u.nation, 'post') ? 0.08 : 0)) * (u.siege ? 0.75 : 1) * (u.routed ? 1.2 : 1) * (u.dash > s.turn * DAYS + s.day ? 1.25 : 1) * (u.scout && u.troops <= SCOUT_LIGHT ? SCOUT_SPEED : 1) * (s.kmScale || 1); // 하루에 평지 0.75칸 (기마 1칸), 공성병기를 끌면 느림
+export const speedOf = (s, u) => (gensOf(s, u.gens).some((g) => has(g, '기마')) ? 1.0 : 0.75) * (1 + t14(gensOf(s, u.gens), '신속')) * (1 + rm(s, u.nation, 'speed') + (hasPolicy(s, u.nation, 'post') ? 0.08 : 0)) * (u.siege ? 0.75 : 1) * (u.routed ? 1.2 : 1) * (u.dash > s.turn * DAYS + s.day ? 1.25 : 1) * (u.rush > s.turn * DAYS + s.day ? 2 : 1) * (u.gens.length === 1 && rm(s, u.nation, 'solo') ? 1.15 : 1) * (u.scout && u.troops <= SCOUT_LIGHT ? SCOUT_SPEED : 1) * (s.kmScale || 1); // 하루에 평지 0.75칸 (기마 1칸), 공성병기를 끌면 느림
 // 칸 하나를 지나는 데 드는 이동력. 날씨는 화면에 보이는 대로: 눈이 쌓인 만큼 최대 +45%, 젖은 만큼 최대 +18%, 불어난 강은 건너기 더 힘들고 꽁꽁 언 강은 그냥 건넘
 export const moveCost = (grid, from, to, s, u) => {
   if (grid.sea?.[to]) return u && (u.ships >= 3 || hasPolicy(s, u.nation, 'navy')) ? 1 / 1.25 : 1; // 바다는 평지만큼 (큰 선단·수군 육성은 빠름)
-  const g = s ? groundAt(s, grid, to) : null, tr = grid.terrain[to], cross = grid.river[to] && !grid.river[from] && !(g && g.snow >= FROZEN) ? (g && g.wet >= 0.5 ? 1.6 : 0.8) : 0;
-  const gs = u ? gensOf(s, u.gens) : null, wild = u ? 1 - t14(gs, '풍토') / 2.5 : 1;
+  const g = s ? groundAt(s, grid, to) : null, m = u && s.rogue && u.nation === s.playerId ? s.rogue.m : null, lost = u && mazeOn(s, u, to) ? 1.6 : 1; // 팔진도: 우리 땅에서 헤매는 적
+  if (m?.glide) return m.sky || !g ? 1 : 1 + 0.45 * g.snow + 0.18 * g.wet; // 카드 「축지법」: 산·숲·강을 평지처럼
+  const tr = grid.terrain[to], cross = grid.river[to] && !grid.river[from] && !(g && g.snow >= FROZEN) ? (g && g.wet >= 0.5 ? 1.6 : 0.8) : 0;
+  const gs = u ? gensOf(s, u.gens) : null, wild = m?.sky ? 0 : u ? 1 - t14(gs, '풍토') / 2.5 : 1;
   let c = (COST[tr] || 1.2) + (u && cross ? cross * (1 - Math.min(1, t14(gs, '도하'))) : cross);
   if (u && grid.river[to] && gs.some((x) => has(x, '수군'))) c *= 0.6; // 수군 장수는 강을 따라 빠름
   if (u && (tr === T.MOUNTAIN || tr === T.HILLS)) c *= 1 - t14(gs, '산악') / 2;
   if (u && (tr === T.DESERT || tr === T.TUNDRA)) c *= wild;
   if (u && s.district) { const D = s.castles[s.district[to]]; if (D && D.owner === u.nation && D.bld?.station) c /= 1 + 0.25 * bl(D, 'station'); } // 역참 있는 우리 도시 땅은 빠름
-  return g ? c * (1 + (0.45 * g.snow + 0.18 * g.wet) * wild) : c; // 풍토: 눈밭·진흙에도 덜 느려짐
+  return (g ? c * (1 + (0.45 * g.snow + 0.18 * g.wet) * wild) : c) * lost; // 풍토: 눈밭·진흙에도 덜 느려짐
 };
+// 길을 고를 때의 값 (카드 「축지법」이면 어디든 평지 값)
+export const wayCost = (s, nation, grid, from, to) => (s.rogue && nation === s.playerId && s.rogue.m?.glide ? 1 : moveCost(grid, from, to));
+// 카드 덕에 이 상대에게 더 주는 피해 (더하는 값): 추격령·매복·천문
+export const cardHit = (s, grid, u, t) => { const m = s.rogue && u.nation === s.playerId ? s.rogue.m : null; if (!m) return 0; const tr = grid.terrain[t.tile]; return (m.chase && (t.routed || t.morale < 60) ? m.chase : 0) + (m.wood && (s.owner[t.tile] === u.nation || tr === T.FOREST || tr === T.HILLS || tr === T.MOUNTAIN) ? m.wood : 0) + (m.sky && (weatherAt(s, grid, t.tile) === 'rain' || weatherAt(s, grid, t.tile) === 'snow') ? m.sky : 0); };
+// 카드 「팔진도」: 우리 도시 땅에 들어온 적은 헤매며 약해짐
+export const mazeOn = (s, u, tile) => !!(s.rogue?.m?.maze && !s.spectator && u.nation !== s.playerId && s.castles[s.district?.[tile]]?.owner === s.playerId && enemy(s, u.nation, s.playerId));
 // 땅, 얕은 바다(뭍에서 3칸)는 누구나 · 깊은 바다는 항구에서 나온 부대만
 const canGo = (grid, t, navy) => grid.passable(t) || grid.water[t] || (navy && grid.sea[t]);
 export const dateOf = (s, startYear = 200) => {
@@ -860,7 +874,7 @@ export function findPath(s, grid, from, to, nation, navy = false, safe = false, 
       const ef = forts && forts.get(nx);
       // 빠른 길로 가되, 목표 바로 옆(싸울 자리)은 땅을 고름 — 물 위에서 싸우면 약하므로 상륙해서 침
       const board = grid.sea[nx] && nx !== to && grid.dist(nx, to) === 1 ? 4 : grid.sea[nx] !== grid.sea[cur] ? 0.5 : 0;
-      const ng = gc + moveCost(grid, cur, nx) + board + (u ? (jam && (jam > 1 || !u.path.length) ? 9 : 2) : 0) + (ef && ef.owner !== nation && nx !== to && fortSeen(s, ef, nation) ? 12 : 0) + (danger ? (danger[nx] ? 8 : 0) + (s.owner[nx] >= 0 && s.owner[nx] !== nation && enemy(s, nation, s.owner[nx]) ? 2 : 0) : 0);
+      const ng = gc + wayCost(s, nation, grid, cur, nx) + board + (u ? (jam && (jam > 1 || !u.path.length) ? 9 : 2) : 0) + (ef && ef.owner !== nation && nx !== to && fortSeen(s, ef, nation) ? 12 : 0) + (danger ? (danger[nx] ? 8 : 0) + (s.owner[nx] >= 0 && s.owner[nx] !== nation && enemy(s, nation, s.owner[nx]) ? 2 : 0) : 0);
       if (mark[nx] !== gen || ng < gS[nx]) {
         mark[nx] = gen; gS[nx] = ng; prev[nx] = cur;
         open.push(ng + grid.dist(nx, to), nx);
@@ -904,7 +918,7 @@ export function sortie(s, grid, castleId, gids, troops, siege = false, toward = 
   if (toward !== null) { const p = findPath(s, grid, c.tile, toward, c.owner, !!c.port)?.[0]; if (p !== undefined && p !== toward && !occ.has(p) && !s.castles.some((x) => x.tile === p)) spot = p; }
   if (spot === undefined) return { ok: false, msg: '성 주변에 나갈 자리가 없습니다.' };
   c.troops -= troops;
-  const u = { id: s.nextUnit++, nation: c.owner, gens: gids, troops, max: troops, morale: Math.min(100, 80 + rm(s, c.owner, 'morale')), tile: spot, path: [], order: null, mp: 0, home: castleId, wait: 0, cd: 0, navy: !!c.port, ships: lv(c, 'shipyard') || undefined, atkB: (hasPolicy(s, c.owner, 'military') ? 1.08 : 1) * (topOf(c, 'barracks') ? 1.08 : 1), dash: topOf(c, 'station') ? s.turn * DAYS + s.day + 10 : undefined, siege: siege || undefined };
+  const u = { id: s.nextUnit++, nation: c.owner, gens: gids, troops, max: troops, morale: Math.min(100, 80 + rm(s, c.owner, 'morale')), tile: spot, path: [], order: null, mp: 0, home: castleId, wait: 0, cd: 0, navy: !!c.port, ships: lv(c, 'shipyard') || undefined, atkB: (hasPolicy(s, c.owner, 'military') ? 1.08 : 1) * (topOf(c, 'barracks') ? 1.08 : 1), dash: topOf(c, 'station') ? s.turn * DAYS + s.day + 10 : undefined, rush: rm(s, c.owner, 'dash') ? s.turn * DAYS + s.day + rm(s, c.owner, 'dash') : undefined, siege: siege || undefined };
   for (const g of gs) { g.castle = null; g.unit = u.id; }
   s.units.push(u);
   return { ok: true, unit: u, msg: `${gs[0].name} 부대 ${fmtTroops(troops)} 출진` };
@@ -916,6 +930,7 @@ export function order(s, grid, u, kind, id) {
   if (tgtTile === undefined || tgtTile === null) return { ok: false, msg: '목표가 없습니다.' };
   const path = findPath(s, grid, u.tile, tgtTile, u.nation, u.navy, !!u.transfer);
   if (!path) return { ok: false, msg: '갈 수 있는 길이 없습니다.' };
+  if (s.rogue && u.nation === s.playerId && (kind === 'castle' || kind === 'unit')) liftEdict(s, kind === 'castle' ? s.castles[id].owner : s.units.find((x) => x.id === id).nation);
   u.order = { kind, id };
   u.path = path;
   u.wait = 0;
@@ -988,8 +1003,8 @@ export function sendFront(s, grid, pid) {
   return n ? { ok: true, msg: `🚚 후방 병력 ${fmtTroops(sum)}이 전선 성 ${to.size}곳으로 떠났습니다` } : { ok: false, msg: '전선으로 보낼 후방 병력이 없습니다.' };
 }
 // 쉬는 부대: 들판에서 명령을 기다리는 부대 (공성·추격 중이거나 군단 부대는 빼고)
-export const idleUnits = (s, grid, pid) => s.units.filter((u) => {
-  if (u.nation !== pid || u.corps || u.scout || u.routed || u.path.length || u.queue?.length || u.order?.kind === 'unit' || u.order?.kind === 'fort') return false;
+export const idleUnits = (s, grid, pid, march = false) => s.units.filter((u) => { // march: 스스로 나아가는 부대(연속 진격)도 셈
+  if (u.nation !== pid || u.corps || u.scout || (u.march && !march) || u.routed || u.path.length || u.queue?.length || u.order?.kind === 'unit' || u.order?.kind === 'fort') return false;
   const c = u.order?.kind === 'castle' ? s.castles[u.order.id] : null;
   return !(c && c.owner !== pid && grid.dist(u.tile, c.tile) <= 1);
 });
@@ -1108,6 +1123,7 @@ export function stepDay(s, grid) {
   s.day += 1;
   encloseLand(s, grid);
   scoutDay(s, grid);
+  marchDay(s, grid);
   s.fx = [];
   s.duels = [];
   dropLeaderless(s, grid);
@@ -1172,7 +1188,8 @@ export function stepDay(s, grid) {
       // 내 성에 들어가면 입성 (병력·장수가 성으로) — 경유지면 지나가기만 함
       if (c && c.owner === u.nation && u.order?.kind === 'castle' && u.order.id === c.id) { if (u.queue?.length) { u.order = null; u.path = []; break; } enter(s, u, c); break; }
       // 통제 구역: 적 부대 옆에 서면 그날은 더 못 감
-      if (grid.nb[nx].some((t) => { const o = occ.get(t); if (o && enemy(s, u.nation, o.nation)) return true; const f = fortAt(s, t); return f && f.kind === 'palisade' && !f.left && enemy(s, u.nation, f.owner); })) { u.mp = 0; break; }
+      const slip = rm(s, u.nation, 'slip'); // 풍 갈래 넉 장: 적 부대 곁을 스쳐 지나감
+      if (grid.nb[nx].some((t) => { const o = occ.get(t); if (!slip && o && enemy(s, u.nation, o.nation)) return true; const f = fortAt(s, t); return f && f.kind === 'palisade' && !f.left && enemy(s, u.nation, f.owner); })) { u.mp = 0; break; }
     }
     if (jam && u.tile === t0 && u.path.length) { u.stuck = (u.stuck || 0) + 1; u.jam = jam.id; } else if (u.stuck) { delete u.stuck; delete u.jam; } // 며칠째 막혀 있나 (알림·할 일에 씀)
   }
@@ -1197,16 +1214,16 @@ export function stepDay(s, grid) {
     const tg = gensOf(s, tgt.gens);
     const tb = (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(ug, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(ug, '산악') : 0)
       + (u.troops < tgt.troops ? t14(ug, '돌격') + rm(s, u.nation, 'under') : u.troops > tgt.troops ? t14(ug, '추격') : 0) /* 돌격: 열세일 때 · 추격: 우세할 때 몰아붙임 */ + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, tgt.tile).snow >= 0.5 ? t14(ug, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(ug, '화공') : 0)
-      + (grid.river[tgt.tile] ? t14(ug, '도하') / 2 : 0)) / (1 - t14(ug, '위압')) / (1 + t14(tg, '매복'));
+      + (grid.river[tgt.tile] ? t14(ug, '도하') / 2 : 0) + (weatherAt(s, grid, tgt.tile) !== 'clear' ? t14(ug, '천기') : 0) + cardHit(s, grid, u, tgt)) * (mazeOn(s, u, u.tile) ? 0.8 : 1) / (1 - t14(ug, '위압')) / (1 + t14(tg, '매복'));
     let dmg = tb * (u.siege ? 0.8 : 1) * u.troops * 0.03 * (a.atk / d.def) * (0.6 + u.morale / 250) / (DEF14[grid.terrain[tgt.tile]] || 1) * rng.range(0.9, 1.1) * sea(u) / sea(tgt) * (u.atkB || 1);
     // 일기토
     maybeDuel(s, u, tgt, rng);
     // 전법: 고유 전법(이름난 장수) 또는 능력 70 이상의 돌격·일제사격·화계 (부대마다 3일에 한 번)
-    let tac = u.cd > 0 ? null : tacticOf(s, u, rng);
+    let tac = u.cd > 0 ? null : tacticOf(s, u, rng, grid, tgt); const veil = rm(s, u.nation, 'veil'); // 림 갈래 넉 장: 간파당하지 않음
     // 간파: 받는 쪽에 지력 높은 장수가 있으면 전법을 꿰뚫어 막기도 함 (지력 차이만큼)
     if (tac) {
       const sage = gensOf(s, tgt.gens).reduce((m, g) => (g.intel > (m?.intel ?? 0) ? g : m), null);
-      if (sage && sage.intel >= 75 && rng() < Math.max(0, (sage.intel - (tac.g.intel || 50)) / 100 + 0.1)) {
+      if (!veil && sage && sage.intel >= 75 && rng() < Math.max(0, (sage.intel - (tac.g.intel || 50)) / 100 + 0.1)) {
         u.cd = 2;
         s.fx.push({ type: 'tactic', tile: tgt.tile, to: u.tile, text: `${sage.name} 간파!`, nation: tgt.nation });
         if (u.nation === s.playerId || tgt.nation === s.playerId) log(s, `🧠 ${sage.name}이(가) ${tac.g.name}의 「${tac.name}」을(를) 간파했습니다!`, 'battle', [u.nation, tgt.nation]);
@@ -1215,14 +1232,15 @@ export function stepDay(s, grid) {
     }
     if (tac) {
       u.cd = tac.unique ? 4 : 3;
-      const fire = tac.kind === 'fire' ? fireMult(s, grid, tgt.tile) * (1 + t14([tac.g], '화공') / 2) : 1;
+      const hot = rm(s, u.nation, 'fire'), fire = tac.kind === 'fire' ? (hot ? Math.max(1, fireMult(s, grid, tgt.tile)) * (1 + hot) : fireMult(s, grid, tgt.tile)) * (1 + t14([tac.g], '화공') / 2) : 1; // 화공대: 비가 와도 타고 더 셈
       if (tac.kind === 'guard') { u.guard = 2; }
       else dmg *= tac.mult * fire;
-      tgt.morale -= tac.morale * (tac.kind === 'scare' ? 1.5 : 1) * (1 - t14(gensOf(s, tgt.gens), '고무'));
-      s.fx.push({ type: 'tactic', tile: u.tile, to: tgt.tile, text: `${tac.g.name} 「${tac.name}」`, nation: u.nation, unique: !!tac.unique });
+      if (tac.kind === 'cheer') for (const o of s.units) if (o.nation === u.nation && grid.dist(o.tile, u.tile) <= 2) o.morale = Math.min(100, o.morale + 15); // 독려: 둘레 우리 부대의 사기를 북돋움
+      tgt.morale -= tac.morale * (veil ? 2 : 1) * (tac.kind === 'scare' ? 1.5 : 1) * (1 - t14(gensOf(s, tgt.gens), '고무'));
+      s.fx.push({ type: 'tactic', tile: u.tile, to: tgt.tile, text: `${tac.g.name} 「${tac.name}」`, nation: u.nation, unique: !!tac.unique, kind: tac.kind });
       if (tac.kind === 'fire') for (const t of grid.nb[tgt.tile]) { const o = occ.get(t); if (o && o !== tgt && enemy(s, u.nation, o.nation)) { const x = dmg * 0.4; o.troops -= x; s.fx.push({ type: 'hit', tile: t, amt: Math.round(x) }); } }
       if (tac.kind === 'shout') for (const o of s.units) if (enemy(s, u.nation, o.nation) && grid.dist(o.tile, u.tile) <= 2) { o.morale -= tac.morale * (1 - t14(gensOf(s, o.gens), '고무')); o.stun = 1; }
-      if (u.nation === s.playerId || tgt.nation === s.playerId) log(s, `🔥 ${tac.g.name}의 「${tac.name}」!${tac.kind === 'guard' ? ' 진을 굳게 쳤습니다' : ` ${leader(s, tgt).name} 부대 ${fmtTroops(Math.round(dmg))} 피해`}`, 'battle', [u.nation, tgt.nation]);
+      if (u.nation === s.playerId || tgt.nation === s.playerId) log(s, `🔥 ${tac.g.name}의 「${tac.name}」!${tac.kind === 'guard' ? ' 진을 굳게 쳤습니다' : tac.kind === 'cheer' ? ' 둘레 부대의 사기가 올랐습니다' : ` ${leader(s, tgt).name} 부대 ${fmtTroops(Math.round(dmg))} 피해`}`, 'battle', [u.nation, tgt.nation]);
     }
     s.fx.push({ type: 'clash', a: u.tile, b: tgt.tile });
     if (!hits.has(tgt)) hits.set(tgt, []);
@@ -1268,7 +1286,7 @@ export function stepDay(s, grid) {
     // 옆에 적 망루가 있으면 (공성 중이 아니면) 먼저 부숨: 화살 맞으며 지나가지 않게
     if (!f && !(u.order?.kind === 'castle' && adj.includes(s.castles[u.order.id]?.tile))) f = (s.forts || []).find((x) => adj.includes(x.tile) && x.kind === 'tower' && enemy(s, u.nation, x.owner));
     if (!f || !enemy(s, u.nation, f.owner)) continue;
-    const dmg = Math.round(u.troops * 0.012 * (unitStats(s, u).atk / 100));
+    const dmg = Math.round(u.troops * 0.012 * (unitStats(s, u).atk / 100) * (1 + 2 * t14(gensOf(s, u.gens), '공병')));
     f.hp -= dmg;
     s.fx.push({ type: 'clash', a: u.tile, b: f.tile }, { type: 'hit', tile: f.tile, amt: dmg, wall: true });
     if (f.hp <= 0 && u.order?.kind === 'fort') { u.order = null; u.path = []; }
@@ -1284,7 +1302,7 @@ export function stepDay(s, grid) {
     const walled = c.dur > 0;
     // 물 위에서 치면 약함 (수군 장수·조선소·수군 육성이 있으면 괜찮음)
     const sea = grid.sea[u.tile] ? (has14(s, u, '수군') ? 1 + t14(gensOf(s, u.gens), '수군') + 0.15 * Math.max(0, (+u.ships || 1) - 1) : u.ships || hasPolicy(s, u.nation, 'navy') ? 1 + 0.15 * Math.max(0, (+u.ships || 1) - 1) : 0.75) : 1;
-    a.atk *= sea;
+    a.atk *= sea * (mazeOn(s, u, u.tile) ? 0.8 : 1);
     // 공성병기: 성벽을 5배로 깎음 (평원 싸움에선 짐이라 −10%)
     const ug = gensOf(s, u.gens);
     // 성을 지키는 장수의 특성: 수성·궁술 방어↑, 철벽 피해↓, 축성 성벽↑ / 공격 쪽 공성은 성벽을 더 깎음
@@ -1296,7 +1314,7 @@ export function stepDay(s, grid) {
     c.troops -= kill;
     (c.hurt ||= {})[u.nation] = (c.hurt[u.nation] || 0) + kill + wall; // 깎은 몫
     meritCredit(s, u, kill);
-    const sback = Math.max(0, c.troops) * 0.012 * (walled ? 1.4 : 1) * (1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall')) * (1 - t14(ug, '노련')) * (u.troops / Math.max(1, siegeSum.get(c) || u.troops));
+    const sback = Math.max(0, c.troops) * 0.012 * (walled ? 1.4 : 1) * (1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall') + (c.troops < siegeSum.get(c) ? rm(s, c.owner, 'under') : 0)) * (1 - t14(ug, '노련')) * (u.troops / Math.max(1, siegeSum.get(c) || u.troops)); // under: 카드 「결사대」
     u.troops -= sback;
     wound(s, grid, u, sback);
     meritCreditCastle(cg, sback);
@@ -1325,7 +1343,7 @@ export function stepDay(s, grid) {
     // 사기 회복: 보급되면 +1, 싸우지 않고 내 땅에서 쉬면 +3, 내 진지 안이면 +6
     const rest = !hits.has(u) && ![...hits.values()].some((l) => l.some((x) => x.u === u)) && !sieges.some(([x]) => x === u);
     const camp = (s.forts || []).some((f) => f.tile === u.tile && f.kind === 'camp' && f.owner === u.nation && !f.left);
-    u.morale = Math.min(100, u.morale + (!rest ? 1 : (camp ? 6 : s.owner[u.tile] === u.nation ? 3 : 1)) + (!camp && campNear(s, grid, u.tile, u.nation) ? 2 : 0) + (rest ? Math.round(t14(gensOf(s, u.gens), '고무') * 6) : 0));
+    u.morale = Math.min(100, u.morale + (!rest ? 1 : (camp ? 6 : s.owner[u.tile] === u.nation ? 3 : 1)) + (!camp && campNear(s, grid, u.tile, u.nation) ? 2 : 0) + (rest ? Math.round(t14(gensOf(s, u.gens), '고무') * 6) : 0) + rm(s, u.nation, 'drum'));
     // 의술: 쉬는 날 다친 병사가 조금씩 돌아옴 (하루에 남은 부상병의 1/4, 적어도 50명)
     if (rest && u.wounded > 0) { const h = Math.min(u.wounded, Math.max(50, u.wounded * 0.25), Math.max(0, (u.max || u.troops) - u.troops)); u.troops += h; u.wounded = Math.max(0, u.wounded - Math.max(h, 50)); }
   }
@@ -1354,14 +1372,16 @@ export function stepDay(s, grid) {
     for (const g of gensOf(s, u.gens)) {
       g.unit = null;
       if (s.nations[u.nation]?.outlaw) { g.status = 'gone'; continue; } // 도적 두목은 사로잡지 않음 (그냥 죽음)
-      if (near && !s.nations[foe.nation]?.outlaw && (!home || rng() < 0.4 + t14(gensOf(s, foe.gens), '추격'))) { g.status = 'prisoner'; g.castle = null; g.captor = foe.nation; g.capTile = u.tile; g.heldAt = null; log(s, `⛓️ ${g.name}이(가) ${s.nations[foe.nation]?.name}에 사로잡혔습니다.`, 'battle', [u.nation, foe.nation]); }
+      if (near && !s.nations[foe.nation]?.outlaw && (!home || rng() < 0.4 + t14(gensOf(s, foe.gens), '추격') + rm(s, foe.nation, 'catch'))) { g.status = 'prisoner'; g.castle = null; g.captor = foe.nation; g.capTile = u.tile; g.heldAt = null; log(s, `⛓️ ${g.name}이(가) ${s.nations[foe.nation]?.name}에 사로잡혔습니다.`, 'battle', [u.nation, foe.nation]); }
       else if (home) { g.castle = home.id; } else { g.status = 'free'; g.nation = null; g.castle = nearestCastle(s, grid, u.tile, foe?.nation ?? -2)?.id ?? 0; }
     }
+    if (u.outlaw && near && (u.max || 0) >= 14000 && !s.nations[foe.nation]?.outlaw && s.items && !String(u.gens[0]).startsWith('boss_') && rng() < 0.35) bossItem(s, foe.nation, null, `${u.outlaw} 두목`, rng); // 큰 도적 떼가 지니던 보물
     if (near && s.nations[foe.nation]?.outlaw) { s.outlawStats = s.outlawStats || { rise: 0, smash: 0, kill: 0 }; s.outlawStats.kill = (s.outlawStats.kill || 0) + 1; outlawGrow(s, foe, Math.round((u.max || u.troops) * 0.3), 15, 2, `${s.nations[u.nation]?.name} 부대를 쳐부수고`, [u.nation]); } // 쓰러뜨린 부대의 흩어진 병사 일부가 도적에 합류
     log(s, `💥 ${whose(s, u)}${gensOf(s, u.gens)[0]?.name} 부대가 전멸했습니다.`, 'battle', [u.nation]);
   }
   s.units = s.units.filter((u) => !u.dead);
   for (const u of s.units) delete u.moot;
+  cardDay(s, grid); itemsDay(s);
   advanceQueues(s, grid);
   dropMoot(s);
   convoysDay(s, grid);
@@ -1371,6 +1391,7 @@ export function stepDay(s, grid) {
   updateSeen(s, grid);
   for (const c of s.castles) c.troops = Math.max(0, Math.round(c.troops));
   rogueDay(s);
+  finalDay(s);
 }
 
 // 대장이 없어진 부대(일기토에서 사로잡힘·죽음)는 흩어져 남은 병사가 가까운 성으로
@@ -1486,7 +1507,7 @@ export function fixCapitals(s, quiet) {
 const tallyUp = (s, k) => { s.tally = s.tally || {}; s.tally[k] = (s.tally[k] || 0) + 1; };
 function capture(s, grid, c, u) {
   if (s.nations[u.nation]?.outlaw) { checkFall(s, outlawSack(s, grid, c, u)); return; } // 도적은 성을 차지하지 않음 — 중립 성이 됨
-  const old = c.owner;
+  const old = c.owner, wasCap = c.capital;
   c.owner = u.nation;
   c.capital = false;
   c.dur = Math.max(c.dur, c.maxDur * 0.3);
@@ -1497,7 +1518,7 @@ function capture(s, grid, c, u) {
   const tiles = c.kind === 'pass' ? [c.tile, ...grid.nb[c.tile]] : districtTiles(s)[c.id];
   for (const t of tiles) if (s.owner[t] === oldO || s.owner[t] === -1) s.owner[t] = u.nation;
   s.owner[c.tile] = u.nation;
-  if (u.nation === s.playerId) { tallyUp(s, 'cap'); s.nations[u.nation].gold += rm(s, u.nation, 'loot'); u.troops += rm(s, u.nation, 'absorb'); }
+  if (u.nation === s.playerId) { tallyUp(s, 'cap'); s.nations[u.nation].gold += rm(s, u.nation, 'loot'); u.troops += rm(s, u.nation, 'absorb'); if (rm(s, u.nation, 'zeal')) { u.morale = 100; u.troops += rm(s, u.nation, 'zeal'); u.rush = s.turn * DAYS + s.day + 5; } }
   s.fx.push({ type: 'capture', tile: c.tile, text: `${c.name} 함락` });
   for (const x of s.units) if (x.siege && x.nation === u.nation && grid.dist(x.tile, c.tile) <= 1) x.siege = undefined; // 공성병기는 함락하면 부서짐
   // 그 성 관할 안의 옛 주인 시설(망루·진지·목책)은 새 주인 것이 됨
@@ -1512,9 +1533,11 @@ function capture(s, grid, c, u) {
     else { g.status = 'prisoner'; g.castle = null; g.captor = u.nation; g.heldAt = c.id; }
   }
   log(s, `🏯 ${s.nations[u.nation].name}의 ${gensOf(s, u.gens)[0]?.name}이(가) ${c.name}${old !== null && old !== -1 ? `(${s.nations[old].name})` : ''}을(를) 함락했습니다!`, 'capture', [u.nation, old]);
+  if (wasCap && old !== null && old >= 0) lootCapital(s, old, u.nation, c); // 도읍의 보물
+  if (old !== null && old >= 0 && !s.castles.some((x) => x.owner === old)) s.nations[old].slain = u.nation; // 무너뜨린 나라 (보물이 그리로 감)
   fixCapitals(s);
   // 이어서 갈 곳(경유지)이 남은 부대는 수비병만 조금 남기고 계속 진군
-  if (u.queue?.length && u.troops > 3000) {
+  if ((u.queue?.length || (u.march && u.nation === s.playerId)) && u.troops > 3000) { // 연속 진격도 같음 (hex14march)
     const keep = Math.max(1000, Math.round(u.troops * 0.2 / 1000) * 1000);
     u.troops -= keep;
     c.troops += keep;
@@ -1613,6 +1636,7 @@ export function endTurn14(s, grid) {
   outlawTurn(s, grid, makeRng(`outlaw:${s.seed}:${s.turn}`));
   for (const c of s.castles) { const over = c.troops - capOf(c, s); if (over > 0) { c.troops -= Math.round(over * 0.15); if (c.owner === s.playerId && over > 5000) log(s, `🏚️ ${c.name}에 병력이 넘쳐(수용 ${fmtTroops(capOf(c, s))}) ${fmtTroops(Math.round(over * 0.15))}이 흩어졌습니다. 남는 병력은 부대로 내보내세요.`, 'info', [c.owner]); } }
   checkRulers(s);
+  if (!s.items) { initItems(s); initBonds(s); } // 보물이 생기기 전의 저장
   setPerks(s, grid);
   buildTurn(s, grid, redistrict);
   if (s.autoBuild && !s.spectator && s.nations[s.playerId]?.alive) { const r = buildAll(s, grid, s.playerId, 12000, 3, (c) => s.units.reduce((a, u) => a + (enemy(s, c.owner, u.nation) && grid.dist(u.tile, c.tile) <= 6 * (grid.k || 1) ? u.troops : 0), 0)); if (r.ok) log(s, r.msg, 'info', [s.playerId]); } // 시설 알아서 짓기
@@ -1621,12 +1645,14 @@ export function endTurn14(s, grid) {
   s.day = 0;
   rollWeather(s, grid);
   eventsTurn(s, grid);
+  finalTurn(s, grid);
   leagueTurn(s, grid);
   guardTurn(s, grid);
   lordTurn(s, grid);
   siegeTurn(s, grid);
   fixCapitals(s);
   rogueTurn(s, grid);
+  affairTurn(s, grid);
   recordTurn(s);
   const alive = s.nations.filter((n) => n.alive && !n.horde);
   const cities = s.castles.filter((c) => c.kind !== 'pass');

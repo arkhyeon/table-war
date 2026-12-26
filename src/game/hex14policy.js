@@ -16,6 +16,8 @@ export const POLICIES = {
 };
 export const POLICY_COST = 20000; // 처음 펼칠 때
 export const POLICY_UPKEEP = 1000; // 순마다 하나당
+export const policyCost = (s, nid) => (rm(s, nid, 'law') ? 0 : POLICY_COST); // 카드 「변법」이면 공짜
+export const policyKeep = (s, nid) => (rm(s, nid, 'law') ? 0 : (s.nations[nid].policies || []).length * POLICY_UPKEEP);
 
 export const hasPolicy = (s, nid, k) => nid !== null && nid !== undefined && nid >= 0 && !!s.nations[nid]?.policies?.includes(k);
 export const policySlots = (s, nid) => { let n = 0, school = 0; for (const c of s.castles) if (c.owner === nid && c.kind !== 'pass') { n++; if ((c.bld?.academy || 0) >= 3) school = 1; } return Math.min(4, 1 + Math.floor(n / 8)) + school + rm(s, nid, 'slot'); }; // 태학(서원 3단계)이 있으면 한 칸 더
@@ -25,8 +27,9 @@ export function adoptPolicy(s, nid, k) {
   n.policies = n.policies || [];
   if (n.policies.includes(k)) return { ok: false, msg: '이미 펼친 정책입니다.' };
   if (n.policies.length >= policySlots(s, nid)) return { ok: false, msg: `정책 칸이 다 찼습니다 (${policySlots(s, nid)}칸, 도시 8곳마다 1칸 더).` };
-  if (n.gold < POLICY_COST) return { ok: false, msg: `금이 모자랍니다 (${fmtGold(POLICY_COST)}).` };
-  n.gold -= POLICY_COST;
+  const cost = policyCost(s, nid);
+  if (n.gold < cost) return { ok: false, msg: `금이 모자랍니다 (${fmtGold(cost)}).` };
+  n.gold -= cost;
   n.policies = [...n.policies, k];
   log(s, `${POLICIES[k].icon} ${n.name}이(가) 「${POLICIES[k].name}」 정책을 펼쳤습니다.`, 'info', [nid]);
   return { ok: true, msg: `「${POLICIES[k].name}」 시행!` };

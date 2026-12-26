@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { rogueChoices, startRogue, FOG_GOAL } from '../game/rogueStart.js';
-import { CARDS, ORIGINS, LEVELS, RUN } from '../game/hex14rogue.js';
+import { CARDS, ORIGINS, SCHOOLS, LEVELS, RUN } from '../game/hex14rogue.js';
 import { loadMeta, cardPool, originPool, maxLevel } from '../game/achievements.js';
 import { portraitURL } from '../game/portrait.js';
 import { tlabel } from '../game/hex14traits.js';
@@ -10,7 +10,7 @@ import { loadSlot, ROGUE } from '../storage.js';
 import { uiConfirm } from '../dialog.js';
 import { pref, setPref } from '../prefs.js';
 import { describe } from './SaveSlots.jsx';
-import { CardIcon, Fame } from './RogueHud.jsx';
+import { CardIcon, CardKind, Fame } from './RogueHud.jsx';
 
 const newSeed = () => Math.random().toString(36).slice(2, 8);
 
@@ -61,7 +61,10 @@ export default function RogueSetup({ onStart, onClose, setBusy, run, onResume })
       </div>
       <details className="rs-book">
         <summary><span>🃏 카드 도감</span><small>{pool.length}/{Object.keys(CARDS).length} · 눌러서 보기</small></summary>
-        <div>{Object.entries(CARDS).map(([id, c]) => { const has = pool.includes(id); return <div key={id} className={'cd-row' + (has ? '' : ' off')}><CardIcon c={has ? c : { icon: '🔒' }} bg={has ? undefined : '#3a342d'} /><span><b>{c.name}<small className="cd-k">{c.cat}</small></b><small>{has ? c.desc : `명성 ${c.fame}에 풀림`}</small></span></div>; })}</div>
+        {Object.entries(SCHOOLS).map(([k, S]) => <div key={k} className="rs-sc">
+          <div className="sc-head"><b style={{ background: S.color }}>{S.name}</b><span>{S.sets.map(([q, nm, ds]) => <small key={q}>{q}장 「{nm}」 {ds}</small>)}</span></div>
+          {Object.entries(CARDS).filter(([, c]) => c.sch === k).sort((x, y) => (x[1].fame || 0) - (y[1].fame || 0)).map(([id, c]) => { const has = pool.includes(id); return <div key={id} className={'cd-row' + (has ? '' : ' off')}><CardIcon c={has ? c : { icon: '🔒' }} bg={has ? undefined : '#3a342d'} /><span><b>{c.name}<CardKind c={c} /></b><small>{has ? c.desc : `명성 ${c.fame}에 풀림`}</small></span></div>; })}
+        </div>)}
       </details>
       <div className="rs-go"><button className="primary" disabled={!ch} onClick={go}>{ch ? fixJosa(`${ch.list[pick].name}(으)로 시작 ▶`) : '준비 중…'}</button></div>
     </div>

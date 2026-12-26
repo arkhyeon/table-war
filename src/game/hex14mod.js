@@ -1,2 +1,2 @@
-// 난세 도전: 고른 카드·지금 닥친 고비의 효과값을 읽음 (플레이어 나라만, 다른 모드에서는 늘 0)
-export const rm = (s, nid, k) => (s.rogue && nid === s.playerId ? (s.rogue.m?.[k] || 0) + (s.rogue.cm?.[k] || 0) : 0);
+// 플레이어 나라에 붙은 효과값: 난세 도전의 카드(m)·지금 닥친 고비(cm), 사건으로 잠깐 얻은 것(s.bm)
+export const rm = (s, nid, k) => (nid !== s.playerId ? 0 : (s.bm?.[k] || 0) + (s.rogue ? (s.rogue.m?.[k] || 0) + (s.rogue.cm?.[k] || 0) : 0));
