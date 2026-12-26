@@ -205,7 +205,7 @@ export function stockOf(s, nid) {
 }
 export function fighters(s, c) {
   const pool = genIdx && genIdx.s === s ? genIdx.m.get(c.id) || [] : Object.values(s.generals);
-  const gs = pool.filter((g) => g.castle === c.id && g.status === 'active');
+  const gs = pool.filter((g) => g.castle === c.id && g.status === 'active' && g.id !== s.final?.lord); // 결전의 성을 맡은 장수는 나가지 않음
   if (gs.length <= 1) return gs;
   const keeper = gs.slice().sort((a, b) => b.pol - a.pol)[0];
   return gs.filter((g) => g !== keeper || g.war + g.lead >= 170).sort((a, b) => b.war * 1.2 + b.lead - b.pol * 0.3 - (a.war * 1.2 + a.lead - a.pol * 0.3));
@@ -338,6 +338,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   // 1) 이미 나간 부대: 약해지면 귀환, 목표가 없어지면 새 목표, 성벽 두꺼운 성 앞이면 공성병기
   for (const u of myUnits) {
     if (u.routed) continue; // 패주 중인 부대는 그대로 물러나게 둠
+    if (u.help && s.turn - u.help <= 3 && u.order?.kind === 'castle' && u.order.id === s.final?.cap) continue; // 도읍을 구하러 가는 부대
     const home = nearestCastle(s, grid, u.tile, nid);
     if ((u.troops < u.max * 0.3 || u.morale < 25) && home) { order(s, grid, u, 'castle', home.id); continue; }
     // 가망 없는 공성은 포기: 그 성으로 가는 우리 부대를 다 합쳐도 수비가 훨씬 세거나, 잔병(1.5천 미만)뿐이면 다른 목표·귀환

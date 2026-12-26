@@ -10,7 +10,7 @@ import { fmtTroops, fmtGold } from './format.js';
 import { fixJosa } from './josa.js';
 import { getScenario } from './scenarios.js';
 import { PLACES, placeExists, placeName } from './places.js';
-import { initGov, govTurn, pactOf, addRel, goldOf, ensureTraits, liftEdict } from './hex14gov.js';
+import { initGov, govTurn, pactOf, addRel, goldOf, ensureTraits, liftEdict, powerOf, foodUse, foodIn } from './hex14gov.js';
 import { buildTurn, lv, bl, topOf, fortsDay, fortAt, fortSeen, campNear, springTrap, setPerks, buildAll } from './hex14build.js';
 import { hasPolicy } from './hex14policy.js';
 import { outlawTurn, outlawDay, outlawSack, outlawGrow } from './hex14outlaw.js';
@@ -21,7 +21,8 @@ import { rm } from './hex14mod.js';
 import { rogueTurn, rogueDay, cardDay, fixRogue } from './hex14rogue.js';
 import { affairTurn } from './hex14affairs.js';
 import { marchDay } from './hex14march.js';
-import { finalTurn, finalDay, capHold } from './hex14final.js';
+import { roomyKeep } from './hex14odds.js';
+import { finalTurn, finalDay, capHold, stages, stand } from './hex14final.js';
 import { initItems, itemsDay, lootCapital, bossItem, bonded, initBonds, BOND } from './hex14items.js';
 import { scoutDay, SCOUT_LIGHT, SCOUT_SPEED } from './hex14scout.js';
 
@@ -977,7 +978,20 @@ export function sendTroops(s, grid, fromId, toId, troops) {
 // 네 순 안에 약조가 끝날 나라 (그 곁의 성은 전선처럼 지킴)
 const soonFoe = (s, pid, o) => o !== null && o >= 0 && o !== pid && (s.pacts || []).some((p) => p.type !== 'vassal' && ((p.a === pid && p.b === o) || (p.b === pid && p.a === o)) && p.until > s.turn && p.until - s.turn <= 4);
 export function planFront(s, grid, pid) {
-  const k = grid.k || 1, mine = s.castles.filter((c) => c.owner === pid && !c.founding);
+  const k = grid.k || 1, mine = s.castles.filter((c) => c.owner === pid && !c.founding), S = pid === s.playerId ? stages(s, grid) : [];
+  // 결전 때: 적의 본진 가까운 성 넷으로 모음. 다른 성에는 지킬 만큼만 남김 (흩어진 병력으로는 본진을 못 뚫음)
+  if (S.length) {
+    const out = [], room = new Map(S.map((c) => [c.id, roomOf(c, s) - (s.convoys || []).filter((v) => v.to === c.id).reduce((a, v) => a + v.troops, 0)]));
+    for (const c of mine.map((c) => [Math.min(...S.map((x) => grid.dist(x.tile, c.tile))), c]).sort((a, b) => a[0] - b[0]).map(([, c]) => c)) {
+      if (S.includes(c) || c.kind === 'pass' || besieged(s, grid, c)) continue;
+      let left = Math.floor((c.troops - Math.max(c.capital ? 5000 : 2000, roomyKeep(s, grid, c))) / 1000) * 1000;
+      for (const to of S.slice().sort((a, b) => grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile))) {
+        const amt = Math.min(left, Math.floor(room.get(to.id) / 1000) * 1000); if (left < 3000 || amt < 2000) continue;
+        out.push({ from: c.id, to: to.id, amt }); room.set(to.id, room.get(to.id) - amt); left -= amt;
+      }
+    }
+    return out;
+  }
   const foes = s.castles.filter((c) => c.owner !== null && c.owner >= 0 && c.owner !== pid && enemy(s, pid, c.owner)), edge = s.castles.filter((c) => soonFoe(s, pid, c.owner)); // edge: 곧 약조가 끝날 나라의 성
   const near = new Map(mine.map((c) => [c.id, Math.min(999, ...foes.map((x) => grid.dist(x.tile, c.tile)))])), eyed = new Set(edge.length ? mine.filter((c) => edge.some((x) => grid.dist(x.tile, c.tile) <= 6 * k)).map((c) => c.id) : []);
   const lead = new Set(Object.values(s.generals).filter((g) => g.nation === pid && g.status === 'active' && (g.unit === null || g.unit === undefined)).map((g) => g.castle));
@@ -1002,7 +1016,7 @@ export function planFront(s, grid, pid) {
 export function sendFront(s, grid, pid) {
   let n = 0, sum = 0; const to = new Set();
   for (const m of planFront(s, grid, pid)) if (sendTroops(s, grid, m.from, m.to, m.amt).ok) { n++; sum += m.amt; to.add(m.to); }
-  return n ? { ok: true, msg: `🚚 후방 병력 ${fmtTroops(sum)}이 ${[...to].slice(0, 3).map((id) => s.castles[id].name).join('·')}${to.size > 3 ? ` 등 ${to.size}곳` : ''}(으)로 떠났습니다` } : { ok: false, msg: '전선으로 보낼 후방 병력이 없습니다.' };
+  return n ? { ok: true, msg: `🚚 ${s.final && stages(s, grid).length ? '병력' : '후방 병력'} ${fmtTroops(sum)}이 ${[...to].slice(0, 3).map((id) => s.castles[id].name).join('·')}${to.size > 3 ? ` 등 ${to.size}곳` : ''}(으)로 떠났습니다` } : { ok: false, msg: '전선으로 보낼 후방 병력이 없습니다.' };
 }
 // 쉬는 부대: 들판에서 명령을 기다리는 부대 (공성·추격 중이거나 군단 부대는 빼고)
 export const idleUnits = (s, grid, pid, march = false) => s.units.filter((u) => { // march: 스스로 나아가는 부대(연속 진격)도 셈
@@ -1309,7 +1323,7 @@ export function stepDay(s, grid) {
     const ug = gensOf(s, u.gens);
     // 성을 지키는 장수의 특성: 수성·궁술 방어↑, 철벽 피해↓, 축성 성벽↑ / 공격 쪽 공성은 성벽을 더 깎음
     const cg = castleGens(s, c);
-    const guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0);
+    const guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0) + stand(s, c);
     const wall = u.troops * 0.004 * (a.atk / 100) * (u.siege ? (weatherAt(s, grid, c.tile) === 'rain' ? 3.5 : 5) : 1) * (1 + t14(ug, '공성') + rm(s, u.nation, 'wall')) / (1 + t14(cg, '철벽'));
     c.dur = Math.max(0, c.dur - wall);
     const kill = u.troops * 0.012 * (a.atk / 100) * (walled ? 0.35 : 1.8) * rng.range(0.9, 1.1) / guardT;
@@ -1638,7 +1652,7 @@ export function endTurn14(s, grid) {
   govTurn(s, grid);
   meritTurn(s);
   outlawTurn(s, grid, makeRng(`outlaw:${s.seed}:${s.turn}`));
-  for (const c of s.castles) { const over = c.troops - capOf(c, s); if (over > 0) { c.troops -= Math.round(over * 0.15); if (c.owner === s.playerId && over > 5000) log(s, `🏚️ ${c.name}에 병력이 넘쳐(수용 ${fmtTroops(capOf(c, s))}) ${fmtTroops(Math.round(over * 0.15))}이 흩어졌습니다. 남는 병력은 부대로 내보내세요.`, 'info', [c.owner]); } }
+  for (const c of s.castles) { const over = c.troops - capOf(c, s); if (over > 0 && !capHold(s, c)) { c.troops -= Math.round(over * 0.15); if (c.owner === s.playerId && over > 5000) log(s, `🏚️ ${c.name}에 병력이 넘쳐(수용 ${fmtTroops(capOf(c, s))}) ${fmtTroops(Math.round(over * 0.15))}이 흩어졌습니다. 남는 병력은 부대로 내보내세요.`, 'info', [c.owner]); } }
   checkRulers(s);
   if (!s.items) { initItems(s); initBonds(s); } // 보물이 생기기 전의 저장
   setPerks(s, grid);
@@ -1687,6 +1701,23 @@ export function draftAgainPlan(s) {
   const list = Object.entries(p.m).map(([id, amt]) => { const c = s.castles[id]; return { c, amt: c?.owner === n.id ? Math.min(amt, draftLeft14(s, c), Math.max(0, Math.floor(c.pop - (c.pop0 || c.pop) * 0.3) * 1000)) : 0 }; }).filter((x) => x.amt >= 1000);
   const cost = list.reduce((a, x) => a + x.amt * draftCost(x.c, s), 0), k = Math.min(1, n.gold / Math.max(1, cost));
   return list.map((x) => ({ ...x, amt: Math.floor((x.amt * k) / 1000) * 1000 })).filter((x) => x.amt > 0);
+}
+// 전선 징병: 금이 넉넉할 때, 적과 가까운 성 여덟 곳까지 한꺼번에 (장수가 있는 성 먼저, 결전 때는 결전지 먼저). 금 5만·인구 4할은 남기고, 늘어난 입으로도 수확 때까지 병량이 버틸 만큼만
+export function draftFrontPlan(s, grid) {
+  const pid = s.playerId, n = s.nations[pid], k = grid.k || 1; if (n.gold < 150000) return [];
+  const foes = s.castles.filter((c) => c.owner !== null && c.owner >= 0 && c.owner !== pid && enemy(s, pid, c.owner)); if (!foes.length) return [];
+  const S = stages(s, grid), lead = new Set(Object.values(s.generals).filter((g) => g.nation === pid && g.status === 'active' && g.unit == null).map((g) => g.castle));
+  const L = s.castles.filter((c) => c.owner === pid && c.kind !== 'pass' && !c.founding && !besieged(s, grid, c)).map((c) => [S.includes(c) ? -99 : Math.min(...foes.map((x) => grid.dist(x.tile, c.tile))) + (lead.has(c.id) ? 0 : 8 * k), c]).filter(([d]) => d <= 14 * k).sort((a, b) => a[0] - b[0]).slice(0, 8);
+  const now = powerOf(s, pid), use = foodUse(s, pid), wait = (((21 - (s.turn - 1)) % 36) + 36) % 36 || 36; let gold = n.gold - 50000, men = use > 0 ? Math.max(0, (n.food / (wait + 1) + foodIn(s, pid)) / (use / Math.max(1, now)) - now) : 1e9; const out = [];
+  for (const [, c] of L) {
+    const amt = Math.floor(Math.min(gold / draftCost(c, s), men, draftLeft14(s, c), (c.pop - (c.pop0 || c.pop) * 0.4) * 1000, roomOf(c, s)) / 1000) * 1000; if (amt < 2000) continue;
+    out.push({ c, amt }); gold -= amt * draftCost(c, s); men -= amt;
+  }
+  return out;
+}
+export function draftFront(s, grid) {
+  let sum = 0, gold = 0, n = 0; for (const { c, amt } of draftFrontPlan(s, grid)) if (draft14(s, c.id, amt).ok) { n++; sum += amt; gold += amt * draftCost(c, s); }
+  return n ? { ok: true, msg: `💂 전선 ${n}개 성에서 ${fmtTroops(sum)} 징병 (금 -${fmtGold(gold)})` } : { ok: false, msg: '지금은 더 뽑을 수 없습니다.' };
 }
 export function draftAgain(s) {
   const p = s.nations[s.playerId].draftPlan, list = draftAgainPlan(s);

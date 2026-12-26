@@ -6,6 +6,7 @@ import { isOutlaw } from './hex14outlaw.js';
 import { pathDays } from './hex14reach.js';
 import { t14, castleGens } from './hex14traits.js';
 import { rm } from './hex14mod.js';
+import { stand } from './hex14final.js';
 import { bl, lv, topOf } from './hex14build.js';
 import { ROLES, jobGen } from './hex14gov.js';
 import { hasPolicy } from './hex14policy.js';
@@ -31,7 +32,7 @@ export function knownGuard(s, grid, c, pid = s.playerId) {
 }
 // 성 하나를 부대 여럿이 함께 칠 때: 하루씩 깎아 봄 → 빼앗는 데 걸리는 날(못 뺏으면 null)과 잃는 병사
 export function siegeSim(s, grid, us, c, K, max = 45) {
-  const cg = K.sure ? castleGens(s, c) : [], guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0), iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall'), under = rm(s, c.owner, 'under');
+  const cg = K.sure ? castleGens(s, c) : [], guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0) + stand(s, c), iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall'), under = rm(s, c.owner, 'under');
   const wet = weatherAt(s, grid, c.tile) === 'rain', L = us.map((u) => { const gs = gensOf(s, u.gens); return { n: u.troops, a: (unitStats(s, u).atk / 100) * afloat(s, grid, u), w: (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: 1 - t14(gs, '노련'), from: u.from || 0 }; });
   const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
   while (day < max && T0 > 0) {

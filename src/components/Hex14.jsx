@@ -15,7 +15,7 @@ import { pickCard, rerollCard, runEnd, earlyOk, callLast, CRISES } from '../game
 import { settle } from '../game/achievements.js';
 import HexTour from './HexTour.jsx';
 import { versionText } from '../version.js';
-import { metNations, roomOf, findPath, buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, noteDraft, draftAgain, draftAgainPlan, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, siegeCost, capOf, convoyDays, besieged, draftLeft14, planFront, sendFront, idleUnits, sendHome, fogOn, troopsHidden, sightOf, siegeStuck, sideName, moveCost, DEF14 } from '../game/hex14.js';
+import { metNations, roomOf, findPath, buildGrid, stepDay, endTurn14, sortie, order, commandCap, gensOf, unitStats, nearestCastle, draft14, noteDraft, draftAgain, draftAgainPlan, draftFront, draftFrontPlan, draftMax14, draftCost, DAYS, dateOf, TERRAIN_NAME, castleIncome, landShare, enemy, districtTiles, queueOrder, orderNew, sendTroops, absDay, splitUnit, splitAll, buildSiege, summonGeneral, siegeCost, capOf, convoyDays, besieged, draftLeft14, planFront, sendFront, idleUnits, sendHome, fogOn, troopsHidden, sightOf, siegeStuck, sideName, moveCost, DEF14 } from '../game/hex14.js';
 import { aiTurn14, STRATS, warmAI } from '../game/hex14ai.js';
 import { muteAll, sfx, setMood, holdSfx, setScene, setAmbient, heat, musicOnce, uiSfx } from '../audio.js';
 import { cueOf } from '../audio/cue.js';
@@ -43,7 +43,7 @@ import { AffairCard, Boons } from './AffairCard.jsx';
 import FinalHud from './FinalHud.jsx';
 import WinPath from './WinPath.jsx';
 import { bossNeed } from '../game/hex14boss.js';
-import { shut } from '../game/hex14final.js';
+import { shut, stages } from '../game/hex14final.js';
 import Assault from './Assault.jsx';
 import { setMarch, planGens, sendFrontAll } from '../game/hex14march.js';
 import { ITEMS, itemName, itemText, itemsOf, moveItem, brosOf } from '../game/hex14items.js';
@@ -1704,6 +1704,7 @@ ${what}
   // 후방 병력을 전선으로: 적과 먼 성에 남는 병력을 한 번에
   const frontPlan = useMemo(() => (game.spectator ? [] : planFront(game, grid, pid)), [calmGame, grid, pid]); // eslint-disable-line react-hooks/exhaustive-deps
   const genPlan = useMemo(() => (game.spectator ? [] : planGens(game, grid)), [calmGame, grid, pid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gather = useMemo(() => { if (game.spectator || !game.final) return null; const L = stages(game, grid); return L.length ? { goal: game.castles[game.final.cap].name, at: L.map((c) => c.name).join('·') } : null; }, [calmGame, grid, pid]); // eslint-disable-line react-hooks/exhaustive-deps -- 결전 때 병력을 모을 우리 성들 (하루가 흐르는 동안 결전이 끝나도 버티게, 필요한 이름을 여기서 다 뽑아 둠)
   // ── 할 일 목록: 지금 손봐야 할 것을 모음 (대신 해 주지 않음 — 누르면 그곳으로, 버튼은 사람이 누를 때만) ──
   const focusTile = (t) => glideTo(t);
   const tipC = useRef(null), scoutC = useRef(null); // 추천은 길을 다 훑어야 해서 하루에 한 번만 셈
@@ -1806,7 +1807,7 @@ ${what}
     if (offerG.length >= 3) out.push({ id: 'offers', sev: 'todo', icon: '✨', title: `새 특성을 고를 장수 ${offerG.length}명`, sub: offerG.slice(0, 5).map((x) => x.name).join(' · ') + (offerG.length > 5 ? ' …' : ''), act: { label: '고르기', primary: true, tip: '한 명씩 이어서 고르거나, 창에서 모두 맡길 수 있습니다', fn: () => { setOfferPick(null); setOfferGid(offerG[0].id); } } });
     else for (const o of g.traitOffers || []) { const gg = g.generals[o.gid]; if (gg && gg.status === 'active' && gg.nation === pid && !out.some((x) => x.id === 'offer' + o.gid)) out.push({ id: 'offer' + o.gid, sev: 'todo', icon: '✨', title: `${gg.name} 공적 — 새 특성 고르기`, sub: offerOpts(o).map((x) => (x[2] ? `${x[0]}${['', 'Ⅰ', 'Ⅱ', 'Ⅲ'][x[1]]}↑` : traitName(x))).join(' · '), act: { label: '고르기', primary: true, fn: () => { setOfferPick(null); setOfferGid(o.gid); } } }); }
     // 귀띔: 금이 석 순 치 넘게 놀고 있으면 — 적과 가까운 성에서 징병하거나, 벌이가 좋은 성에 시장 짓기
-    if (!playing && me.gold >= Math.max(20000, inc * 3) && !out.some((x) => x.id === 'food' || /^(peace|gift)/.test(x.id))) { // 병량·정전에 쓸 금이면 권하지 않음
+    if (!playing && me.gold >= Math.max(20000, inc * 3) && (me.gold >= 300000 || !out.some((x) => x.id === 'food' || /^(peace|gift)/.test(x.id)))) { // 병량·정전에 쓸 금이면 권하지 않음 (아주 넉넉하면 권함)
       const foe = g.castles.filter((c) => c.owner !== pid && c.owner !== null && enemy(g, pid, c.owner)), near = new Map(mine.map((c) => [c.id, foe.reduce((m, f) => Math.min(m, grid.dist(f.tile, c.tile)), 999)]));
       const nOf = (c) => Math.floor(Math.min(draftMax14(g, c), roomOf(c, g)) / 1000) * 1000, A = mine.filter((c) => nOf(c) >= 3000 && (mine.length === 1 || (c.troops + nOf(c)) * 1.5 >= (threats.get(c.id) || []).reduce((s, u) => s + u.troops, 0)) /* 뽑아도 못 지킬 성은 빼고 (마지막 성이면 끝까지) */).sort((x, y) => near.get(x.id) - near.get(y.id))[0];
       let g0 = me.gold - 10000; const pl = runLeft(g) >= 10 ? buildPlan(g, grid, pid, (x) => (threats.get(x.id) || []).reduce((a, u) => a + u.troops, 0)).filter((p) => g0 >= p.cost && (g0 -= p.cost, true)) : [], B = pl[0]?.c, c = A || B;
@@ -2271,9 +2272,9 @@ ${what}
                 const idle = idleUnits(game, grid, pid);
                 const list = [
                   me.alive && game.castles.filter((c) => c.owner === pid).length >= 3 && <button key="assault" className="qa" disabled={playing} title="이길 만한 적 성마다 부대를 짝지어 한꺼번에 내보냅니다. 버거운 성은 여럿이 함께 칩니다. 어디로 얼마나 가는지 먼저 보여 드려요" onClick={() => setAssaultOpen(true)}>🔥 총공격<small>이길 만한 성을 한꺼번에</small></button>,
-                  frontPlan.length + genPlan.length > 0 && <button key="front" className="qa" disabled={playing} title="적 성과 6칸보다 먼 내 성에서 2천(도읍 5천)씩만 남기고 나머지 병력을 가까운 전선 성으로 보냅니다. 장수가 모자란 전선 성에는 후방의 쉬는 맹장도 함께 보냅니다" onClick={() => act((s) => sendFrontAll(s, grid))}>🚚 후방에서 전선으로<small>{[frontPlan.length ? `병력 ${fmtTroops(frontPlan.reduce((a, m) => a + m.amt, 0))}` : '', genPlan.length ? `장수 ${genPlan.length}명` : ''].filter(Boolean).join(' · ')}</small></button>,
+                  frontPlan.length + genPlan.length > 0 && <button key="front" className="qa" disabled={playing} title={gather ? `결전의 성 ${gather.goal}까지 걸어서 가까운 우리 성(${gather.at})으로 병력과 장수를 모읍니다. 다른 성에는 지킬 만큼만 남기고, 들판에서 쉬는 부대도 함께 모입니다` : '적 성과 6칸보다 먼 내 성에서 2천(도읍 5천)씩만 남기고 나머지 병력을 가까운 전선 성으로 보냅니다. 장수가 모자란 전선 성에는 후방의 쉬는 맹장도 함께 보냅니다'} onClick={() => act((s) => sendFrontAll(s, grid))}>🚚 {gather ? '결전지로 모으기' : '후방에서 전선으로'}<small>{[frontPlan.length ? `병력 ${fmtTroops(frontPlan.reduce((a, m) => a + m.amt, 0))}` : '', genPlan.length ? `장수 ${genPlan.length}명` : ''].filter(Boolean).join(' · ')}</small></button>,
                   idle.length > 0 && <button key="home" className="qa" disabled={playing} title="들판에서 명령을 기다리는 부대가 저마다 가까운 내 성으로 돌아갑니다" onClick={() => act((s) => sendHome(s, grid, pid))}>🏠 쉬는 부대 성으로<small>{idle.length}곳 · {fmtTroops(idle.reduce((a, u) => a + u.troops, 0))}</small></button>,
-                  (() => { const pl = draftAgainPlan(game), sum = pl.reduce((a, x) => a + x.amt, 0), done = me.draftPlan?.turn === game.turn; return (sum > 0 || done) && <button key="draft" className="qa" disabled={playing || !sum} title="지난번에 징병한 성들에서 같은 수만큼 한 번에 다시 뽑습니다. 금이 모자라면 같은 비율로 줄이고, 인구는 처음의 30%를 남깁니다" onClick={() => act((s) => draftAgain(s))}>💂 지난번처럼 징병<small>{sum ? `${pl.length}개 성 ${fmtTroops(sum)} · 금 ${fmtGold(pl.reduce((a, x) => a + x.amt * draftCost(x.c, game), 0))}` : done ? '이번 순엔 했음' : me.draftPlan ? '금·인구 모자람' : '먼저 성에서 징병'}</small></button>; })(),
+                  (() => { const pl = draftAgainPlan(game), sum = pl.reduce((a, x) => a + x.amt, 0), done = me.draftPlan?.turn === game.turn, fr = draftFrontPlan(game, grid), fs = fr.reduce((a, x) => a + x.amt, 0); if (fs >= Math.max(10000, sum * 2)) return <button key="draftf" className="qa" disabled={playing} title="금이 넉넉할 때, 적과 가까운 성 여덟 곳까지 한 번에 징병합니다. 금 5만과 인구 4할은 남기고, 수확 때까지 병량이 버틸 만큼만 뽑습니다" onClick={() => act((s) => draftFront(s, grid))}>💂 전선에서 징병<small>{fr.length}개 성 {fmtTroops(fs)} · 금 {fmtGold(fr.reduce((a, x) => a + x.amt * draftCost(x.c, game), 0))}</small></button>; return (sum > 0 || done) && <button key="draft" className="qa" disabled={playing || !sum} title="지난번에 징병한 성들에서 같은 수만큼 한 번에 다시 뽑습니다. 금이 모자라면 같은 비율로 줄이고, 인구는 처음의 30%를 남깁니다" onClick={() => act((s) => draftAgain(s))}>💂 지난번처럼 징병<small>{sum ? `${pl.length}개 성 ${fmtTroops(sum)} · 금 ${fmtGold(pl.reduce((a, x) => a + x.amt * draftCost(x.c, game), 0))}` : done ? '이번 순엔 했음' : me.draftPlan ? '금·인구 모자람' : '먼저 성에서 징병'}</small></button>; })(),
                 ].filter(Boolean);
                 return list.length > 0 && <><div className="sec-h">⚡ 빠른 작업</div><div className="qa-grid">{list}</div></>; // 지금 쓸 수 있는 것만 보여 줌
               })()}
@@ -2532,7 +2533,7 @@ ${what}
                 <li>🚚 세력 창의 「후방에서 전선으로」를 누르면 적과 먼 성의 남는 병력과 쉬고 있는 맹장이 가까운 전선 성으로 한꺼번에 떠납니다.</li>
                 <li>🔥 총공격(성이 셋 이상이면 세력 창): 이길 만한 적 성마다 부대를 짝지어 보여 주고 한 번에 내보냅니다. 한 부대로 버거운 성은 둘셋이 함께 쳐요(합동). 빼고 싶은 줄은 눌러서 끄세요.</li>
                 <li>🔁 연속 진격: 부대나 출진 창에서 켜면, 성을 빼앗은 뒤 지킬 병사를 남기고 승산이 「유리」한 다음 성으로 스스로 나아갑니다. 지치거나 칠 곳이 없으면 가까운 성으로 돌아와요. 손수 내린 명령이 늘 먼저입니다.</li>
-                <li>👑 천하 결전(긴 판): 18순이 지나 우리와 속국이 도시 절반(힘이 크게 앞서면 셋 가운데 하나)을 넘기고, 힘도 나머지 모두를 합친 것보다 세지면 남은 나라가 맹주 아래 뭉칩니다. 2순 뒤부터 18순 동안 한꺼번에 맞서고, <b>맹주의 도읍</b>(멀면 전선 가까운 본진)을 빼앗으면 모두 항복해 천하통일이에요. 👑가 붙은 붉은 고리로 보여요. 우리와 정전·동맹을 맺은 나라는 끼지 않지만, 힘이 우리 절반을 넘는 큰 나라는 약조를 깨고 나섭니다. 새 게임 옵션에서 끌 수 있어요.</li>
+                <li>👑 천하 결전(긴 판): 18순이 지나 우리와 속국이 도시 절반(힘이 크게 앞서면 셋 가운데 하나)을 넘기고, 힘도 나머지 모두를 합친 것보다 세지면 남은 나라가 맹주 아래 뭉칩니다. 한 해가 지난 뒤에는 우리 도시만으로 넷 가운데 하나만 쥐어도, 둘째 나라보다 1.7배 넘게 세고 나머지를 합친 힘의 60%가 되면 옵니다 (세력 탭의 「이기는 길」에 지금 어디까지 왔는지 나와요). 2순 뒤부터 18순 동안 한꺼번에 맞서고, <b>맹주의 도읍</b>(멀면 전선 가까운 본진)을 빼앗으면 모두 항복해 천하통일이에요. 👑가 붙은 붉은 고리로 보여요. 우리와 정전·동맹을 맺은 나라는 끼지 않지만, 힘이 우리 절반을 넘는 큰 나라는 약조를 깨고 나섭니다. 새 게임 옵션에서 끌 수 있어요.</li>
                 <li>🎁 보물: 도읍을 빼앗거나, 보물을 지닌 장수나 이름난 적장을 쓰러뜨리면 얻습니다. 지닌 장수의 능력치와 특성이 올라요. 인재 창에서 다른 장수에게 줄 수 있습니다.</li>
                 <li>🤝 의형제: 한 부대에서 오래 함께 싸운 장수들은 의형제가 됩니다(셋까지). 같은 부대면 공격·방어 +8%.</li>
                 <li>📜 사건: 떠돌이 의원, 유민, 옛 무덤 같은 일이 가끔 찾아옵니다. 그 순이 끝나기 전에 고르세요. 미뤄 두면 할 일 목록에 남고, 끝까지 고르지 않으면 그냥 지나갑니다. 얻은 효과가 얼마나 남았는지는 세력 창에 나와요.</li>
@@ -2595,7 +2596,7 @@ ${what}
     <div className={'h14' + (sheet ? ' sheet-open' : '')} style={{ '--sheet-h': `${sheetH}vh` }}>
       <div className={'topbar h14-top' + (moreOpen ? ' more-open' : '')}>
         <b className="tb-nation" title={me.name}><span className="chip" style={{ background: me.color }} /> <span className="tb-nname" style={{ borderBottom: `2px solid ${me.color}` }}>{me.name}</span></b>
-        <div className="tb-stats" title={`금 ${fmtGold(me.gold)} · 병량 ${fmtTroops(food)}`}>
+        <div className={'tb-stats' + ((n) => (n >= 17 ? ' tight tight2' : n >= 13 ? ' tight' : ''))(`${fmtGold(short(me.gold))}${fmtGold(short(inc))}${fmtTroops(food)}${myCities}`.length)} title={`금 ${fmtGold(me.gold)} · 병량 ${fmtTroops(food)}`}>
           {(() => { const [y, ...rest] = dateOf(game, startYear).split(' '); return <span className="pill"><span className="tb-cal">📅 </span><span className="tb-year">{y} </span>{rest.join(' ')} <span className="lbl-long">{game.day + 1}일</span><span className="tb-wic" title={wxText}> {wxText.split(' ')[0]}</span></span>; })()}
           {(() => { const [ic, ...rest] = wxText.split(' '); return <span className="pill tb-weather" title={`${wxText} — 지금 화면 가운데 땅의 날씨예요. 날씨는 지역마다 다릅니다(위도·계절). 눈이 쌓이면 이동이 느리고 남의 땅에서 추위에 병사를 잃지만 강이 얼어 그냥 건넙니다 · 비: 땅이 질척하고 강이 불어남, 불·화살·공성병기 약함 · 바람: 불 강함`}>{ic}<span className="tb-wtx"> {rest.join(' ')}</span></span>; })()}
           <span className="pill">💰 {fmtGold(short(me.gold))} <small style={{ color: inc < 0 ? 'var(--danger)' : 'var(--ok)' }}>{inc >= 0 ? '+' : ''}{fmtGold(short(inc))}</small></span>

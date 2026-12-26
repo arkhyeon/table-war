@@ -51,7 +51,7 @@ export function scoreOf(s) {
     add(`일기토 ${s.tally?.duel || 0}승`, (s.tally?.duel || 0) * 20);
     add('천하통일', w && !s.over.boss ? 1500 : 0);
     add('천하 제패', w && s.over.boss ? 1200 : 0);
-    add('천하 결전 승리', w && s.finalWon ? 500 : 0);
+    add('결전 승리', w && s.finalWon ? 500 : 0);
     add(s.over?.even ? '맞수 격파' : '토벌 성공', w && s.over.boss ? 300 : 0);
     add(`${s.turn}순 만에`, w ? Math.max(0, 400 - s.turn) * 4 : 0);
   }

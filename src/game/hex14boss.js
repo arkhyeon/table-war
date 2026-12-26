@@ -7,11 +7,12 @@
 import { log, roomOf, besieged } from './hex14.js';
 import { powerOf, pactOf, makePact, relOf, addRel, bordering } from './hex14gov.js';
 import { lordOf, vassalsOf, absorb } from './hex14vassal.js';
-import { FINAL_CALL, FINAL_LEN, bloc, blocPower, goalOfHead, king, names, own, tell, cut } from './hex14final.js';
+import { FINAL_CALL, FINAL_LEN, bloc, blocPower, goalOfHead, roads, setLord, spill, relief, king, names, own, tell, cut } from './hex14final.js';
 import { fmtTroops } from './format.js';
 
 export const BOSS_FROM = 30, BOSS_REST = 12, BOSS_LOST = 18;
-const REACH = 11, EVEN = 0.85; // REACH: 이보다 먼 성은 반년 안에 빼앗기 어려움 · EVEN: 힘이 이만큼은 되면 맞수
+const REACH = 11; // 이보다 먼 성은 반년 안에 빼앗기 어려움
+export const EVEN = 0.85, DUO = 0.5; // EVEN: 힘이 이만큼은 되면 맞수 · DUO: 도와줄 이웃이 하나도 없으면(천하가 둘로 갈림) 이만큼만 돼도 둘이서 겨룸
 export const WEAK = 0.15; // 힘이 이만큼도 안 되면 아무도 맹주로 받들지 않음
 const cityAll = (s) => s.castles.filter((c) => c.kind !== 'pass').length;
 export const bossNeed = (s) => Math.max(5, Math.min(10, Math.round(cityAll(s) * 0.04))); // 맹주로 불리려면 있어야 할 도시 수
@@ -29,6 +30,8 @@ export function aidOf(s, allies, k = 1) {
   return L.map(([id, v]) => [id, Math.floor((v * f) / 500) * 500]).filter(([, v]) => v >= 1000);
 }
 const sumOf = (L) => L.reduce((a, [, v]) => a + v, 0);
+// 그 나라를 함께 칠 만한 이웃들
+export const palsFor = (s, grid, id, L) => L.filter((n) => n.id !== id && relOf(s, s.playerId, n.id) >= 10 && !(pactOf(s, id, n.id) && relOf(s, id, n.id) >= 60) && (bordering(s, grid, n.id, id) || bordering(s, grid, n.id, s.playerId))).map((n) => n.id);
 // 지금 칠 만한 나라 (없으면 null)
 export function bossPick(s, grid) {
   if (ownN(s) < bossNeed(s)) return null;
@@ -36,8 +39,8 @@ export function bossPick(s, grid) {
   for (const x of L) {
     if (x.p < L[0].p * 0.7 || x.p < mine * 0.6) break; // 우리보다 한참 작은 나라를 「천하의 맞수」라 하지 않음
     const g = goalOfHead(s, grid, x.id, REACH); if (!g?.ok || g.d > REACH * (grid.k || 1)) continue;
-    const even = mine >= x.p * EVEN, allies = even ? [] : L.filter((n) => n.id !== x.id && relOf(s, s.playerId, n.id) >= 10 && !(pactOf(s, x.id, n.id) && relOf(s, x.id, n.id) >= 60) && (bordering(s, grid, n.id, x.id) || bordering(s, grid, n.id, s.playerId))).map((n) => n.id);
-    if (!even && !allies.length) continue;
+    let even = mine >= x.p * EVEN; const allies = even ? [] : palsFor(s, grid, x.id, L);
+    if (!even && !allies.length) { if (mine < x.p * DUO) continue; even = true; }
     return { boss: x.id, cap: g.c.id, hq: g.hq, even, allies, share: Math.round((x.p / all) * 100), aid: sumOf(aidOf(s, allies)) };
   }
   return null;
@@ -85,7 +88,8 @@ function fortify(s, grid, k) {
 // 원군이 우리 전선 성에 닿음 (보낸 나라의 큰 성에서 빠짐)
 function sendAid(s, grid, k) {
   const f = s.final, goal = s.castles[f.cap], L = aidOf(s, f.allies, k); let sum = 0;
-  const to = s.castles.filter((c) => c.owner === s.playerId && c.kind !== 'pass' && !c.founding && !besieged(s, grid, c)).sort((a, b) => grid.dist(a.tile, goal.tile) - grid.dist(b.tile, goal.tile)).slice(0, 4); if (!to.length) return null;
+  const to = s.castles.filter((c) => c.owner === s.playerId && c.kind !== 'pass' && !c.founding && !besieged(s, grid, c)).sort((a, b) => grid.dist(a.tile, goal.tile) - grid.dist(b.tile, goal.tile)).slice(0, 8); if (!to.length) return null;
+  to.splice(0, to.length, ...roads(s, grid, to, goal, 8).slice(0, 4).map(([, c]) => c)); // 걸어서 가까운 성부터
   for (const [id, v] of L) { let left = v; for (const c of s.castles.filter((q) => q.owner === id && q.troops > 4000).sort((a, b) => b.troops - a.troops)) { if (left <= 0) break; const x = Math.min(left, c.troops - 3000); c.troops -= x; left -= x; } sum += v - left; }
   const at = []; let left = sum; for (const [i, c] of to.entries()) { if (left <= 0) break; const x = i === to.length - 1 ? left : Math.min(left, Math.max(0, roomOf(c, s))); if (x < 500) continue; c.troops += x; left -= x; at.push(c.name); }
   return sum ? { sum, at, from: L.map(([id]) => id) } : null;
@@ -105,10 +109,11 @@ export function bossTurn(s, grid) {
   if (!f.even && !f.allies.length) return quit(s, '🕊️ 연합이 흩어짐', '함께 싸울 나라가 남지 않았습니다.');
   if (f.stage === 'call') {
     if (s.turn < f.at) return;
-    f.stage = 'war'; bind(s, grid); const a = sendAid(s, grid, 1); fortify(s, grid, f.even ? 0.3 : 0.22);
-    tell(s, '🔥 결전의 날', `${a ? `${names(s, a.from)}이(가) 보낸 원군 ${fmtTroops(a.sum)}이 ${a.at.join('·')}에 닿았습니다. ` : ''}${f.even ? `${B.name}이(가) 온 힘을 다해 쳐들어옵니다.` : `온 연합이 ${B.name}을(를) 향해 깃발을 올렸습니다.`} ${FINAL_LEN}순 안에 ${s.castles[f.cap].name}을(를) 빼앗으세요!`, { faces: [king(s, f.head)].filter(Boolean), tile: s.castles[f.cap].tile, big: '결전의 날', bigSub: `${B.name}과(와) 천하를 걸고` }, 'bad');
+    f.stage = 'war'; bind(s, grid); const a = sendAid(s, grid, 1); fortify(s, grid, f.even ? 0.3 : 0.22); const g = setLord(s);
+    tell(s, '🔥 결전의 날', `${a ? `${names(s, a.from)}이(가) 보낸 원군 ${fmtTroops(a.sum)}이 ${a.at.join('·')}에 닿았습니다. ` : ''}${f.even ? `${B.name}이(가) 온 힘을 다해 쳐들어옵니다.` : `온 연합이 ${B.name}을(를) 향해 깃발을 올렸습니다.`}${g ? ` ${s.castles[f.cap].name}은(는) ${g.name}이(가) 지킵니다.` : ''} ${FINAL_LEN}순 안에 ${s.castles[f.cap].name}을(를) 빼앗으세요!`, { faces: [king(s, f.head)].filter(Boolean), tile: s.castles[f.cap].tile, big: '결전의 날', bigSub: `${B.name}과(와) 천하를 걸고` }, 'bad');
     return;
   }
+  setLord(s); spill(s, grid); if (s.turn < f.until) relief(s, grid);
   // 여섯 순마다: 그 사이 우리가 성을 빼앗았으면 원군이 더 옴
   if ((s.turn - f.at) % 6 === 0 && s.turn < f.until && f.allies.length) {
     const a = f.took > (f.tookAt || 0) ? sendAid(s, grid, 0.6) : null; f.tookAt = f.took;

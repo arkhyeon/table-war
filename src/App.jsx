@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useRef, useState } from 'react';
 import Setup from './components/Setup.jsx';
 import Hex14 from './components/Hex14.jsx';
 import TouchTips from './components/TouchTips.jsx';
@@ -22,7 +22,28 @@ const shouldAutoResume = () => {
   return n <= 2;
 };
 
-export default function App() {
+// 화면을 그리다 뜻밖의 오류가 나도 까만 화면으로 멈추지 않게: 저장된 데서 바로 이어 하도록 안내
+class Oops extends Component {
+  constructor(p) { super(p); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  componentDidCatch(err) { console.error(err); }
+  render() {
+    const { err } = this.state; if (!err) return this.props.children; const on = !!ss.get(PLAYING) && !!playingSave();
+    return (
+      <div className="boot-loading oops">
+        <b>⚠️ 화면에 문제가 생겼어요</b>
+        <small className="muted">{on ? '하던 판은 저장되어 있어요. 눌러서 바로 이어 하세요.' : '저장된 판은 그대로 있어요. 다시 열어 주세요.'}</small>
+        <button className="primary" onClick={() => location.reload()}>{on ? '▶ 이어서 하기' : '다시 열기'}</button>
+        {on && <button onClick={() => { ss.del(PLAYING); location.reload(); }}>처음 화면으로</button>}
+        <small className="muted oops-m">{String(err?.message || err).slice(0, 140)}</small>
+      </div>
+    );
+  }
+}
+
+export default function Root() { return <Oops><App /></Oops>; }
+
+function App() {
   const [session, setSession] = useState(null); // { world, scn }
   const [game, setGame] = useState(null);
   const [again, setAgain] = useState(false); // 결산에서 「한 판 더」

@@ -472,6 +472,7 @@ button.ord-row:hover:not(:disabled) { background: var(--panel2); }
 /* 게임 시작·지도 그리기 로딩 화면 */
 .boot-loading { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: radial-gradient(circle at 50% 40%, #1f2a3a, #0c1016 70%); color: var(--text); font-size: 16px; text-align: center; padding: 20px; }
 .boot-loading .spinner { width: 46px; height: 46px; }
+.boot-loading.oops { padding: 24px 32px; } .boot-loading.oops b { font-size: 19px; } .boot-loading.oops button { width: 100%; max-width: 280px; min-height: 48px; margin-top: 6px; } .boot-loading.oops .oops-m { margin-top: 14px; font-size: 11px; opacity: .6; max-width: 300px; }
 /* 장수 특성 꼬리표 */
 .traits { display: inline-flex; gap: 3px; flex-wrap: wrap; margin-left: 5px; vertical-align: middle; }
 .stats > .traits { margin-left: 6px; }
@@ -920,6 +921,8 @@ button { touch-action: manipulation; }
 @media (max-width: 760px) {
   .h14 .h14-top { padding: 3px 3px 3px 8px; }
   .h14-top .tb-stats .pill { font-size: 12.5px; padding: 4px 5px; } .h14-top .tb-stats .pill small { font-size: 11.5px; } .h14-top .tb-stats { gap: 2px; mask-image: none; -webkit-mask-image: none; }
+  /* 나라가 커져 금·병량 자릿수가 늘면 칸을 조금 좁힘 (성 수가 화면 밖으로 잘리지 않게) */
+  .h14-top .tb-stats.tight .pill { padding: 4px 3px; font-size: 12px; gap: 2px; } .h14-top .tb-stats.tight .pill small { font-size: 11px; } .h14-top .tb-stats.tight2 .tb-wic { display: none; }
   .h14-top .tb-nation { max-width: 56px; }
   .h14-top .tb-more { width: 38px; height: 38px; font-size: 20px; }
   .h14-top.more-open .tb-btns { display: grid; grid-template-columns: 1fr 1fr; width: min(340px, calc(100vw - 12px)); gap: 6px; padding: 8px; }

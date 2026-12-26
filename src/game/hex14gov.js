@@ -622,7 +622,7 @@ function diplomacyTurn(s, rng, grid) {
   if (me !== null && s.nations[me]?.alive) {
     const pp = powerOf(s, me);
     for (const n of alive) {
-      if (n.id === me || pactOf(s, n.id, me) || powerOf(s, n.id) * 2 > pp || rng() > 0.05 || !bordering(s, grid, n.id, me)) continue; // 맞닿은 약소국만
+      if (n.id === me || s.final?.ids?.includes(n.id) || pactOf(s, n.id, me) || powerOf(s, n.id) * 2 > pp || rng() > 0.05 || !bordering(s, grid, n.id, me)) continue; // 맞닿은 약소국만
       const pay = Math.min(20000, Math.round(n.gold * 0.15 / 1000) * 1000);
       if (pay >= 2000) {
         n.gold -= pay; s.nations[me].gold += pay; addRel(s, n.id, me, 6);
