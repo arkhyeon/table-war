@@ -52,7 +52,7 @@ export function expand(k, v, imp = false) {
     case 'border-radius': { const b = box4(v.split('/')[0]); return o([['border-top-left-radius', b[0]], ['border-top-right-radius', b[1]], ['border-bottom-right-radius', b[2]], ['border-bottom-left-radius', b[3]]]); }
     case 'background': {
       const cols = [], img = [];
-      for (const l of splitTop(v, ',')) { if (/gradient\(/.test(l)) img.push(l.match(/[a-z-]*gradient\((?:[^()]|\([^()]*\))*\)/)?.[0] || l); else cols.push(l); }
+      for (const l of splitTop(v, ',')) { if (/gradient\(/.test(l)) img.push(l.match(/[a-z-]*gradient\((?:[^()]|\([^()]*\))*\)/)?.[0] || l); else cols.push(l.trim() === 'none' ? 'transparent' : l); }
       return o([['background-image', img.join(', ') || 'none'], ['background-color', cols.pop() || 'transparent']]);
     }
     case 'flex': {

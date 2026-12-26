@@ -2,7 +2,8 @@
 // 공동 방어: 서로 칠 수 없고, 한쪽 성이 공격받으면 다른 쪽이 그 나라와 함께 싸움. 1등 힘의 60%를 넘는 나라와 속국은 못 맺고, 한 나라가 둘까지
 // 플레이어도 의무가 있음: 6순 안에 그 나라를 치러 나가지 않으면 깨지고 우호가 크게 떨어짐 (그 나라와 약조 중이면 의무 없음)
 import { fixJosa } from './josa.js';
-import { log, enemy, sortie, order, commandCap, districtTiles } from './hex14.js';
+import { fmtTroops } from './format.js';
+import { log, enemy, sortie, order, commandCap, districtTiles, sendTroops } from './hex14.js';
 import { powerOf, pactOf, addRel, bordering } from './hex14gov.js';
 import { lordOf, vassalsOf } from './hex14vassal.js';
 
@@ -92,6 +93,30 @@ const cedeOf = (s, grid, lord) => {
   const seat = Object.values(s.generals).find((g) => g.nation === me && g.ruler)?.castle;
   return s.castles.filter((c) => c.owner === me && c.kind !== 'pass' && !c.founding && c.id !== seat && !c.capital).map((c) => [c, Math.min(...theirs.map((x) => grid.dist(x.tile, c.tile)))]).sort((a, b) => a[1] - b[1])[0]?.[0] || null;
 };
+// 속국 관계가 깨지면 종주국이 18순 동안 우리를 먼저 노림
+export function lordAngry(s, lord) { const n = s.nations[lord]; s.lordWar = { lord, until: s.turn + 18 }; n.strat = 'blitz'; n.focus = s.playerId; n.stratAt = s.turn; }
+// 종주국도 눈이 있음: 속국인 우리가 그 성 옆에 대군을 세워 두면 수비를 늘리고 물리라고 함. 다음 순에도 그대로면 관계를 끝내고 싸움
+// (대군을 옆에 세워 놓고 독립하자마자 성을 거저 얻던 것을 막음)
+function lordWatch(s, grid, p) {
+  const me = s.playerId, k = grid.k || 1, L = p.a, hot = [], ev = (title, text, tile) => (s.eventsQ = s.eventsQ || []).push({ title, text: fixJosa(text), nations: [L], tile });
+  for (const c of s.castles) {
+    if (c.owner !== L || s.units.some((u) => u.nation !== me && enemy(s, L, u.nation) && grid.dist(u.tile, c.tile) <= 5 * k)) continue; // 적을 함께 막는 중이면 봐줌
+    const sum = s.units.filter((u) => u.nation === me && !u.path.length && !u.transfer && !u.scout && grid.dist(u.tile, c.tile) <= 3 * k).reduce((a, u) => a + u.troops, 0);
+    if (sum >= Math.max(5000, c.troops * 0.5)) hot.push([c, sum]);
+  }
+  if (!hot.length) { p.wary = 0; return false; }
+  const [c, sum] = hot.sort((a, b) => b[1] - a[1])[0], name = s.nations[L].name;
+  if (p.wary && s.turn > p.wary) {
+    s.pacts = s.pacts.filter((x) => x !== p); addRel(s, me, L, -30); lordAngry(s, L);
+    log(s, `⚔️ ${name}이(가) ${c.name} 옆의 우리 군사를 두고 볼 수 없다며 속국 관계를 끝냈습니다!`, 'diplo', [me, L]);
+    ev('종주국과 전쟁', `${name}이(가) ${c.name} 옆의 우리 군사를 반역으로 보고 속국 관계를 끝냈습니다. 이제 서로 칠 수 있습니다.`, c.tile); return true;
+  }
+  if (p.wary) return false;
+  p.wary = s.turn; let want = sum * 1.3 - c.troops, sent = 0;
+  for (const d of s.castles.filter((x) => x.owner === L && x !== c && x.troops >= 7000).sort((a, b) => grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile)).slice(0, 3)) { if (want < 1000 || grid.dist(d.tile, c.tile) > 20 * k) break; const q = Math.min(want, d.troops * 0.5); if (sendTroops(s, grid, d.id, c.id, q).ok) { want -= q; sent += q; } }
+  log(s, `👁 ${name}이(가) ${c.name} 옆의 우리 군사를 의심합니다.`, 'diplo', [me, L]);
+  ev('종주국의 경고', `${name}이(가) ${c.name} 옆에 선 우리 군사(${fmtTroops(sum)})를 의심합니다.${sent ? ` ${c.name}에 구원병을 보냈습니다.` : ''} 다음 순까지 세 칸 밖으로 물리지 않으면 속국 관계를 끝내겠다고 합니다.`, c.tile); return false;
+}
 export function lordTurn(s, grid) {
   if (s.spectator || s.over) return;
   const me = s.playerId, w = s.lordWar;
@@ -101,6 +126,7 @@ export function lordTurn(s, grid) {
     else { n.strat = 'blitz'; n.focus = me; }
   }
   const p = (s.pacts || []).find((x) => x.type === 'vassal' && x.b === me);
+  if (p && lordWatch(s, grid, p)) return;
   if (!p || s.inbox?.length || s.turn - (p.since ?? 0) < 9 || s.turn < (p.nextAsk || 0) || cities(s, me) < 4) return;
   const r = powerOf(s, me) / Math.max(1, powerOf(s, p.a));
   if (r < 0.6 || r > 1.3) return;
@@ -118,8 +144,7 @@ export function answerLord(s, q, yes) {
   if (!yes) {
     s.pacts = s.pacts.filter((x) => x !== p);
     addRel(s, me, q.from, -30);
-    s.lordWar = { lord: q.from, until: s.turn + 18 };
-    lord.strat = 'blitz'; lord.focus = me; lord.stratAt = s.turn;
+    lordAngry(s, q.from);
     log(s, `⚔️ ${lord.name}의 요구를 거절했습니다. 속국 관계가 끝나고 전쟁이 시작됩니다!`, 'diplo', [me, q.from]);
     return;
   }

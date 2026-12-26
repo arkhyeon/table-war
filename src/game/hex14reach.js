@@ -16,6 +16,7 @@ function stopper(s, grid, u, see) {
 // 정해진 길을 다 가는 데 걸리는 날. 적 성·부대·시설이 목표면 바로 옆 칸까지 (거기서 싸움)
 export function pathDays(s, grid, u, path = u.path) {
   if (!path.length) return 0;
+  if (u.fresh && path.length > 1 && !unitAt(s).has(path[0])) return pathDays(s, grid, { ...u, fresh: false, tile: path[0] }, path.slice(1)); // 아직 성 안: 가는 쪽 문 앞에서 떠남 (sortie의 toward와 같게)
   const S = begin(s, u), stop = stopper(s, grid, u, () => true), last = path[path.length - 1], occ = unitAt(s).get(last), c = s.castles.find((x) => x.tile === last), f = fortAt(s, last);
   const foe = (occ && occ.nation !== u.nation) || (c && c.owner !== u.nation) || (f && f.owner !== u.nation), hit = foe ? path.findIndex((t) => grid.dist(t, last) <= 1) : -1, n = !foe ? path.length : grid.dist(u.tile, last) <= 1 ? 0 : hit + 1;
   let at = S, cur = u.tile;

@@ -35,7 +35,7 @@ function scouted(s, grid) {
   const my = s.castles.filter((c) => c.owner === s.playerId).map((c) => c.tile), far = (t) => Math.min(...my.map((m) => grid.dist(m, t)));
   const near = s.castles.filter((c) => c.owner !== s.playerId && c.kind !== 'pass').map((c) => far(c.tile)).sort((a, b) => a - b).slice(0, 3), R = Math.min(near[near.length - 1] ?? 0, 13 * grid.k) + 2;
   for (let i = 0; i < grid.N; i++) if (!s.seen[i] && far(i) <= R) s.seen[i] = 1;
-  for (const c of s.castles) if (c.owner !== s.playerId && s.seen[c.tile]) s.intel[c.id] = [Math.round(c.troops), s.turn];
+  for (const c of s.castles) if (c.owner !== s.playerId && s.seen[c.tile]) s.intel[c.id] = [Math.round(c.troops), s.turn, Math.round(c.dur)];
   updateSeen(s, grid); // 살펴 둔 땅의 주인은 이미 아는 나라
 }
 

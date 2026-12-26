@@ -4,8 +4,9 @@ import { gfx } from '../gfx.js';
 import { SELF, ensure, parseTransform, parseShadow } from './node.js';
 import { view, color, len } from './css.js';
 import { boxes } from './layout.js';
-import { fontOf, fnt, gw, graphemes } from './text.js';
+import { fontOf, fnt, gw, graphemes, fontStr } from './text.js';
 import { drawFx, fxActive, shake } from './fx.js';
+import { drawHero } from './hero.js';
 import { onPortrait, portraitImage } from '../game/portrait.js';
 
 onPortrait(() => { SELF.dirtyPaint = true; SELF.onDirty(); });
@@ -59,7 +60,7 @@ export const rectM = (M, x, y, w, h) => { const xs = [], ys = []; for (const [a,
 function visit(n, ctx, ent, al, gray) {
   const c = n.cs, pb = n.pb, abs = c.pos === 'absolute' || c.pos === 'fixed', P = pb ? (n.anon ? pb.Mi : pb.Mi) : [1, 0, 0, 1, 0, 0]; let clip = pb ? pb.Ci : null; if (c.pos === 'fixed') clip = null;
   const mo = motion(n, now); let x = n.x + mo.dx, y = n.y + mo.dy;
-  if (c.pos === 'sticky') { let s = pb, ox = 0, oy = 0; while (s && !/auto|scroll/.test(s.cs.oy)) { ox += s.x; oy += s.y; s = s.pb; } if (s) { const top = y + oy - s.sy, H = s.h - s.cs.bw[0] - s.cs.bw[2]; if (typeof c.bottom !== 'string') { const lim = H - R(s.cs.p[2], 0) - R(c.bottom, H) - n.h - R(c.m[2], 0) + s.cs.bw[0], over = top - lim; if (over > 0) y -= Math.min(over, Math.max(0, y - R(pb.cs.p[0], 0))); } if (typeof c.top !== 'string') { const lim = R(s.cs.p[0], 0) + R(c.top, H) + s.cs.bw[0], un = lim - top; if (un > 0) y += Math.min(un, Math.max(0, pb.h - n.h - y)); } } }
+  if (c.pos === 'sticky') { let s = pb, ox = 0, oy = 0; while (s && !/auto|scroll/.test(s.cs.oy)) { ox += s.x; oy += s.y; s = s.pb; } if (s) { const top = y + oy - s.sy, H = s.h - s.cs.bw[0] - s.cs.bw[2]; if (typeof c.bottom !== 'string') { const lim = H - R(s.cs.p[2], 0) - R(c.bottom, H) - n.h - R(c.m[2], 0) + s.cs.bw[0], over = top - lim; if (over > 0) y -= Math.min(over, Math.max(0, y - R(pb.cs.p[0], 0))); } if (typeof c.top !== 'string') { const lim = R(s.cs.p[0], 0) + R(c.top, H) + s.cs.bw[0], un = lim - top; if (un > 0) y += Math.min(un, Math.max(0, (pb === s ? Math.max(pb.h, pb.chh || 0) : pb.h) - n.h - y)); } } }
   let M = tr(P, x, y); if (mo.M) { const a = n.w / 2, b = n.h / 2; M = tr(mul(tr(M, a, b), mo.M), -a, -b); }
   n.M = M; al *= mo.op; if (c.filter) gray = c.filter.bright > 1 ? c.filter.bright : c.filter.gray || gray; if (mo.br > 1) gray = mo.br;
   const zed = c.z != null && (c.pos !== 'static' || n.flexd), real = zed || c.op < 1 || mo.op < 1 || mo.M || c.pos === 'fixed' || c.pos === 'sticky', posd = c.pos !== 'static' || real;
@@ -101,7 +102,7 @@ function box(M, x, y, w, h, c, mo, C, al, gray, edge) {
   if (sh) for (const s of sh) if (!s.inset && s.col[3]) G.add(M, x, y, w, h, 3, s.col, al, { uv: [s.blur, s.spread, s.x, s.y], r }, C, gray);
   const same = bw[0] === bw[1] && bw[1] === bw[2] && bw[2] === bw[3], sc = same && c.bc[0].join() === c.bc[1].join() && c.bc[1].join() === c.bc[2].join() && c.bc[2].join() === c.bc[3].join(), B = same && sc ? bw[0] : 0;
   const sk = c.skin; let done = false;
-  if (sk) { const m = sk.startsWith('panel') ? 6 : sk === 'gold' || sk === 'gold-shine' ? 7 : 8; if (m === 7 || bg[3] > 0) { G.add(M, x, y, w, h, m, m === 7 ? [bg[0], bg[1], bg[2], 1] : bg, al, { r, bw: Math.max(1, bw[0] || 1), col2: B ? c.bc[0] : [120, 104, 78, 0.55], sf: sk === 'panel' ? 1 : sk === 'gold-shine' && !view.reduce && gfx().on.ui ? 1 : 0, uv: [(x + M[4]) * 0.001, 0, 0, 0] }, C, gray); done = true; if (sk === 'gold-shine' && !view.reduce && gfx().on.ui) SELF.moving = SELF.moving || 'slow'; } }
+  if (sk) { const m = sk.startsWith('panel') ? 6 : sk === 'gold' || sk === 'gold-shine' ? 7 : sk === 'art' ? 14 : sk === 'seal' ? 15 : 8, live = !view.reduce && gfx().on.ui, glow = live && (sk === 'gold-shine' || sk === 'art' || sk === 'seal'); if (m === 7 || bg[3] > 0) { G.add(M, x, y, w, h, m, m === 7 ? [bg[0], bg[1], bg[2], 1] : bg, al, { r, bw: Math.max(1, bw[0] || 1), col2: B ? c.bc[0] : [120, 104, 78, 0.55], sf: sk === 'panel' || glow ? 1 : 0, uv: [(x + M[4]) * (sk === 'art' ? 0.07 : 0.001), 0, 0, 0] }, C, gray); done = true; if (glow) SELF.moving = SELF.moving || 'slow'; } }
   if (!done) {
     if (bg[3] > 0 || B) G.add(M, x, y, w, h, 0, bg, al, { r, bw: c.grads ? 0 : B, col2: B ? c.bc[0] : null, sf: c.dash ? 1 : 0 }, C, gray);
     if (c.grads && !c.bgt) for (let i = c.grads.length - 1; i >= 0; i--) { const g = c.grads[i]; G.add(M, x, y, w, h, g.kind === 'linear' ? 4 : 5, [255, 255, 255, 1], al, { r, bw: i === 0 ? B : 0, col2: B ? c.bc[0] : null, uv: g.kind === 'linear' ? [Math.sin(g.ang), -Math.cos(g.ang), G.rampOf(g), 0] : [g.at[0], g.at[1], G.rampOf(g), 0] }, C, gray); }
@@ -119,7 +120,7 @@ export function text(M, x, y, g, xs, f, col, al, C, gray, tsh, tn) {
       G.add(M, px + e.ox / sc, py + e.oy / sc, e.w / sc, e.h / sc, 1, mono ? cc : tn ? tn(xs[i]) : e.ic ? iconTint(cc) : cc, a, { uv: [e.u0, e.v0, e.u1, e.v1], tex: e.p, sf: e.color && !mono ? 1 : 0 }, C, gray);
     }
   };
-  if (tsh) for (let i = tsh.length - 1; i >= 0; i--) { const s = tsh[i]; if (!s.blur) put(s.x, s.y, s.col, al, true); else { const b = s.blur * 0.38; for (let k = 0; k < 10; k++) { const t = k * 2.4, q = b * Math.sqrt((k + 0.5) / 10) * 1.5; put(s.x + Math.cos(t) * q, s.y + Math.sin(t) * q, s.col, al * 0.2, true); } } }
+  if (tsh) for (let i = tsh.length - 1; i >= 0; i--) { const s = tsh[i]; if (!s.blur) put(s.x, s.y, s.col, al, true); else for (let k = 0; k < g.length; k++) { const e = g[k] !== ' ' && G.soft(f, g[k], s.blur); if (e) G.add(M, x + xs[k] + s.x + e.ox, y + s.y + e.oy, e.w, e.h, 1, s.col, al, { uv: e.uv, tex: e.p }, C, gray); } }
   put(0, 0, col, al, false);
 }
 export const line = (M, s, x, y, fs, fw, col, al, o = {}) => { const f = fontOf(fs, fw, false, o.ff), g = graphemes(s), xs = []; let w = 0; for (const q of g) { xs.push(w); w += gw(f, q) + (o.sp || 0); } text(M, o.mid ? x - w / 2 : x, y, g, xs, f, col, al, o.C || null, 0, o.sh); return w; };
@@ -131,11 +132,15 @@ function svg(x, w, h, n) {
   const go = (e, inh) => {
     if (!e.tag || e.off || e.cs?.display === 'none') return; const a = e.attrs, c = e.cs || {}, g = (p, q, d) => { const v = e.styleObj?.[q] ?? c[p] ?? a[q] ?? inh[q] ?? d; return v; };
     const s = { fill: g('fill', 'fill', '#000'), stroke: g('stroke', 'stroke', 'none'), strokeWidth: a.strokeWidth ?? e.styleObj?.strokeWidth ?? inh.strokeWidth ?? 1, op: (inh.op ?? 1) * (a.opacity ?? c.op ?? 1), dash: a.strokeDasharray ?? inh.dash, ve: a.vectorEffect ?? inh.ve };
-    if (e.tag === 'g' || e.tag === 'svg') { for (const q of e.children) go(q, e.tag === 'svg' ? { ...s, op: 1, fill: a.fill ?? '#000' } : s); return; }
+    if (e.tag === 'g' || e.tag === 'svg') { const m = e.tag === 'g' && /translate\(\s*([-\d.e]+)[\s,]+([-\d.e]+)/.exec(a.transform || ''), cp = e.tag === 'g' && /url\(#(.+?)\)/.exec(a.clipPath || ''); if (m || cp) x.save(); if (m) x.translate(+m[1], +m[2]); if (cp) { const q = n.querySelectorAll('#' + cp[1])[0]?.children[0]; if (q?.attrs?.d) x.clip(new Path2D(q.attrs.d)); } for (const q of e.children) go(q, e.tag === 'svg' ? { ...s, op: 1, fill: a.fill ?? '#000' } : s); if (m || cp) x.restore(); return; }
+    if (e.tag === 'text') { // 글: 테두리를 먼저, 글자를 위에
+      x.globalAlpha = s.op; x.font = fontStr(+a.fontSize || 12, +a.fontWeight || 400, false, a.fontFamily === 'title'); x.textAlign = a.textAnchor === 'middle' ? 'center' : 'left'; const tx = +a.x || 0, ty = (+a.y || 0) + (+a.dy || 0), T0 = e.textContent, q = (v) => { const z = color(v, c.color); return `rgba(${z[0]},${z[1]},${z[2]},${z[3]})`; };
+      if (s.stroke !== 'none') { x.lineJoin = 'round'; x.setLineDash([]); x.strokeStyle = q(s.stroke); x.lineWidth = +s.strokeWidth; x.strokeText(T0, tx, ty); } x.fillStyle = q(s.fill); x.fillText(T0, tx, ty); return;
+    }
     let p = null; const v = (q) => +a[q] || 0;
     if (e.tag === 'path') p = new Path2D(a.d); else { p = new Path2D(); if (e.tag === 'line') { p.moveTo(v('x1'), v('y1')); p.lineTo(v('x2'), v('y2')); } else if (e.tag === 'rect') p.rect(v('x'), v('y'), v('width'), v('height')); else if (e.tag === 'circle') p.arc(v('cx'), v('cy'), v('r'), 0, 7); else if (/^poly/.test(e.tag)) { String(a.points).trim().split(/\s+/).forEach((q, i) => { const [X, Y] = q.split(',').map(Number); if (i) p.lineTo(X, Y); else p.moveTo(X, Y); }); if (e.tag === 'polygon') p.closePath(); } else return; }
     x.globalAlpha = s.op; const css = (q) => { const z = color(q, c.color); return `rgba(${z[0]},${z[1]},${z[2]},${z[3]})`; };
-    if (s.fill !== 'none') { x.fillStyle = css(s.fill); x.fill(p); }
+    if (s.fill !== 'none') { x.fillStyle = css(s.fill); x.fill(p, a.fillRule === 'evenodd' ? 'evenodd' : 'nonzero'); }
     if (s.stroke !== 'none') { x.strokeStyle = css(s.stroke); x.lineJoin = a.strokeLinejoin || 'round'; const f = s.ve === 'non-scaling-stroke' ? G.dpr / (st ? Math.sqrt(kx * ky) : k) : 1; x.setLineDash(s.dash ? String(s.dash).split(/[\s,]+/).map((q) => +q * f) : []); if (st) { const T = x.getTransform(), P2 = new Path2D(); P2.addPath(p, T); x.setTransform(1, 0, 0, 1, 0, 0); x.lineWidth = parseFloat(s.strokeWidth) * G.dpr; x.setLineDash(s.dash ? String(s.dash).split(/[\s,]+/).map((q) => +q * G.dpr) : []); x.stroke(P2); x.setTransform(T); } else { x.lineWidth = parseFloat(s.strokeWidth) * f; x.stroke(p); } }
   };
   go(n, {});
@@ -173,6 +178,7 @@ export function paint(g) {
     if (n.tag === 'img') { const s = n.attrs.src, im = s && img(s); box(M, 0, 0, n.w, n.h, c, d.mo, C, d.al, d.gray); if (im) { const k = view.dpr * Math.max(1, Math.min(2, Math.ceil(Math.hypot(M[0], M[1]) - 0.05))), W = n.w * k, H = n.h * k, e = g.image(`${s.length}:${s.slice(-160)}|${Math.round(W)}|${Math.round(H)}`, im, W, H, c.fit === 'cover'); if (e) g.add(M, 0, 0, n.w, n.h, 2, [255, 255, 255, 1], d.al, { uv: [e.u0, e.v0, e.u1, e.v1], r: c.round ? c.br.map((v) => Math.min(R(v, n.w), n.w / 2)) : null, bw: c.bw[0], col2: c.bc[0] }, C, d.gray); } continue; }
     if (n.tag === 'svg') { box(M, 0, 0, n.w, n.h, c, d.mo, C, d.al, d.gray); const key = 'svg' + (n.sid = n.sid || ++sid), o = g.imgs.get(key); if (o && n.svgP !== SELF.pass) o.stale = true; n.svgP = SELF.pass; const e = g.image(key, (x, w, h) => svg(x, w, h, n), n.w * view.dpr, n.h * view.dpr); if (e) g.add(M, 0, 0, n.w, n.h, 2, [255, 255, 255, 1], d.al, { uv: [e.u0, e.v0, e.u1, e.v1] }, C, d.gray); continue; }
     if (n.tag === 'input' || n.tag === 'select') { field(n, { ...d, M }); if (n.focused && !n.edit) ring(n, M, C, d.al); continue; }
+    if (c.skin === 'hero') { const live = !view.reduce && gfx().on.ui; drawHero(g, M[4], M[5], n.w, n.h, c.bg, d.al, C, t, live); if (live) SELF.moving = SELF.moving || 'slow'; continue; }
     if (c.bg[3] || d.mo.bg[3] || c.grads || d.mo.sh || c.bw[0] || c.bw[1] || c.bw[2] || c.bw[3] || c.skin) box(M, 0, 0, n.w, n.h, c, d.mo, C, d.al, d.gray);
     if (n.focused && SELF.keyFocus) ring(n, M, C, d.al);
   }

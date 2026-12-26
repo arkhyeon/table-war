@@ -8,7 +8,7 @@ const N = (v, b) => { const r = R(v, b ?? 0); return typeof r === 'number' ? r :
 const isPos = (c) => c.pos === 'absolute' || c.pos === 'fixed';
 const BLOCK = /^(block|flex|grid|table|list-item)$/;
 const blockish = (d) => (d === 'inline-flex' ? 'flex' : d === 'inline-grid' ? 'grid' : d === 'inline-block' || d === 'inline' || /^table-/.test(d) ? 'block' : d);
-let abs = new Set();
+let abs = new Set(), rolled = new Set();
 const hor = (c) => c.bw[1] + c.bw[3] + N(c.p[1]) + N(c.p[3]);
 // 이름 없는 상자: 줄글 묶음
 const anon = (par, kids) => { const a = new Node('#anon'); a.anon = true; a.parent = par; a.kids = kids; a.cs = par.cs._anon || (par.cs._anon = { ...base(par.cs) }); return a; };
@@ -68,7 +68,7 @@ function inlineItems(n) {
 const items = (n) => (n._ip === SELF.pass ? n._it : ((n._ip = SELF.pass), (n._it = inlineItems(n))));
 // 두 조각 사이에서 줄을 바꿔도 되는가
 const brk = (a, b) => {
-  if (a.t === 'g' && b.t === 'g') { if (a.nw && b.nw) return false; return canBreak(a.g, b.g, b.cs.wb); }
+  if (a.t === 'g' && b.t === 'g') { if ((a.nw && b.nw) || (a.sp && b.g === '·')) return false; return canBreak(a.g, b.g, b.cs.wb); } // 가운뎃점으로 줄을 시작하지 않게
   if (b.t === 'g' && b.sp) return false;
   const nw = (x) => (x.t === 'g' ? x.nw : x.cs.ws === 'nowrap'); return !(nw(a) && nw(b));
 };
@@ -150,7 +150,7 @@ export function lay(n, aw, o = {}) {
   // 단추: 높이가 남으면 글을 세로 가운데로
   if (n.tag === 'button' && (B.kind === 'inline' || B.kind === 'block') && h - ev > ch + 0.01) { const d = (h - ev - ch) / 2; if (n.frags) shiftFrags(n, 0, d); else for (const k of B.items) k.y += d; if (n.base != null) n.base += d; }
   n.h = h; n.cw = cwid + N(c.p[1], aw) + N(c.p[3], aw); n.chh = ch + N(c.p[0], aw) + N(c.p[2], aw); n.aw = aw;
-  if (c.clip) { const [mx, my] = n.maxScroll(); if (n.sx > mx) n.sx = mx; if (n.sy > my) n.sy = my; }
+  if (c.clip && (n.sx || n.sy)) rolled.add(n); // 굴린 만큼은 배치가 다 끝난 뒤에 맞춤: 한 번에 여러 번 재는데(먼저 제 키로, 다음에 줄여서) 도중에 맞추면 굴린 자리가 0으로 돌아갔음
 }
 const baseIn = (c) => { const f = fnt(c); return (c.lh - f.asc - f.desc) / 2 + f.asc; };
 const shiftFrags = (n, dx, dy) => { const seen = new Set(); for (const f of n.frags) { if (f.k === 'box') { f.n.x += dx; f.n.y += dy; } else { f.x += dx; f.y += dy; if (f.k === 'bg' && !seen.has(f.n)) { seen.add(f.n); f.n.x += dx; f.n.y += dy; } } } };
@@ -194,7 +194,10 @@ function layInline(n, iw, px, py) {
     if (it.sp && !line.some((z) => z.t === 'g' || z.t === 'box') && lines.length && !lines.at(-1).hard && c.ws !== 'pre-wrap') { prev = it; continue; }
     line.push(it); w += it.w;
     if (solid) prev = it;
-    if (!it.sp && w > iw + 0.01 && lastB > 0) { const rest = line.splice(lastB); push(line, false); line = rest; w -= wB; lastB = -1; }
+    if (!it.sp && w > iw + 0.01) {
+      if (lastB > 0) { const rest = line.splice(lastB); push(line, false); line = rest; w -= wB; lastB = -1; }
+      else if (it.t === 'g' && it.cs.wb === 'keep-all' && line.length > 1) { const q = line[line.length - 2]; if (q.t === 'g' && !q.nw && canBreak(q.g, it.g, 'normal')) { push(line.splice(0, line.length - 1), false); w = it.w; } } // 줄보다 긴 낱말
+    }
   }
   if (line.some((z) => z.t !== 'abs') || !lines.length || (lines.at(-1).hard && line.length)) push(line, true); else for (const z of line) if (z.t === 'abs') addAbs(z.n, n, px, py);
   const f0 = fnt(c), st = c.lh, sAsc = (st - f0.asc - f0.desc) / 2 + f0.asc; // 줄 기둥
@@ -401,7 +404,7 @@ function layTable(n, B, iw, px, py) {
 }
 // ── 전체 ──
 SELF.layout = () => {
-  abs = new Set(); const root = SELF.root; root.x = root.y = 0; root.pb = null;
+  abs = new Set(); rolled = new Set(); const root = SELF.root; root.x = root.y = 0; root.pb = null;
   lay(root, view.w, { w: view.w, h: view.h, ch: view.h });
   for (const n of abs) {
     const c = n.cs; n.flexd = blockish(c.display); n._box = n._box && n._box.kind ? n._box : null;
@@ -420,5 +423,6 @@ SELF.layout = () => {
     if (!num(l) && !num(r) && n.stp?.cs && /flex/.test(n.stp.cs.display)) { const q = n.stp; if (q.cs.jc === 'center') x = sx + (q.w - hor(q.cs) - n.w) / 2; if (q.cs.ai === 'center' && !num(t) && !num(bo)) y = sy + (q.h - n.h) / 2 - q.cs.bw[0] - N(q.cs.p[0]); }
     n.x = x; n.y = y;
   }
+  for (const n of rolled) { const [mx, my] = n.maxScroll(); if (n.sx > mx) n.sx = mx; if (n.sy > my) n.sy = my; }
   SELF.placed?.();
 };

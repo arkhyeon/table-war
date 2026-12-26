@@ -39,7 +39,7 @@ export function scoreOf(s) {
     add(`고비 ${s.rogue.clear}번 넘김`, s.rogue.clear * 150);
     add(`${Math.min(RUN, s.turn - 1)}순 버팀`, Math.min(RUN, s.turn - 1) * 5);
     add('목표 달성', w ? 800 : 0);
-    add('목표보다 더', w ? (n - s.rogue.goal) * 40 : 0);
+    add(`목표 +${n - s.rogue.goal}곳`, w ? (n - s.rogue.goal) * 40 : 0);
   } else {
     const all = s.castles.filter((c) => c.kind !== 'pass').length;
     add(`성 ${n}/${all}곳`, (n / all) * 1500);

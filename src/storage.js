@@ -117,6 +117,13 @@ export function backupPending() {
 }
 
 export const loadSlot = (k) => read(keyOf(k));
+// 끝나지 않은 저장 가운데 가장 최근 것 (첫 화면의 「이어하기」): 최근 것부터 하나씩만 풀어 봄
+export function lastSlot() {
+  for (const k of [...Array.from({ length: SLOT_COUNT + 1 }, (_, i) => i), ROGUE].filter((k) => mem.has(keyOf(k))).sort((a, b) => (mem.get(keyOf(b)).savedAt || 0) - (mem.get(keyOf(a)).savedAt || 0))) {
+    const d = read(keyOf(k)); if (d?.state?.mode === 'hex14' && !d.state.over) return { k, d };
+  }
+  return null;
+}
 export const writeSlot = (k, data) => write(keyOf(k), data); // 다 저장되면 true, 용량 부족 등은 false
 export function deleteSlot(k) {
   const key = keyOf(k);

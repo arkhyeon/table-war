@@ -36,7 +36,7 @@ export function canBreak(a, b, wb) { // a와 b 사이에서 줄을 바꿔도 되
   if (y === 'po') return false; if (x === 'pr') return false;
   if (x === 'hy') return y !== 'nu'; if (x === 'sy') return y !== 'nu';
   const I = (k) => k === 'id' || k === 'h', A = (k) => k === 'al' || k === 'nu' || k === 'po';
-  if (wb === 'keep-all' && (x === 'h' || A(x)) && (y === 'h' || A(y))) return false;
+  if (wb === 'keep-all' && (x === 'h' || x === 'cl' || A(x)) && (y === 'h' || A(y))) return false; // 「(수비 2만)을」처럼 괄호 뒤 조사도 붙여 둠
   if (I(x) || I(y)) return true;
   if (x === 'cl' || x === 'ex') return I(y) || (x === 'cl' && y === 'op');
   return false;

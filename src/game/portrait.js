@@ -39,6 +39,8 @@ const FAMOUS = {
   문추: { beard: 'wild', hat: 'helmet', hatCol: '#665' },
   장합: { beard: 'goatee', hat: 'helmet', hatCol: '#4a6b8a' },
 };
+// 난세의 두목도 전해지는 모습대로: 「비장 여포」는 여포, 「황건 장각」 무리는 누런 두건
+const known = (n = '') => FAMOUS[n.replace(/^비장 /, '')] || (n.startsWith('황건 ') ? { beard: n.endsWith('장각') ? 'long' : 'wild', hat: 'wrap', hatCol: '#d2a02a' } : null);
 const SKINS = ['#f1c9a0', '#e8bb8e', '#dcae82', '#d3a274', '#c99a6c'];
 const HELMS = ['#7a1f1f', '#3d4f8a', '#556b2f', '#5a5a5a', '#8a6d1e', '#4a2a5a', '#2f4f4f'];
 
@@ -70,7 +72,7 @@ function rawLook(g) {
   const military = g.war >= g.intel || g.war >= 70;
   const st = stockOf(g), L = LOOKS[st];
   const pick = (arr, k) => arr[Math.floor(h(k) * arr.length)];
-  if (L && !FAMOUS[g.name]) {
+  if (L && !known(g.name)) {
     const hair = pick(L.hair, 3);
     const base = { skin: pick(L.skins, 1), beard: ['none', 'stub', 'goatee', 'full', 'long'][Math.floor(h(2) * 5)], beardCol: hair, hairCol: hair, brow: g.war >= 85 ? 'wild' : 'thin', eyes: h(6) < 0.5 ? 'sharp' : 'calm', stock: st };
     if (st === 'euro') return { ...base, eyes: 'round', beard: ['none', 'stub', 'full', 'goatee', 'none'][Math.floor(h(2) * 5)], hat: military ? (h(4) < 0.7 ? 'knight' : 'bare') : h(4) < 0.5 ? 'bare' : 'beret', hatCol: military ? pick(L.helm, 5) : pick(L.cloth, 5), cloth: pick(L.cloth, 7) };
@@ -88,7 +90,7 @@ function rawLook(g) {
     brow: g.war >= 85 ? 'wild' : 'thin',
     eyes: h(6) < 0.5 ? 'sharp' : 'calm',
   };
-  return { ...base, ...(FAMOUS[g.name] ? { beardCol: '#1d1712', famous: true, ...FAMOUS[g.name] } : {}) };
+  return { ...base, ...(known(g.name) ? { beardCol: '#1d1712', famous: true, ...known(g.name) } : {}) };
 }
 
 // ───────── 채색 초상화 붓 (240×240 화폭 기준) ─────────

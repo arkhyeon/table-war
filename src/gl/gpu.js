@@ -58,6 +58,16 @@ void main(){
       } else if(m==8.){ // 어두운 단추·칸
         b*=1.28-.5*v; b+=(gr-.5)*.02; b+=.07*(1.-clamp(abs(d+1.6)*dpr,0.,1.))*(1.-v); vec3 e=mix(vcol2.rgb*1.15,vcol2.rgb*.62,v); b=mix(b,e,clamp(.5+(d+max(bw,1.))*dpr,0.,1.)*vcol2.a);
         f=vec4(b*al,al);
+      } else if(m==14.){ // 그림 자리(카드·사건 창의 문양 뒤): 가운데서 번지는 빛, 천천히 도는 빛살, 구름 결, 금테
+        vec2 q=p/min(h.x,h.y); float r=length(q), a=atan(q.y,q.x); float ray=pow(.5+.5*cos(a*12.+time*.22*sf+vuv.x),3.)*smoothstep(.25,.7,r)*smoothstep(3.4,.4,r);
+        vec3 k=b*(.26+.95*exp(-r*r*.75)); k+=(b*.55+vec3(.10,.07,.03))*ray*.55; k+=vec3(1.,.80,.46)*exp(-r*r*3.4)*.20;
+        float cl=nz(vec2(p.x*.045+vuv.x,p.y*.13))*.65+nz(vec2(p.x*.11,p.y*.30+vuv.x))*.35; k*=.80+.42*smoothstep(.35,.75,cl); k+=(gr-.5)*.03;
+        k*=1.-.50*smoothstep(-16.,0.,d); k=mix(k,gold,(1.-clamp(abs(d+3.5)*dpr-.1,0.,1.))*.5); k=mix(k,gold*.92,clamp(.5+(d+1.)*dpr,0.,1.)); f=vec4(k*al,al);
+      } else if(m==15.){ // 등급 도장: 톱니 테를 두른 둥근 쇠붙이. 빛은 왼쪽 위에서, 이따금 반짝임이 지나감
+        float R=min(h.x,h.y), r=length(p), a=atan(p.y,p.x), e=R*(.955+.04*cos(a*20.)), q=r/R; d=r-e; in0=clamp(.5-d*dpr,0.,1.);
+        float fc=dot(p/max(r,1e-3),vec2(-.55,-.83)), s=smoothstep(.80,.90,q)-smoothstep(.70,.735,q)*(1.-smoothstep(.75,.785,q))*1.3+.28*q*(1.-step(.70,q));
+        vec3 k=b*(.80+.50*fc*s-.12*smoothstep(0.,.7,q)*step(q,.7)); k+=vec3(1.,.95,.82)*pow(max(0.,fc*s),2.5)*.5; k*=.92+.16*gr;
+        float w=fract(time*.12+vuv.x)*4.-1.5; k+=vec3(.55,.5,.4)*smoothstep(.2,0.,abs((p.x+p.y*.7)/vrect.z-w*.6))*sf; k=mix(k,k*.3,clamp(.5+(d+1.4)*dpr,0.,1.)); f=vec4(k*al,al);
       }
       c=f*in0; bw=0.;
     }
@@ -80,7 +90,7 @@ export class Gpu {
     const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(x)); return x; };
     const pr = (this.pr = gl.createProgram()); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
     this.u = {}; for (const k of ['res', 'dpr', 'time', 'g0', 'g1', 'g2', 'im', 'ramp']) this.u[k] = gl.getUniformLocation(pr, k);
-    gl.bindVertexArray(gl.createVertexArray());
+    gl.bindVertexArray((this.vao = gl.createVertexArray())); this.boot = (this.boot || 0) + 1; // 다른 붓(첫 화면 그림)이 다시 켜졌는지 앎
     const q = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, q); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.vb); gl.bufferData(gl.ARRAY_BUFFER, this.buf.byteLength, gl.DYNAMIC_DRAW);
     for (let i = 0; i < 9; i++) { gl.enableVertexAttribArray(i + 1); gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, F * 4, i * 16); gl.vertexAttribDivisor(i + 1, 1); }
@@ -108,6 +118,22 @@ export class Gpu {
     if (!r) { this.full = true; return null; }
     const gl = this.gl, B = this.big; gl.activeTexture(gl.TEXTURE0 + this.gpage); gl.texSubImage2D(gl.TEXTURE_2D, 0, r[0], r[1], w, H, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(a.buffer));
     e = { p: this.gpage, u0: r[0] / B, v0: r[1] / B, u1: (r[0] + w) / B, v1: (r[1] + H) / B, w, h: H, ox: -left - pad, oy: -asc, color, ic: !!ic }; m.set(g, e); return e;
+  }
+  // 번진 글자(빛·그림자) 하나 → 그림판 자리. 흐린 그림이라 작게 그려 담고, 네모 흐림을 세 번 겹쳐 고르게 번지게 함
+  soft(f, g, blur) {
+    let m = f['b' + blur]; if (!m || m.gen !== this.gen || m.dpr !== this.dpr) { m = f['b' + blur] = new Map(); m.gen = this.gen; m.dpr = this.dpr; }
+    let e = m.get(g); if (e) return e;
+    if (!this.sc) this.gl1(f, g, 1); const cx = this.sx, s = Math.min(this.dpr, 12 / blur, 250 / (f.fs * 1.5 + blur * 3.4)), fs = f.fs * s, pad = Math.ceil(blur * s * 1.5) + 1; cx.font = fontStr(fs, f.fw, f.it, f.ff);
+    const ic = iconOf(g), sz = Math.round(fs * ICON_W * 0.94), mt = cx.measureText(g), left = ic ? 0 : Math.ceil(Math.max(0, mt.actualBoundingBoxLeft || 0)), w = Math.min(256, left + Math.ceil(ic ? sz : Math.max(mt.actualBoundingBoxRight || 0, 1)) + pad * 2), asc = Math.ceil(f.asc * s) + pad, h = Math.min(256, asc + Math.ceil(f.desc * s) + pad);
+    cx.clearRect(0, 0, w + 2, h + 2); cx.fillStyle = '#fff'; cx.textBaseline = 'alphabetic'; if (ic) drawIcon(cx, ic, left + pad, asc - fs * 0.36 - sz / 2, sz); else cx.fillText(g, left + pad, asc);
+    const d = cx.getImageData(0, 0, w, h).data, n = w * h, R = Math.max(1, Math.round((blur * s * 0.94 - 1) / 2)), K = 1 / (R * 2 + 1); let A = new Float32Array(n), B = new Float32Array(n); for (let i = 0; i < n; i++) A[i] = d[i * 4 + 3] / 255;
+    const run = (N, M, dn, dm) => { for (let j = 0; j < M; j++) { let sum = 0; const o = j * dm; for (let i = -R; i < N; i++) { if (i + R < N) sum += A[o + (i + R) * dn]; if (i > R) sum -= A[o + (i - R - 1) * dn]; if (i >= 0) B[o + i * dn] = sum * K; } } [A, B] = [B, A]; };
+    for (let k = 0; k < 3; k++) { run(w, h, 1, w); run(h, w, w, 1); }
+    for (let i = 0; i < n; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; d[i * 4 + 3] = (1 - (1 - Math.min(1, A[i])) ** 2) * 255; }
+    let r = this.spot(this.page[this.gpage], w + 1, h + 1); if (!r && this.gpage < 2) { this.gpage++; this.grow(this.page[this.gpage]); r = this.spot(this.page[this.gpage], w + 1, h + 1); }
+    if (!r) { this.full = true; return null; }
+    const gl = this.gl, Z = this.big; gl.activeTexture(gl.TEXTURE0 + this.gpage); gl.texSubImage2D(gl.TEXTURE_2D, 0, r[0], r[1], w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(d.buffer));
+    e = { p: this.gpage, uv: [(r[0] + 0.5) / Z, (r[1] + 0.5) / Z, (r[0] + w - 0.5) / Z, (r[1] + h - 0.5) / Z], w: (w - 1) / s, h: (h - 1) / s, ox: (0.5 - left - pad) / s, oy: (0.5 - asc) / s }; m.set(g, e); return e;
   }
   clearGlyphs() { this.gen = (this.gen || 0) + 1; this.full = false; this.gpage = 0; this.grow(this.page[0]); }
   image(key, src, w, h, crop) { // 그림을 화면 크기로 줄여 담음

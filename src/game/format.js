@@ -2,7 +2,7 @@
 export function fmtTroops(n) {
   n = Math.round(n);
   if (n >= 100000) return `${Math.round(n / 10000)}만`;
-  if (n >= 10000) return `${(n / 10000).toFixed(1).replace(/\.0$/, '')}만`;
+  if (n >= 9950) return `${(n / 10000).toFixed(1).replace(/\.0$/, '')}만`; // 9,950부터는 「10천」이 아니라 「1만」
   if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}천`;
   return String(n);
 }

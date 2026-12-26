@@ -1,0 +1,171 @@
+// 싸우기 전에 어림하기: 성을 치면 어떻게 될지(승산·며칠·잃을 병사), 포위된 성이 며칠 버틸지, 들판 싸움이 어떨지.
+// 실제 싸움(hex14.js stepDay)과 같은 식을 운(±10%·전법·일기토)만 빼고 하루씩 돌려 봄. 판은 바꾸지 않음
+import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath } from './hex14.js';
+import { isOutlaw } from './hex14outlaw.js';
+import { pathDays } from './hex14reach.js';
+import { t14, castleGens } from './hex14traits.js';
+import { rm } from './hex14mod.js';
+import { ROLES, jobGen } from './hex14gov.js';
+import { hasPolicy } from './hex14policy.js';
+import { T } from './rules.js';
+
+export const GRADES = {
+  good: { t: '유리', c: '#9be88c', bg: 'rgba(22,74,34,0.94)' },
+  fair: { t: '해볼 만', c: '#ffe066', bg: 'rgba(84,62,8,0.94)' },
+  hard: { t: '힘겨움', c: '#ffb46b', bg: 'rgba(104,48,8,0.94)' },
+  no: { t: '무리', c: '#ffc2b4', bg: 'rgba(110,20,14,0.94)' },
+};
+const DEF = { [T.PLAINS]: 1, [T.DESERT]: 1, [T.TUNDRA]: 1, [T.FOREST]: 1.15, [T.HILLS]: 1.25, [T.MOUNTAIN]: 1.35 };
+const afloat = (s, grid, u) => (grid.sea[u.tile] ? (t14(gensOf(s, u.gens), '수군') ? 1 + t14(gensOf(s, u.gens), '수군') : u.ships || hasPolicy(s, u.nation, 'navy') ? 1 : 0.75) : 1);
+
+// 못 본 지 두 순이 넘은 남의 성은 그새 병사가 늘었을 수 있어, 순마다 600명(4천까지) 더 있다고 봄 (AI끼리 다섯 판에서 넷 가운데 셋은 이 안에 듦). 빈 성(중립)은 늘지 않음
+export const grown = (c, age) => (c.owner === null || age < 2 ? 0 : Math.min(4000, age * 600));
+// 내가 아는 그 성의 수비: 보이면 그대로, 안 보이면 마지막으로 본 병력(오래됐으면 조금 보태서)과 성벽(그 뒤 순마다 한 할씩 고쳤다고 침), 본 적 없으면 null
+export function knownGuard(s, grid, c, pid = s.playerId) {
+  if (c.owner === pid || !(fogOn(s) || troopsHidden(s)) || sightOf(s, grid)[c.tile]) return { troops: c.troops, dur: c.dur, sure: true };
+  const it = s.intel?.[c.id];
+  if (!it) return null; const age = s.turn - it[1];
+  const dur = it[2] === undefined ? c.maxDur * (c.owner === null ? 0.4 : 1) : c.owner === null ? it[2] : Math.min(c.maxDur, it[2] + c.maxDur * 0.1 * age); // 예전 저장에는 성벽 기록이 없음 → 성하다고 침
+  return { troops: it[0] + grown(c, age), dur, sure: false, turn: it[1] };
+}
+// 성 하나를 부대 여럿이 함께 칠 때: 하루씩 깎아 봄 → 빼앗는 데 걸리는 날(못 뺏으면 null)과 잃는 병사
+export function siegeSim(s, grid, us, c, K, max = 45) {
+  const cg = K.sure ? castleGens(s, c) : [], guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard'), iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술');
+  const L = us.map((u) => { const gs = gensOf(s, u.gens); return { n: u.troops, a: (unitStats(s, u).atk / 100) * afloat(s, grid, u), w: (u.siege ? 5 : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: 1 - t14(gs, '노련'), from: u.from || 0 }; });
+  const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
+  while (day < max && T0 > 0) {
+    day++; const on = L.filter((x) => x.n > 300 && x.from < day), sum = on.reduce((a, x) => a + x.n, 0); if (!sum) { if (L.some((x) => x.n > 300)) continue; break; }
+    for (const x of on) {
+      const walled = dur > 0; dur -= (x.n * 0.004 * x.a * x.w) / iron; if (dur <= 0 && wallDay === null) wallDay = day;
+      T0 -= (x.n * 0.012 * x.a * (walled ? 0.35 : 1.8)) / guardT; if (T0 <= 0) break;
+      x.n -= T0 * 0.012 * (walled ? 1.4 : 1) * bow * x.k * (x.n / sum);
+    }
+  }
+  const left = L.reduce((a, x) => a + Math.max(0, x.n), 0);
+  return { days: T0 <= 0 ? day : null, wallDay, left, loss: start - left, start, guard: Math.max(0, T0) };
+}
+const gradeOf = (r) => (r.days === null ? 'no' : r.left >= r.start * 0.7 && r.days <= 16 ? 'good' : r.left >= r.start * 0.45 && r.days <= 26 ? 'fair' : 'hard');
+// 승산: 부대(들)로 이 성을 치면. 둘레의 적 부대가 구하러 올 수 있으면 near에 병력을 담아 줌
+export function siegeOdds(s, grid, us, c) {
+  const K = knownGuard(s, grid, c); if (!K || !us.length) return null;
+  const r = siegeSim(s, grid, us, c, K), sight = fogOn(s) ? sightOf(s, grid) : null;
+  if (r.days !== null) r.days = Math.max(1, r.days - (us[0].from || 0)); // 내가 닿은 날부터
+  const near = c.owner === null ? 0 : s.units.filter((u) => u.nation === c.owner && !u.routed && (!sight || sight[u.tile]) && grid.dist(u.tile, c.tile) <= 3 * (grid.k || 1)).reduce((a, u) => a + u.troops, 0);
+  let g = gradeOf(r); if (near > r.start * 0.6 && g !== 'no') g = g === 'good' ? 'fair' : 'hard'; // 구하러 올 적이 가까우면 한 단계 낮춤
+  return { ...r, g, near, sure: K.sure, turn: K.turn, need: g === 'good' ? 0 : needTroops(s, grid, us[0], c, K, us.slice(1)) };
+}
+// 이 장수(들)로 「유리」해지려면 병사가 얼마나 (천 단위, 10만까지 — 그래도 안 되면 null)
+export function needTroops(s, grid, u, c, K = knownGuard(s, grid, c), pals = []) {
+  if (!K) return null; const ok = (n) => gradeOf(siegeSim(s, grid, [{ ...u, troops: n }, ...pals], c, K)) === 'good';
+  let a = 1, b = 100; if (!ok(b * 1000)) return null;
+  while (a < b) { const m = (a + b) >> 1; if (ok(m * 1000)) b = m; else a = m + 1; }
+  return a * 1000;
+}
+// 성에서 이 장수들과 병력으로 나간다고 치면 (아직 나가지 않은 부대)
+export const wouldBe = (s, c, gens, troops) => ({ nation: c.owner, gens, troops, max: troops, morale: 80, tile: c.tile, ships: undefined, navy: !!c.port, fresh: true });
+// 데리고 나갈 만한 장수 k명: 맡은 내정이 없는 장수를 먼저, 그다음 무력+통솔 (농업·상업 담당이 말없이 빠지지 않게)
+export const bestGens = (s, c, k) => { const jobs = new Set(Object.keys(ROLES).map((r) => jobGen(s, c, r)?.id)); return Object.values(s.generals).filter((g) => g.castle === c.id && g.nation === c.owner && g.status === 'active' && g.unit == null).sort((a, b) => jobs.has(a.id) - jobs.has(b.id) || b.war + b.lead - a.war - a.lead).slice(0, k).map((g) => g.id); };
+// 포위된 성이 며칠 버틸지 (지금 붙어서 치는 적만, 30일 넘으면 null)
+export function holdDays(s, grid, c, foes) {
+  const near = (u) => s.units.some((x) => x.nation === c.owner && !x.dead && grid.dist(x.tile, u.tile) <= 6); // 도적 떼는 곁에 우리 부대가 있으면 성을 놓아두고 그쪽으로 덤빔
+  const us = foes.filter((u) => u.order?.kind === 'castle' && u.order.id === c.id && grid.dist(u.tile, c.tile) <= 1 && !(isOutlaw(s, u.nation) && near(u)));
+  if (!us.length) return null; return siegeSim(s, grid, us, c, { troops: c.troops, dur: c.dur, sure: true }, 30).days;
+}
+// 들판 싸움: 둘이 붙어 끝까지 싸운다고 치면
+export function fieldOdds(s, grid, u, t) {
+  const one = (x, y) => {
+    const a = unitStats(s, x), d = unitStats(s, y), g = gensOf(s, x.gens), yg = gensOf(s, y.gens), tr = grid.terrain[y.tile];
+    const tb = (big) => (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(g, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(g, '산악') : 0) + (big ? t14(g, '추격') : t14(g, '돌격') + rm(s, x.nation, 'under')) + (tr === T.DESERT || tr === T.TUNDRA ? t14(g, '사막') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(g, '화공') : 0)) / (1 - t14(g, '위압')) / (1 + t14(yg, '매복'));
+    const camp = (s.forts || []).some((f) => f.tile === y.tile && f.kind === 'camp' && f.owner === y.nation && !f.left);
+    return { k: ((x.siege ? 0.8 : 1) * 0.03 * (a.atk / d.def) * afloat(s, grid, x) * (x.atkB || 1) * (camp ? 0.7 : 1) * (y.siege ? 1.35 : 1)) / (DEF[tr] || 1) / afloat(s, grid, y), tb, back: 0.012 * (d.atk / a.def) * (1 - t14(g, '노련')) / (1 + t14(g, '매복')), calm: 1 - t14(yg, '고무') };
+  };
+  const A = one(u, t), B = one(t, u); let a = u.troops, b = t.troops, ma = u.morale, mb = t.outlaw ? 100 : t.morale, day = 0;
+  const down = (n, m, x) => n <= 300 || (m <= 5 && !x.outlaw && !(x.nation === s.playerId && n >= (x.max || x.troops) * 0.5));
+  while (day < 60 && !down(a, ma, u) && !down(b, mb, t)) {
+    day++; const x = a * A.k * A.tb(a > b) * (0.6 + ma / 250), y = b * B.k * B.tb(b > a) * (0.6 + mb / 250), a0 = a, b0 = b;
+    b -= x + a0 * B.back; a -= y + b0 * A.back; mb -= (x / Math.max(1, b0)) * 60 * A.calm - 1; ma -= (y / Math.max(1, a0)) * 60 * B.calm - 1; if (t.outlaw) mb = 100;
+  }
+  const win = down(b, mb, t) && !down(a, ma, u), lose = down(a, ma, u), left = Math.max(0, a) / u.troops;
+  return { days: win ? day : null, left: Math.max(0, a), loss: u.troops - Math.max(0, a), start: u.troops, g: win ? (left > 0.75 ? 'good' : left > 0.55 ? 'fair' : 'hard') : lose ? 'no' : 'hard' };
+}
+// 이 부대와, 같은 성을 치고 있거나 치러 가는 내 부대들 (열흘 넘게 늦게 닿을 부대는 뺌). from: 맨 먼저 닿는 부대보다 며칠 늦게 붙는지
+export function party(s, grid, u, c) {
+  const far = (x) => Math.max(1, Math.round(grid.dist(x.tile, c.tile) / (grid.k || 1)));
+  const L = [u, ...s.units.filter((x) => x.id !== u.id && x.nation === u.nation && !x.routed && !x.scout && x.order?.kind === 'castle' && x.order.id === c.id && far(x) <= far(u) + 10)], first = Math.min(...L.map(far));
+  return L.map((x) => ({ ...x, from: far(x) - first }));
+}
+// 지도 꼬리표·안내에 쓰는 승산: 고른 부대와, 같은 목표로 가는 내 부대를 함께 셈
+export function oddsFor(s, grid, u, kind, id) {
+  if (kind === 'unit') { const t = s.units.find((x) => x.id === id); return t ? fieldOdds(s, grid, u, t) : null; }
+  const c = s.castles[id]; if (!c || !enemy(s, u.nation, c.owner)) return null;
+  const us = party(s, grid, u, c), r = siegeOdds(s, grid, us, c); return r && { ...r, pals: us.length - 1 };
+}
+// 명령을 기다리는 부대가 지금 치면 「유리」한 것: 닷새 안에 닿는 적 부대(내 성에 붙은 적 먼저)나 여드레 안의 적 성. only: 이 부대들 가운데서만
+export function unitStrike(s, grid, u, only = null) {
+  const sight = fogOn(s) ? sightOf(s, grid) : null, k = grid.k || 1, pid = u.nation, out = [];
+  const L = s.units.filter((x) => (only ? only.includes(x.id) : enemy(s, pid, x.nation)) && !x.routed && (!sight || sight[x.tile])).map((x) => ({ kind: 'unit', x }));
+  if (!only) for (const x of s.castles) if (x.owner !== pid && enemy(s, pid, x.owner)) L.push({ kind: 'castle', x });
+  for (const q of L.map((q) => ({ ...q, n: grid.dist(q.x.tile, u.tile) })).filter((q) => q.n <= 7 * k).sort((a, b) => a.n - b.n).slice(0, 6)) {
+    const od = oddsFor(s, grid, u, q.kind, q.x.id); if (od?.g !== 'good') continue;
+    const path = findPath(s, grid, u.tile, q.x.tile, pid, u.navy), days = path && pathDays(s, grid, u, path); if (!path || days > (q.kind === 'unit' ? 5 : 8)) continue;
+    const save = q.kind === 'unit' && s.castles.some((c) => c.owner === pid && grid.dist(c.tile, q.x.tile) <= 1); out.push({ ...q, od, days, v: days - (save ? 6 : 0) + (q.kind === 'castle' ? 2 : 0) });
+  }
+  return out.sort((a, b) => a.v - b.v)[0] || null;
+}
+// 치러 갈 적이 바로 이 성을 치는 중(치러 오는 중)이면: 나가 싸우는 동안 성이 버틸 만큼 — 나라 군대는 옆에서 맞아도 성을 끝까지 침 (도적 떼는 나온 부대부터 덤비니 괜찮음). 다 남아도 못 버틸 성이면 0 (나가 싸우는 수밖에)
+function holdVs(s, grid, m, t) {
+  if (!t || isOutlaw(s, t.nation) || t.order?.kind !== 'castle' || t.order.id !== m.id) return 0;
+  const days = grid.dist(t.tile, m.tile) <= 1 ? 12 : 6, ok = (g) => siegeSim(s, grid, [{ ...t, from: 0 }], m, { troops: g * 500, dur: m.dur, sure: false }, days).days === null;
+  let a = 1, b = Math.ceil(m.troops / 500); if (!ok(b)) return 0;
+  while (a < b) { const q = (a + b) >> 1; if (ok(q)) b = q; else a = q + 1; }
+  return a * 500;
+}
+// 나갈 때 성에 남길 병력: 둘레를 도는 다른 적 부대(지금 치러 갈 부대는 뺌) — 3칸 안은 절반, 8칸 안은 3분의 1 — 나간 사이 성이 떨어지지 않게
+export function holdBack(s, grid, m, skip = null) {
+  const sight = fogOn(s) ? sightOf(s, grid) : null, k = grid.k || 1;
+  return Math.max(500, skip === null ? 0 : holdVs(s, grid, m, s.units.find((u) => u.id === skip)), Math.round(s.units.reduce((a, u) => {
+    if (u.id === skip || u.routed || !enemy(s, m.owner, u.nation) || (sight && !sight[u.tile])) return a;
+    const d = grid.dist(u.tile, m.tile); return a + (d <= 3 * k ? u.troops / 2 : d <= 8 * k ? u.troops / 3 : 0);
+  }, 0)));
+}
+// 넉넉히 남긴다면: 그만큼에 더해 병력의 1/5, 8칸 안 보이는 적 성이 세면 그 3할 (절반까지만)
+export function roomyKeep(s, grid, m, skip = null) {
+  const sight = fogOn(s) || troopsHidden(s) ? sightOf(s, grid) : null;
+  const big = Math.max(0, ...s.castles.filter((c) => c.owner !== m.owner && c.owner !== null && enemy(s, m.owner, c.owner) && (!sight || sight[c.tile]) && grid.dist(c.tile, m.tile) <= 8 * (grid.k || 1)).map((c) => c.troops));
+  return Math.max(holdBack(s, grid, m, skip), 1000, Math.min(m.troops * 0.5, Math.max(m.troops * 0.2, big * 0.3)));
+}
+// 성 m에서 장수 셋까지·병력 n으로 나가 목표(적 성·부대)를 치면. keep: 성에 남길 병력 (안 주면 넉넉히 남겨 보고, 그걸로 「유리」하지 않으면 빠듯하게 — 병력의 절반까지는 보냄). roomy: 넉넉히 남기는 쪽만 (급하지 않은데 성을 비우고 나가라고 하지 않게)
+export const RANK = { good: 3, fair: 2, hard: 1, no: 0 };
+export function strikeFrom(s, grid, m, kind, id, keep = null, roomy = false) {
+  if (keep === null) {
+    const skip = kind === 'unit' ? id : null, x = strikeFrom(s, grid, m, kind, id, roomyKeep(s, grid, m, skip)); if (roomy || x?.od.g === 'good') return x;
+    const y = strikeFrom(s, grid, m, kind, id, Math.max(500, Math.min(m.troops * 0.5, holdBack(s, grid, m, skip)))); return !x || (y && RANK[y.od.g] > RANK[x.od.g]) ? y : x;
+  }
+  const T = kind === 'castle' ? s.castles[id] : s.units.find((x) => x.id === id), gs = bestGens(s, m, 3); if (!T || !gs.length) return null;
+  const n = Math.floor(Math.min(commandCap(s, gs), m.troops - keep) / 1000) * 1000; if (n < 1000) return null;
+  const path = findPath(s, grid, m.tile, T.tile, m.owner, !!m.port); if (!path) return null;
+  const u = { ...wouldBe(s, m, gs, n), id: -1 }, od = kind === 'castle' ? siegeOdds(s, grid, party(s, grid, u, T), T) : fieldOdds(s, grid, u, T);
+  return od && { m, n, od, days: pathDays(s, grid, u, path) };
+}
+// 이 목표를 치러 가기 가장 나은 내 성 (가까운 성 다섯 가운데 셋까지 견줌). 갈 만한 성이 없으면 null
+export function bestStrike(s, grid, kind, id, pid = s.playerId, roomy = false) {
+  const T = kind === 'castle' ? s.castles[id] : s.units.find((x) => x.id === id); if (!T || (kind === 'castle' ? !knownGuard(s, grid, T, pid) : fogOn(s) && !sightOf(s, grid)[T.tile])) return null;
+  const src = s.castles.filter((m) => m.owner === pid && m.troops >= 3000).map((m) => [m, grid.dist(m.tile, T.tile)]).filter(([, d]) => d <= 26 * (grid.k || 1)).sort((a, b) => a[1] - b[1]).slice(0, 5), out = [];
+  for (const [m] of src) { const x = strikeFrom(s, grid, m, kind, id, null, roomy); if (x) out.push(x); if (out.length >= 3) break; }
+  return out.sort((a, b) => RANK[b.od.g] - RANK[a.od.g] || a.days - b.days)[0] || null;
+}
+// 칠 만한 성 추천: 장수가 쉬고 있고 둘레에 적이 없는 성에서, 지킬 병력은 남기고 나가도 승산이 좋은 가까운 적 성 하나
+export function strikeTip(s, grid, pid = s.playerId) {
+  const sight = fogOn(s) || troopsHidden(s) ? sightOf(s, grid) : null, see = (t) => !sight || !!sight[t], k = grid.k || 1; let best = null;
+  const busy = new Set(s.units.filter((u) => u.nation === pid && u.order?.kind === 'castle').map((u) => u.order.id));
+  const foes = s.castles.filter((c) => c.owner !== pid && enemy(s, pid, c.owner) && !busy.has(c.id) && knownGuard(s, grid, c, pid));
+  const from = s.castles.filter((m) => m.owner === pid && m.troops >= 5000 && !s.units.some((u) => enemy(s, pid, u.nation) && see(u.tile) && grid.dist(u.tile, m.tile) <= 6)).sort((a, b) => b.troops - a.troops).slice(0, 4);
+  for (const m of from) {
+    const keep = Math.max(2000, roomyKeep(s, grid, m));
+    for (const c of foes.map((x) => [x, grid.dist(x.tile, m.tile)]).filter(([, d]) => d <= 18 * k).sort((a, b) => a[1] - b[1]).slice(0, 3).map(([x]) => x)) {
+      const x = strikeFrom(s, grid, m, 'castle', c.id, keep); if (!x || x.od.g !== 'good' || x.days > 20) continue;
+      const v = 40 - x.days - x.od.days * 0.5 - x.od.loss / 1500; if (!best || v > best.v) best = { ...x, c, v };
+    }
+  }
+  return best;
+}

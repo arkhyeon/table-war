@@ -20,7 +20,7 @@ export function ensureTraits(s) {
 import { fmtTroops, fmtGold } from './format.js';
 import { POOLS, randomStats, fairTarget, gradeScore } from './generals.js';
 import { EXTRA, FREE_NAMES, RULERS } from './hex14roster.js';
-import { log, districtTiles, landShare } from './hex14.js';
+import { log, districtTiles, landShare, enemy } from './hex14.js';
 import { hasPolicy, POLICY_UPKEEP } from './hex14policy.js';
 import { initPeople, peopleTurn } from './hex14people.js';
 import { makeVassal, vassalTurn, answerLord } from './hex14vassal.js';
@@ -499,8 +499,9 @@ export function govTurn(s, grid) {
 
 // 관할 땅 넓히기: 도시마다 내 땅과 맞닿은 관할 칸을 한 턴에 몇 칸씩 (적 부대 옆은 안 됨)
 function spreadLand(s, grid) {
-  const near = new Set();
-  for (const u of s.units) { near.add(u.tile); for (const t of grid.nb[u.tile]) near.add(t); }
+  const near = new Map(); // 칸 → 그 칸이나 옆에 부대가 있는 나라들
+  for (const u of s.units) for (const t of [u.tile, ...grid.nb[u.tile]]) { if (!near.has(t)) near.set(t, new Set()); near.get(t).add(u.nation); }
+  const by = (t, o) => !!near.get(t)?.has(o);
   const dt = districtTiles(s);
   for (const c of s.castles) {
     if (c.owner === null || c.kind === 'pass') continue;
@@ -513,18 +514,53 @@ function spreadLand(s, grid) {
       s.owner[t] = c.owner ?? -1;
       n -= 1;
     }
-    // 내 관할 안의 남의 땅: 아무 부대도 그 칸·옆에 없으면 순마다 2칸씩 되찾음 (남이 칠하고 간 땅이 몇 년씩 그대로 남지 않게)
+    // 내 관할 안의 남의 땅: 그 나라 부대가 그 칸·옆에 없으면 순마다 2칸씩 되찾음 (남이 칠하고 간 땅이 몇 년씩 그대로 남지 않게)
     // 단, 그 땅 주인의 부대가 이 성 10칸 안에 있으면(공성·원정 중) 되찾지 않음 — 싸우는 중에 보급로가 끊기지 않게
     let back = 2;
     const busy = new Set(s.units.filter((u) => u.nation !== c.owner && (grid.dist(u.tile, c.tile) <= 10 * (grid.k || 1) || (u.order?.kind === 'castle' && u.order.id === c.id))).map((u) => u.nation));
+    // 부대가 지나가며 남긴 한 줄짜리 땅(여섯 이웃 가운데 넷 이상이 우리 땅)은 한 번에 되찾음 — 지도에 애벌레 같은 줄이 몇 순씩 남지 않게. 동맹·정전국 줄은 그쪽 부대가 가까이 있어도 (보급은 우리 땅으로도 이어짐). 사방이 우리 땅인 외딴 칸은 언제나
+    for (let k = 0; k < 2; k++) for (const t of dt[c.id]) {
+      const o = s.owner[t]; if (o < 0 || o === c.owner || by(t, o)) continue;
+      const n4 = grid.nb[t].filter((x) => s.owner[x] === c.owner).length; if (n4 < 4 || (n4 < grid.nb[t].length && busy.has(o) && enemy(s, c.owner, o)) || s.castles.some((x) => x.tile === t)) continue;
+      s.owner[t] = c.owner;
+    }
     for (const t of dt[c.id]) {
       if (back <= 0) break;
       const o = s.owner[t];
-      if (o < 0 || o === c.owner || busy.has(o) || near.has(t) || s.castles.some((x) => x.tile === t)) continue;
+      if (o < 0 || o === c.owner || busy.has(o) || by(t, o) || s.castles.some((x) => x.tile === t)) continue;
       if (!grid.nb[t].some((x) => s.owner[x] === c.owner)) continue;
       s.owner[t] = c.owner;
       back -= 1;
     }
+  }
+  // 외딴 한 칸(둘레에 제 땅도, 제 부대·시설·성도 없음)은 둘러싼 나라 땅이 됨 — 국경선에 싸여 구슬처럼 보이지 않게
+  const hold = new Set([...s.castles, ...(s.forts || [])].map((x) => x.tile));
+  for (let t = 0; t < grid.N; t++) {
+    const o = s.owner[t]; if (o < 0 || hold.has(t) || by(t, o) || grid.nb[t].some((x) => s.owner[x] === o)) continue;
+    const n = {}; let m = -1; for (const x of grid.nb[t]) { const q = s.owner[x]; if (q >= 0) { n[q] = (n[q] || 0) + 1; if (n[q] > (n[m] || 2)) m = q; } }
+    if (m >= 0) s.owner[t] = m;
+  }
+  fadeTrails(s, grid, dt);
+}
+// 주인 없는 성 둘레에 부대가 지나가며 칠한 땅: 순이 바뀌면 걷힘 (지나간 자국이 지도에 줄줄이 남지 않게).
+// 다만 그 나라 부대·시설이 딛고 있으면, 제 땅에서 거기까지 이어지는 가장 짧은 한 줄(보급로)은 남김
+export function fadeTrails(s, grid, dt = districtTiles(s)) {
+  const free = new Uint8Array(grid.N), seen = new Uint8Array(grid.N), at = {};
+  for (const c of s.castles) if (c.owner === null) for (const t of dt[c.id] || []) free[t] = 1;
+  for (const u of s.units) (at[u.nation] ||= []).push(u.tile, ...(u.scout ? [] : u.path.slice(0, 2)));
+  for (const f of s.forts || []) if (!f.left) (at[f.owner] ||= []).push(f.tile);
+  for (let i = 0; i < grid.N; i++) {
+    const o = s.owner[i]; if (!free[i] || o < 0 || seen[i]) continue;
+    const comp = [i], S = new Set(comp); seen[i] = 1; // 이어진 한 덩어리
+    for (let k = 0; k < comp.length; k++) for (const x of grid.nb[comp[k]]) if (free[x] && !seen[x] && s.owner[x] === o) { seen[x] = 1; S.add(x); comp.push(x); }
+    const on = (at[o] || []).map((t) => (S.has(t) ? t : grid.nb[t].find((x) => S.has(x)))).filter((t) => t !== undefined), keep = new Set();
+    if (on.length) {
+      const from = new Map(), q = comp.filter((t) => grid.nb[t].some((x) => s.owner[x] === o && !S.has(x))); for (const t of q) from.set(t, -1); // 제 땅과 맞닿은 칸에서 거슬러 감
+      for (let k = 0; k < q.length; k++) for (const x of grid.nb[q[k]]) if (S.has(x) && !from.has(x)) { from.set(x, q[k]); q.push(x); }
+      if (on.some((t) => !from.has(t))) continue; // 바다·동맹 땅으로 보급받는 덩어리는 그대로 둠
+      for (const t of on) for (let x = t; x !== -1 && !keep.has(x); x = from.get(x)) keep.add(x);
+    }
+    for (const t of comp) if (!keep.has(t)) s.owner[t] = -1;
   }
 }
 
@@ -543,8 +579,7 @@ function diplomacyTurn(s, rng, grid) {
   s.eventsQ = s.eventsQ || [];
   for (const p of s.pacts) {
     if (p.type === 'vassal') continue;
-    // 플레이어 약조는 끝나기 3순 전에 미리, 끝날 때 한 번 더 크게 알림
-    if (me !== null && (p.a === me || p.b === me) && p.until === s.turn + 4) s.eventsQ.push({ title: '약조 만료 임박', text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이(가) 3순 뒤 끝납니다. ✅ 할 일 목록의 「🔁 연장」으로 바로 이어 갈 수 있습니다.`, nations: [other(p)] });
+    // 플레이어 약조: 끝나기 3순 전부터 할 일 목록과 소식 카드로, 끝날 때는 창으로 알림
     if (p.until === s.turn + 1) {
       log(s, `📜 ${s.nations[p.a].name}과(와) ${s.nations[p.b].name}의 ${PACT[p.type]}이(가) 끝납니다.`, 'diplo', [p.a, p.b]);
       if (me !== null && (p.a === me || p.b === me)) s.eventsQ.push({ title: `${PACT[p.type]} 종료`, text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이(가) 끝났습니다. 이제 서로 칠 수 있습니다!`, nations: [other(p)] });

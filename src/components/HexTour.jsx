@@ -15,7 +15,7 @@ export default function HexTour({ steps, onClose, paused = false }) {
   const [rect, setRect] = useState(null);
   const [vw, setVw] = useState(() => window.innerWidth);
   const bubble = useRef(null);
-  const [bh, setBh] = useState(160);
+  const [bh, setBh] = useState(160), [bb, setBb] = useState(0); // 말풍선 높이 · 아래 끝
   const st = steps[Math.min(i, steps.length - 1)];
   const stepsRef = useRef(steps);
   stepsRef.current = steps; // 체험 단계의 조건은 늘 지금 게임 상태로 확인
@@ -62,7 +62,7 @@ export default function HexTour({ steps, onClose, paused = false }) {
     window.addEventListener('keydown', onKey, true);
     return () => { window.removeEventListener('resize', onR); window.removeEventListener('keydown', onKey, true); };
   });
-  useLayoutEffect(() => { if (bubble.current) setBh(bubble.current.offsetHeight); }, [i, rect, vw, paused]);
+  useLayoutEffect(() => { if (bubble.current) { setBh(bubble.current.offsetHeight); setBb(Math.round(bubble.current.getBoundingClientRect().bottom)); } }, [i, rect, vw, paused]);
 
   const finish = () => { try { localStorage.setItem(TOUR_KEY, '1'); } catch { /* 무시 */ } onClose(); };
   const next = () => (i < steps.length - 1 ? setI(i + 1) : finish());
@@ -82,13 +82,15 @@ export default function HexTour({ steps, onClose, paused = false }) {
     else by = Math.max(12, vh - bh - 12);
   }
   if (paused) return null;
+  // 폰에서 화면을 꽉 채우는 창을 비출 때(top): 말풍선은 맨 위에 두고, 그 아래를 모두 밝혀 눌러야 할 단추까지 보이게
+  const top = !!(st.top && rect && vw < 761);
   // 비추는 칸은 화면 안으로 (가장자리 대상이 화면 밖으로 삐져나가지 않게)
-  const hl = rect && Math.max(2, rect.x - 6), ht = rect && Math.max(2, rect.y - 6);
+  const hl = rect && Math.max(2, rect.x - 6), ht = rect && Math.max(2, top ? bb + 10 : rect.y - 6);
   const hr = rect && Math.min(vw - 2, rect.x + rect.w + 6), hb = rect && Math.min(vh - 2, rect.y + rect.h + 6);
   return (
     <div className="tour" role="dialog" aria-modal="true" aria-label="게임 안내">
       {rect ? <div className="tour-hole" style={{ left: hl, top: ht, width: hr - hl, height: hb - ht }} /> : <div className="tour-dim" />}
-      <div ref={bubble} className="tour-bubble" style={{ left: bx, top: by, width: bw }}>
+      <div ref={bubble} className="tour-bubble" style={{ left: bx, top: top ? 'calc(var(--sat) + 8px)' : by, width: bw }}>
         <div className="tour-step">{i + 1} / {steps.length}</div>
         <h3>{st.title}</h3>
         <div className="tour-body">{st.body}</div>

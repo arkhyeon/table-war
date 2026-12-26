@@ -42,7 +42,8 @@ function samplesOf(grid) {
   // 구역 번호를 128×80 격자점에 미리 구해 두고 가장 가까운 점으로 찾음 (칸마다 삼각함수 36번 → 0번). 화면 칠하기에만 쓰여 조금 어긋나도 티 안 남
   const LX = 128, LY = 80, lat = new Uint8Array(LX * LY);
   for (let b = 0; b < LY; b++) for (let a2 = 0; a2 < LX; a2++) lat[b * LX + a2] = zoneAt(grid, ((a2 + 0.5) / LX) * grid.W, ((b + 0.5) / LY) * grid.H);
-  const look = (x, y) => lat[Math.max(0, Math.min(LY - 1, Math.floor((y / grid.H) * LY))) * LX + Math.max(0, Math.min(LX - 1, Math.floor((x / grid.W) * LX)))];
+  const turnX = (x) => (grid.wrap ? ((x % grid.period) + grid.period) % grid.period : x); // 둥근 세계 지도는 이음매 너머까지 봄 (눈·비가 이음매에서 칼로 자른 듯 끊기지 않게)
+  const look = (x, y) => lat[Math.max(0, Math.min(LY - 1, Math.floor((y / grid.H) * LY))) * LX + Math.max(0, Math.min(LX - 1, Math.floor((turnX(x) / grid.W) * LX)))];
   for (let i = 0; i < grid.N; i++) { const [x, y] = grid.center(i); for (let k = 0; k < 9; k++) z[i * 9 + k] = look(x + OFFS[k][0] * rx, y + OFFS[k][1] * ry); }
   sampleCache.set(grid, z);
   return z;
@@ -252,7 +253,7 @@ const HISTORY = [
       g.status = 'gone'; g.castle = null;
       if (cao && g.nation === lb.id && g.ruler && powerOf(s, cao.id) > powerOf(s, lb.id) * 2) {
         // 유종이 조조에게 항복: 형주가 통째로 넘어감
-        for (const c of s.castles) if (c.owner === lb.id) { c.owner = cao.id; for (const t of districtTiles(s)[c.id] || []) if (s.owner[t] === lb.id) s.owner[t] = cao.id; s.owner[c.tile] = cao.id; }
+        for (const c of s.castles) if (c.owner === lb.id) { c.owner = cao.id; c.capital = false; for (const t of districtTiles(s)[c.id] || []) if (s.owner[t] === lb.id) s.owner[t] = cao.id; s.owner[c.tile] = cao.id; }
         for (const x of Object.values(s.generals)) if (x.nation === lb.id && x.status === 'active') x.nation = cao.id;
         for (const u of s.units) if (u.nation === lb.id) u.nation = cao.id;
         lb.alive = false;

@@ -1,8 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { TERRAIN } from '../game/rules.js';
+import { color as rgb } from '../gl/css.js';
 
 // 시작 화면의 나라 고르기 지도 (미리보기 전용) — 예전 「지역 모드」 게임 화면의 부대·화살표·안개·이름표는 뺌
-const NEUTRAL = '#b9b2a0';
+const NEUTRAL = '#6f6752', LAND = '#5d5540';
+// 나라 색을 땅빛과 섞어 게임 안 지도처럼 차분하게
+const tone = (a, b, k) => { const A = rgb(a), B = rgb(b); return `rgb(${[0, 1, 2].map((i) => Math.round(A[i] + (B[i] - A[i]) * k)).join(',')})`; };
 
 // 강 다듬기: 구간을 잘게 나누고 옆으로 살짝 굽이치게 한 뒤 차이킨 곡선화 → 직선 느낌 제거
 function riverCurve(pts, amp, seed) {
@@ -32,7 +35,7 @@ function riverCurve(pts, amp, seed) {
   return cur;
 }
 
-export default function MapView({ world, regions, nations, selected, onClick, home }) {
+export default function MapView({ world, regions, nations, selected, me, onClick, home }) {
   const clipId = 'land' + useId().replace(/:/g, '');
   const svgRef = useRef(null);
   const [vb, setVb] = useState([0, 0, world.W, world.H]);
@@ -48,7 +51,9 @@ export default function MapView({ world, regions, nations, selected, onClick, ho
       const w = Math.min(world.W, Math.max(fw * 1.4, (fh * 1.4) / ar)), h = w * ar;
       return [Math.max(0, Math.min(world.W - w, fx + fw / 2 - w / 2)), Math.max(0, Math.min(Math.max(0, world.H - h), fy + fh / 2 - h / 2)), w, h];
     }
-    if (!rect || !rect.width || rect.height / rect.width <= (world.H / world.W) * 1.15) return [0, 0, world.W, world.H];
+    if (!rect || !rect.width) return [0, 0, world.W, world.H];
+    const ar0 = rect.height / rect.width;
+    if (ar0 <= world.H / world.W) { const h = world.W * ar0, cy = world.regions[home]?.cy ?? world.H / 2; return [0, Math.max(0, Math.min(world.H - h, cy - h / 2)), world.W, h]; } // 가로로 긴 화면(PC): 폭에 맞춰 꽉 채움
     const w = world.H * (rect.width / rect.height);
     const cx = home !== null && home !== undefined && world.regions[home] ? world.regions[home].cx : world.W / 2;
     return [Math.max(0, Math.min(world.W - w, cx - w / 2)), 0, w, world.H];
@@ -72,6 +77,14 @@ export default function MapView({ world, regions, nations, selected, onClick, ho
     return d;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world, ownerKey]);
+
+  // 고른 나라의 바깥 테두리 (금빛)
+  const myBorder = useMemo(() => {
+    let d = '';
+    if (me != null) for (const [key, seg] of world.paths.pairSegs) if ((regions[Math.floor(key / 100000)].owner === me) !== (regions[key % 100000].owner === me)) d += seg;
+    return d;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [world, ownerKey, me]);
 
   // 최대 확대
   const minW = world.W / (world.focusBox ? 64 : world.cols > 100 ? 24 : 12);
@@ -156,9 +169,16 @@ export default function MapView({ world, regions, nations, selected, onClick, ho
   const s = world.unit;
   const color = (rid) => {
     const o = regions[rid].owner;
-    return o === null ? NEUTRAL : nations[o].color;
+    return o === null ? NEUTRAL : tone(nations[o].color, LAND, o === me ? 0.15 : 0.5);
   };
   const sel = selected !== null && selected !== undefined ? selected : null;
+  // 이름은 화면에서 늘 같은 크기로, 큰 나라부터 놓고 겹치면 뺌 (고른 나라는 꼭 보임)
+  const box = svgRef.current?.getBoundingClientRect(), px = box?.width ? Math.max(vb[2] / box.width, vb[3] / box.height) : vb[2] / 340, size = useMemo(() => { const m = {}; for (const r of regions) if (r.owner !== null && !world.regions[r.id]?.sea) m[r.owner] = (m[r.owner] || 0) + 1; return m; }, [ownerKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const marks = [];
+  for (const n of nations.filter((n) => n.alive && n.capital !== null).sort((a, b) => (b.id === me) - (a.id === me) || (size[b.id] || 0) - (size[a.id] || 0))) {
+    const r = world.regions[n.capital], fs = (n.id === me ? 15 : 12.5) * px, w = n.name.length * fs * 0.52, q = [r.cx - w, r.cy - fs * 1.75, r.cx + w, r.cy + fs * 0.35];
+    marks.push({ n, r, fs, q, name: !marks.some((m) => m.name && m.q[0] < q[2] && m.q[2] > q[0] && m.q[1] < q[3] && m.q[3] > q[1]) });
+  }
 
   return (
     <div className="mapwrap" style={{ height: '100%' }}>
@@ -177,8 +197,9 @@ export default function MapView({ world, regions, nations, selected, onClick, ho
             <path d={statics.land} />
           </clipPath>
         </defs>
-        <rect x={-world.W} y={-world.H} width={world.W * 3} height={world.H * 3} fill="#8fb8cc" />
-        <path d={statics.seaBorders} fill="none" stroke="#ffffff" strokeOpacity={0.35} strokeWidth={0.8} strokeDasharray="3 3" pointerEvents="none" />
+        <rect x={-world.W} y={-world.H} width={world.W * 3} height={world.H * 3} fill="#1d4257" />
+        <path d={statics.seaBorders} fill="none" stroke="#a9cbd8" opacity={0.16} strokeWidth={0.8} strokeDasharray="3 3" pointerEvents="none" />
+        <path d={statics.land} fill="none" stroke="#4d8398" strokeWidth={s * 0.55} strokeLinejoin="round" opacity={0.5} />
         <path d={statics.land} fill={NEUTRAL} />
         <g clipPath={`url(#${clipId})`}>
           {world.regions.map((r) => r.sea ? null : (
@@ -187,20 +208,21 @@ export default function MapView({ world, regions, nations, selected, onClick, ho
         </g>
         <g pointerEvents="none">
           <g clipPath={`url(#${clipId})`}>
-            <path d={statics.glyph.tundra} fill="none" stroke="#ffffff" strokeWidth={s * 0.15} opacity={0.6} />
-            <path d={statics.glyph.forest} fill="#1f5a2a" opacity={0.35} />
-            <path d={statics.glyph.hills} fill="none" stroke="#4a3518" strokeWidth={s * 0.16} strokeLinecap="round" opacity={0.7} />
-            <path d={statics.glyph.desert} fill="none" stroke="#8a6a2a" strokeWidth={s * 0.18} strokeLinecap="round" opacity={0.6} />
-            <path d={statics.glyph.mountain} fill="#7a634b" stroke="#2b1f14" strokeWidth={s * 0.08} strokeLinejoin="round" opacity={0.9} />
+            <path d={statics.glyph.tundra} fill="none" stroke="#dfe6e6" strokeWidth={s * 0.13} opacity={0.3} />
+            <path d={statics.glyph.forest} fill="#143d1f" opacity={0.42} />
+            <path d={statics.glyph.hills} fill="none" stroke="#2b1f10" strokeWidth={s * 0.14} strokeLinecap="round" opacity={0.5} />
+            <path d={statics.glyph.desert} fill="none" stroke="#e0b765" strokeWidth={s * 0.14} strokeLinecap="round" opacity={0.3} />
+            <path d={statics.glyph.mountain} fill="#5b4c3b" stroke="#1d150d" strokeWidth={s * 0.08} strokeLinejoin="round" opacity={0.85} />
             {statics.glyph.mountainShade && <path d={statics.glyph.mountainShade} fill="#2b1f14" opacity={0.45} />}
             <path d={statics.peaks} fill={TERRAIN[7].color} fillRule="evenodd" opacity={0.55} />
-            <path d={statics.glyph.peakCap} fill="#f4f1ea" stroke="#3a3a3a" strokeWidth={s * 0.08} strokeLinejoin="round" />
-            <path d={statics.borders} fill="none" stroke="#00000045" strokeWidth={0.7} />
-            <path d={nationBorder} fill="none" stroke="#1b1b1b" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
-            {sel !== null && !world.regions[sel].sea && <path d={statics.outline[sel]} fill="#ffffff22" fillRule="evenodd" stroke="#fff" strokeWidth={3} />}
+            <path d={statics.glyph.peakCap} fill="#d9d4c8" stroke="#2a2723" strokeWidth={s * 0.08} strokeLinejoin="round" />
+            <path d={statics.borders} fill="none" stroke="#000000" opacity={0.2} strokeWidth={0.7} />
+            <path d={nationBorder} fill="none" stroke="#120d08" strokeWidth={2 * Math.max(px, 0.35)} strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />
+            {myBorder && <path d={myBorder} fill="none" stroke="#ffd97a" strokeWidth={2.8 * px} strokeLinecap="round" strokeLinejoin="round" />}
+            {me == null && sel !== null && !world.regions[sel].sea && <path d={statics.outline[sel]} fill="#ffffff22" fillRule="evenodd" stroke="#fff" strokeWidth={3} />}
           </g>
-          <path d={statics.riverD} fill="none" stroke="#3f86b4" strokeWidth={s * 0.28} strokeLinejoin="round" strokeLinecap="round" opacity={0.9} />
-          <path d={statics.land} fill="none" stroke="#2c5468" strokeWidth={1.1} />
+          <path d={statics.riverD} fill="none" stroke="#3a7393" strokeWidth={s * 0.24} strokeLinejoin="round" strokeLinecap="round" opacity={0.85} />
+          <path d={statics.land} fill="none" stroke="#0e2430" strokeWidth={1.1 * Math.max(px, 0.4)} />
           {statics.glyph.cliff && (
             <>
               <path d={statics.glyph.cliff} fill="none" stroke="#fffdf6" strokeWidth={s * 0.3} strokeLinejoin="round" opacity={0.8} />
@@ -214,25 +236,18 @@ export default function MapView({ world, regions, nations, selected, onClick, ho
             </g>
           ))}
           {/* 나라마다 도읍 점과 이름 */}
-          {nations
-            .filter((n) => n.alive && n.capital !== null)
-            .map((n) => {
-              const r = world.regions[n.capital];
-              return (
-                <g key={n.id} transform={`translate(${r.cx},${r.cy})`}>
-                  <circle r={s * 0.5} fill="#ffd34d" stroke="#000" strokeWidth={0.6} />
-                  <text dy={-s * 0.8} fontSize={s * 1.1} textAnchor="middle" fontWeight="700" fill="#111" stroke="#fffdf6" strokeWidth={s * 0.25} paintOrder="stroke">
-                    {n.name}
-                  </text>
-                </g>
-              );
-            })}
+          {marks.slice().reverse().map(({ n, r, fs, name }) => (
+            <g key={n.id} transform={`translate(${r.cx},${r.cy})`}>
+              <circle r={(n.id === me ? 4.6 : 3.4) * px} fill={n.id === me ? '#ffd34d' : '#f3e6c6'} stroke="#1a120a" strokeWidth={1.3 * px} />
+              {name && <text dy={-fs * 0.62} fontSize={fs} textAnchor="middle" fontWeight="800" fill={n.id === me ? '#ffe39a' : '#fff6e2'} stroke="#17100a" strokeWidth={3.2 * px}>{n.name}</text>}
+            </g>
+          ))}
         </g>
       </svg>
       <div className="map-ctrl">
         <span className="zoom-lv" title="전체 지도 대비 확대 배율">×{(world.W / vb[2]).toFixed(1)}</span>
-        <button onClick={() => zoom(1 / 1.5)}>＋</button>
-        <button onClick={() => zoom(1.5)}>－</button>
+        <button className="zoom-btn" onClick={() => zoom(1 / 1.5)}>＋</button>
+        <button className="zoom-btn" onClick={() => zoom(1.5)}>－</button>
         <button onClick={() => setVb(fitView())}>⤢</button>
       </div>
     </div>

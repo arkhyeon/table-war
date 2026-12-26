@@ -10,6 +10,25 @@ const SEA_NEAR = [98, 164, 188], SEA_FAR = [26, 64, 100], FOAM = [176, 214, 222]
 const HT = [0, 0, 0.6, 1.3, 0.1, 0.2, 2.4, 3.2]; // 지형 높이 (빛·그림자)
 export const seaColor = 'rgb(26,64,100)';
 
+// 바다 깊이(1 얕음 ~ 10 깊음): 가장 가까운 땅까지의 진짜 거리에 완만한 얼룩을 곱함 (칸 수로 세면 등고선이 육각으로 꺾여 빛줄기처럼 보였음). 둥글지 않은 지도는 끝으로 갈수록 깊게
+// q: 땅에서 가까운 차례로 늘어놓은 칸, dep: 땅에서 몇 칸(255 = 아주 멂)
+function seaDepth(grid, q, dep) {
+  const { N, nb, size: sz } = grid, hw = sz * SQ, P = grid.wrap ? grid.period : 0, src = new Int32Array(N).fill(-1), D = new Float32Array(N).fill(99), X = new Float32Array(N), Y = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const [x, y] = grid.center(i); X[i] = x; Y[i] = y; if (!dep[i]) { src[i] = i; D[i] = 0; } }
+  const relax = (x) => { if (dep[x]) for (const j of nb[x]) { const o = src[j]; if (o < 0 || o === src[x]) continue; let dx = Math.abs(X[x] - X[o]); if (P) dx = Math.min(dx, P - dx); const d = Math.hypot(dx, Y[x] - Y[o]) / hw; if (d < D[x]) { D[x] = d; src[x] = o; } } };
+  for (const x of q) relax(x); for (let k = q.length - 1; k >= 0; k--) relax(q[k]); // 가까운 땅을 이웃에게 물려줌
+  const gy = hw * 7, nx = P ? Math.max(1, Math.round(P / gy)) : 0, gx = P ? P / nx : gy, lat = (a, b) => hash((P ? ((a % nx) + nx) % nx : a + 512) * 4099 + b + 512, 7), ease = (t) => t * t * (3 - 2 * t);
+  const noise = (x, y) => { const a = Math.floor(x / gx), b = Math.floor(y / gy), s = ease(x / gx - a), t = ease(y / gy - b); return (lat(a, b) * (1 - s) + lat(a + 1, b) * s) * (1 - t) + (lat(a, b + 1) * (1 - s) + lat(a + 1, b + 1) * s) * t; };
+  const A = new Float32Array(N), out = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (!dep[i]) continue; const n = noise(X[i], Y[i]); let d = Math.min(10, 1 + Math.max(0, D[i] - 1) * (0.72 + 0.56 * n));
+    if (!P) d += (10 - d) * ease(Math.max(0, Math.min(1, 1 - (Math.min(X[i], grid.W - X[i], Y[i], grid.H - Y[i]) / hw - 1) / (4 + 4 * n))));
+    A[i] = d;
+  }
+  for (let i = 0; i < N; i++) if (dep[i]) { let a = A[i] * 2, c = 2; for (const j of nb[i]) if (dep[j]) { a += A[j]; c++; } out[i] = a / c; } // 한 번 고르게
+  for (let i = 0; i < N; i++) if (dep[i] && out[i] > 9.98 && nb[i].every((j) => dep[j] && out[j] > 9.98)) dep[i] = 255; // 둘레까지 다 깊으면 바탕색 그대로라 그릴 것 없음
+  return out;
+}
 // 지도마다 한 번만 셈: 바다 깊이, 칸 색(빛·그림자 포함), 꼭짓점을 나눠 갖는 이웃, 바다까지 이은 강
 const infos = new WeakMap();
 function info(grid, world) {
@@ -17,14 +36,15 @@ function info(grid, world) {
   const { N, terrain: T, size: sz, nb } = grid;
   const dep = new Uint8Array(N).fill(255), q = [];
   for (let i = 0; i < N; i++) if (T[i] !== 0) { dep[i] = 0; q.push(i); }
-  for (let k = 0; k < q.length; k++) { const x = q[k]; if (dep[x] >= 10) continue; for (const j of nb[x]) if (dep[j] === 255 && T[j] === 0) { dep[j] = dep[x] + 1; q.push(j); } }
+  for (let k = 0; k < q.length; k++) { const x = q[k]; if (dep[x] >= 17) continue; for (const j of nb[x]) if (dep[j] === 255 && T[j] === 0) { dep[j] = dep[x] + 1; q.push(j); } }
+  const deep = seaDepth(grid, q, dep);
   const h0 = new Float32Array(N), h1 = new Float32Array(N), col = new Uint8ClampedArray(N * 3);
   for (let i = 0; i < N; i++) h0[i] = T[i] ? HT[T[i]] ?? 0 : -0.3;
   for (let i = 0; i < N; i++) { let a = h0[i] * 2, c = 2; for (const j of nb[i]) { a += h0[j]; c++; } h1[i] = a / c; }
   const pal = Object.fromEntries(Object.entries(TERRAIN).map(([k, v]) => [k, hex(v.color)]));
   for (let i = 0; i < N; i++) {
     let c;
-    if (!T[i]) { const f = Math.pow((Math.min(10, dep[i]) - 1) / 9, 0.7), n = 1; c = SEA_NEAR.map((a, k) => (a + (SEA_FAR[k] - a) * f) * n); }
+    if (!T[i]) { const f = Math.pow(Math.max(0, deep[i] - 1) / 9, 0.7); c = SEA_NEAR.map((a, k) => a + (SEA_FAR[k] - a) * f); }
     else {
       const n = 1; c = (pal[T[i]] || [214, 223, 166]).map((v) => v * n);
       const [x0, y0] = grid.center(i); let l = 0; // 북서쪽에서 빛이 비침
@@ -98,10 +118,10 @@ export function gridAll(g, grid, see, px) {
   for (let i = 0; i < grid.N; i++) { if (!grid.passable(i) && !grid.water[i]) continue; const [x, y] = grid.center(i); if (!see(x, y)) continue; g.moveTo(x + D[0][0], y + D[0][1]); for (let d = 1; d < 4; d++) g.lineTo(x + D[d][0], y + D[d][1]); }
   g.strokeStyle = 'rgba(30,24,16,0.26)'; g.stroke();
 }
-// 묶음의 둘레를 부드러운 줄로 (며칠 안에 닿는 땅, 망루가 쏘는 땅)
-export function outline(grid, set) {
+// 묶음의 둘레를 부드러운 줄로 (며칠 안에 닿는 땅, 망루가 쏘는 땅). ok(i, j): 이 두 칸 사이의 둘레를 그을지
+export function outline(grid, set, ok) {
   const all = new Set(set), O = new Uint8Array(grid.N); for (const i of set) { O[i] = 1; for (const j of grid.nb[i]) all.add(j); }
-  return border({ ...grid, passable: () => true }, [...all].map((i) => [i, ...grid.center(i)]), O).map((c) => c.p);
+  return border({ ...grid, passable: () => true }, [...all].map((i) => [i, ...grid.center(i)]), O, ok).map((c) => c.p);
 }
 const around = (grid, F, i, fn) => { const c = i % grid.cols, r = (i / grid.cols) | 0, edge = c === 0 || c === grid.cols - 1 || r === 0 || r === grid.rows - 1; for (let d = 0; d < 6; d++) fn(d, edge ? [] : F.pair[r & 1][d]); };
 

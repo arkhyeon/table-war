@@ -7,11 +7,12 @@ import { fmtYear, yearOf } from '../game/weather.js';
 import { dateOf } from '../game/hex14.js';
 
 // 저장 목록: 0번은 자동 저장, 1~3번은 수동 슬롯
-export function describe(d) {
+const whenOf = (t) => (t ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+export function describe(d, short) { // short: 저장한 때는 빼고
   if (!d?.state) return null;
   const st = d.state;
   const me = st.nations?.[st.playerId];
-  const when = d.savedAt ? new Date(d.savedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  const when = short ? '' : whenOf(d.savedAt);
   const title = `${me?.name || '?'} · ${getScenario(d.scenarioId)?.name || d.scenarioId}`;
   // 삼국지14식 저장: 지역 대신 도시 수로 표시
   if (st.mode === 'hex14') {
@@ -43,13 +44,13 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
         const cm = cloudMeta[k];
         // 브라우저 저장과 클라우드 저장 중 더 최근 것
         const useCloud = cm && (!d || (cm.savedAt || 0) > (d.savedAt || 0));
-        const info = useCloud ? cm.info : describe(d);
+        const info = useCloud ? cm.info : describe(d, true), at = useCloud ? '' : whenOf(d?.savedAt);
         const has = !!d || !!cm;
         return (
-          <div key={k} className="slot">
+          <div key={k} className={'slot' + (current && k > 0 && has ? ' wide' : '')}>
             <div className="info">
-              <b>{k === 0 ? '⏱️ 자동 저장' : k === ROGUE ? '🎲 난세 도전' : `💾 슬롯 ${k}`}{useCloud ? ' ☁️' : ''}</b>
-              <small>{info ? `${info.title} — ${info.sub}` : has ? '저장됨' : '비어 있음'}</small>
+              <b>{k === 0 ? '⏱️ 자동 저장' : k === ROGUE ? '🎲 난세 도전' : `💾 슬롯 ${k}`}{useCloud ? ' ☁️' : ''}{at && <i>{at}</i>}</b>
+              <small>{info ? <>{k === ROGUE ? info.title.replace(/^🎲 /, '') : info.title}<br />{info.sub}</> : has ? '저장됨' : '비어 있음'}</small>
             </div>
             {current && k > 0 && (
               <button

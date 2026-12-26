@@ -5,7 +5,7 @@ import { fixJosa } from './josa.js';
 import { fmtGold } from './format.js';
 import { log, enemy } from './hex14.js';
 import { powerOf, pactOf, relOf, addRel, incomeOf, PACT, dominantOf, bordering } from './hex14gov.js';
-import { answerLord, lordText } from './hex14guard.js';
+import { answerLord, lordText, lordAngry } from './hex14guard.js';
 
 const cities = (s, nid) => s.castles.filter((c) => c.owner === nid && c.kind !== 'pass').length;
 export const lordOf = (s, nid) => (s.pacts || []).find((p) => p.type === 'vassal' && p.b === nid)?.a ?? null;
@@ -59,7 +59,7 @@ export function surrenderChance(s, a, b, grid = null) {
 
 export function absorb(s, a, b) {
   const nb = s.nations[b];
-  for (const c of s.castles) if (c.owner === b) { c.owner = a; c.bandit = null; }
+  for (const c of s.castles) if (c.owner === b) { c.owner = a; c.bandit = null; c.capital = false; }
   for (let t = 0; t < s.owner.length; t++) if (s.owner[t] === b) s.owner[t] = a;
   for (const g of Object.values(s.generals)) {
     if (g.nation !== b || (g.status !== 'active' && g.status !== 'prisoner')) continue;
@@ -105,6 +105,7 @@ export function declareIndependence(s, vas) {
   if (lord === null) return { ok: false, msg: '속국이 아닙니다.' };
   s.pacts = s.pacts.filter((p) => !(p.type === 'vassal' && p.b === vas));
   addRel(s, vas, lord, -30);
+  if (vas === s.playerId && !s.spectator) lordAngry(s, lord); // 종주국은 가만있지 않음
   log(s, `⚔️ ${s.nations[vas].name}이(가) ${s.nations[lord].name}에게서 독립을 선언했습니다!`, 'diplo', [vas, lord]);
   return { ok: true, msg: `독립! ${s.nations[lord].name}과(와)의 우호가 크게 떨어졌습니다.` };
 }

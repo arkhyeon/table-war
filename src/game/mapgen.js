@@ -417,6 +417,8 @@ function buildProcedural(scn, g) {
   }
   const sorted = Array.from(height).sort((a, b) => a - b);
   const seaLevel = sorted[Math.floor(N * (1 - style.land))];
+  // 비틀린 땅이 지도 끝까지 나가 칼로 자른 듯 끊기지 않게: 맨 끝 몇 줄만 들쭉날쭉하게 바다로 (바다 높이는 그대로 두어 안쪽 땅 모양은 바뀌지 않음)
+  if (g.mapV >= 2) for (let i = 0; i < N; i++) { const [x, y] = center(i); height[i] -= Math.max(0, 4 + nd.fbm((x / W) * 9, (y / H) * 9 * A, 3) * 7 - Math.min(x, W - x, y, H - y) / size) * 0.4; }
   const isLandH = new Uint8Array(N);
   for (let i = 0; i < N; i++) isLandH[i] = height[i] > seaLevel ? 1 : 0;
   // 땅덩어리 정리: 지역 1곳도 안 되는 부스러기는 바다로, 지역 3곳 이하 크기의 섬은 4곳 크기까지 키움
@@ -1219,15 +1221,18 @@ function linkStraits(g) {
 
 // 만든 지도를 잠깐 기억해 둠: 지역판↔세계판을 오가거나 설정 화면으로 돌아와도 다시 만들지 않게 (최근 4장)
 const worldCache = new Map();
-export function generateWorld(scn0, seed, detail = 'normal') {
-  const ck = `${scn0.id}|${scn0.scope || ''}|${seed}|${detail}`;
+// 지도 만드는 규칙의 판 번호: 규칙을 바꾸면 올림. 저장에 함께 남겨, 하던 판은 그때 규칙대로 같은 지도가 나옴 (번호가 없으면 1)
+//   2: 랜덤 대륙의 땅이 지도 끝에서 잘리지 않고 해안선으로 끝남
+export const MAP_V = 2;
+export function generateWorld(scn0, seed, detail = 'normal', v = MAP_V) {
+  const ck = `${scn0.id}|${scn0.scope || ''}|${seed}|${detail}|${v}`;
   if (worldCache.has(ck)) return worldCache.get(ck);
-  const w = generateWorld0(scn0, seed, detail);
+  const w = generateWorld0(scn0, seed, detail, v);
   worldCache.set(ck, w);
   if (worldCache.size > 4) worldCache.delete(worldCache.keys().next().value);
   return w;
 }
-function generateWorld0(scn0, seed, detail = 'normal') {
+function generateWorld0(scn0, seed, detail, mapV) {
   const dm = MAP_DETAIL[detail] || MAP_DETAIL.normal;
   // 보통은 예전 시드와 같은 지도가 나오도록 rng 키를 유지
   // 역사 지도는 시드와 상관없이 늘 같은 지도(그 시대의 고정된 지역 구획)
@@ -1245,7 +1250,7 @@ function generateWorld0(scn0, seed, detail = 'normal') {
     centers[i * 2 + 1] = y;
   }
   const g = {
-    scenarioId: scn.id, seed, detail, cols, rows, N, size, unit: HEX / dm.grid, W, H, rng,
+    scenarioId: scn.id, seed, detail, mapV, cols, rows, N, size, unit: HEX / dm.grid, W, H, rng,
     terrain: new Uint8Array(N),
     river: new Uint8Array(N),
     center: (i) => [centers[i * 2], centers[i * 2 + 1]],

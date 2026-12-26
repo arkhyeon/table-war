@@ -3,13 +3,13 @@ import GfxPanel, { useGfx } from './GfxPanel.jsx';
 import CModal from './CModal.jsx';
 import { document } from '../gl/host.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BUILD, versionText } from '../version.js';
+import { versionText } from '../version.js';
 import InstallCard from './InstallCard.jsx';
 import { pref, setPref } from '../prefs.js';
 import { canVibrate } from '../haptics.js';
 import MapView from './MapView.jsx';
 import EditableName from './EditableName.jsx';
-import SaveSlots from './SaveSlots.jsx';
+import SaveSlots, { describe } from './SaveSlots.jsx';
 import RogueSetup from './RogueSetup.jsx';
 import { cloudList } from '../cloud.js';
 import { SCENARIOS, canWorld, worldVariant } from '../game/scenarios.js';
@@ -18,8 +18,9 @@ import { fmtYear } from '../game/weather.js';
 import { createGame } from '../game/setup.js';
 import { createHex14 } from '../game/hex14.js';
 import { CIVS } from '../game/civs.js';
-import { loadHistory, loadSlot, ROGUE, SLOT_COUNT } from '../storage.js';
-import { ACHIEVEMENTS, loadAchievements } from '../game/achievements.js';
+import { loadHistory, loadSlot, lastSlot, ROGUE, SLOT_COUNT } from '../storage.js';
+import { ACHIEVEMENTS, loadAchievements, loadMeta } from '../game/achievements.js';
+import { CardIcon } from './RogueHud.jsx';
 import { tourSeen } from './HexTour.jsx';
 
 // 튜토리얼은 늘 같은 판: 삼국지 200년 · 조조 · 정해진 시드·역사 능력치 (나라마다 경우를 따지지 않게)
@@ -28,7 +29,8 @@ const TUT_SCN = 'threekingdoms200', TUT_SEED = 'tutorial', TUT_NATION = '조조'
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
 
 export default function Setup({ onStart, onResume, hasSave, openRogue }) {
-  const [rogue, setRogue] = useState(!!openRogue); // 난세 도전 고르기 화면
+  const [view, setView] = useState(openRogue ? 'rogue' : 'home'); // home 제목 화면 · new 새 게임 고르기 · rogue 난세 도전 고르기
+  const go = (v) => { setView(v); document.querySelector('.setup')?.scrollTo(0, 0); };
   const [scnId, setScnId] = useState('threekingdoms200');
   const [seed, setSeed] = useState(randomSeed);
   const [nationCount, setNationCount] = useState(8);
@@ -36,15 +38,17 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   const [scope, setScope] = useState('region');
   const [player, setPlayer] = useState(0);
   const [error, setError] = useState('');
-  const [showSaves, setShowSaves] = useState(false);
+  const [box, setBox] = useState(null); // 제목 화면에서 연 창: saves 불러오기 · medals 업적 · gfx 그래픽
   const [cloudHas, setCloudHas] = useState(false); // 클라우드에 저장이 있으면 이어하기 버튼을 보임
   useEffect(() => { let on = true; cloudList(SLOT_COUNT).then((m) => on && setCloudHas(Object.keys(m).length > 0)); return () => { on = false; }; }, []);
-  const [gfxOpen, setGfxOpen] = useState(false), G = useGfx();
+  const G = useGfx();
   const [vibe, setVibe] = useState(() => pref('vibe', true));
   const [rules0, setRules] = useState({ revealMap: true, revealTroops: true, rememberExplored: true, showBattles: true, showArmy: true, histStats: null, difficulty: 'normal' }); // histStats null = 고르지 않음: 역사 판은 역사 능력치, 랜덤 지도는 무작위
   const [names, setNames] = useState({});
-  const achieved = useMemo(loadAchievements, []);
-  const run = useMemo(() => { const d = loadSlot(ROGUE); return d?.state && !d.state.over ? d : null; }, []); // 하던 난세 도전
+  const achieved = useMemo(loadAchievements, []), meta = useMemo(loadMeta, []);
+  const played = tourSeen() || !!hasSave || cloudHas || meta.runs > 0 || Object.keys(achieved).length > 0; // 한 판이라도 해 봤으면 튜토리얼은 맨 아래 작은 단추로
+  const last = useMemo(lastSlot, [box]); // eslint-disable-line react-hooks/exhaustive-deps -- 가장 최근에 하던 판 (불러오기 창에서 지웠을 수 있어 닫을 때 다시 봄)
+  const run = useMemo(() => { const d = last?.k === ROGUE ? last.d : loadSlot(ROGUE); return d?.state && !d.state.over ? d : null; }, [last]); // 하던 난세 도전
   const baseScn = SCENARIOS.find((s) => s.id === scnId);
   const scn = scope === 'world' && canWorld(baseScn) ? worldVariant(baseScn) : baseScn;
   const rules = { ...rules0, histStats: rules0.histStats ?? !scn.procedural };
@@ -53,7 +57,10 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   // 지도 생성은 큰 지도에서 몇 초 걸리므로 로딩 표시를 먼저 그린 뒤 만듦
   const [world, setWorld] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [tut, setTut] = useState(false); // 🎓 튜토리얼을 준비하는 중
+  const need = view === 'new' || tut; // 제목 화면에서는 지도를 만들지 않음 (켜자마자 버벅이지 않게)
   useEffect(() => {
+    if (!need) return undefined;
     setLoading(true);
     const t = setTimeout(() => {
       try {
@@ -65,7 +72,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
       setLoading(false);
     }, 30);
     return () => clearTimeout(t);
-  }, [scn, seed, detail]);
+  }, [scn, seed, detail, need]);
 
   const ready = world && !loading && world.scenarioId === scn.id && world.seed === seed && world.detail === detail;
   const preview = useMemo(() => (ready ? createGame(world, scn, seed, 0, opts) : null), [ready, world, scn, seed, opts]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -98,7 +105,6 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
     }, 60);
   };
   // 🎓 튜토리얼: 정해진 지도가 준비되면 바로 시작
-  const [tut, setTut] = useState(false);
   const startTutorial = () => { setStarting(true); setScope('region'); setScnId(TUT_SCN); setSeed(TUT_SEED); setDetail('normal'); setTut(true); };
   useEffect(() => {
     if (!tut || !ready || scn.id !== TUT_SCN || seed !== TUT_SEED) return;
@@ -124,8 +130,12 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
     setTimeout(() => nationRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
   };
 
+  const open = (d, msg) => { setStarting(true); setTimeout(() => { if (!onResume(d)) { setStarting(false); setBox(null); setError(msg); } }, 60); };
+  const OLD = '이 저장은 불러올 수 없습니다 — 업데이트로 지도 크기가 바뀌었거나 이전 버전입니다. 세계사 저장은 그대로 됩니다.';
+  const li = last && describe(last.d, true), medals = Object.keys(achieved).length;
+
   return (
-    <div className="setup">
+    <div className={'setup' + (view === 'home' ? ' at-home' : '')}>
       {starting && (
         <div className="boot-loading">
           <div className="spinner" />
@@ -133,43 +143,36 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
           <small className="muted">성 배치·장수 배치·지도 그림 — 세계사는 10~20초 걸릴 수 있어요</small>
         </div>
       )}
-      {rogue && <div className="setup-inner"><RogueSetup onStart={onStart} onClose={() => setRogue(false)} setBusy={setStarting} /></div>}
-      <div className="setup-inner" hidden={rogue}>
-        <div className="row" style={{ justifyContent: 'space-between' }}>
-          <div>
-            <div className="title">⚔️ TABLE WAR</div>
-            <div className="muted">역사 속 문명과 장수로 펼치는 턴제 땅따먹기 전략 게임</div>
-            <div className="muted build-info" title={`마지막 커밋: ${BUILD.msg}\n빌드: ${BUILD.built} (한국 시간)`}>🏷️ {versionText}{BUILD.msg ? ` — ${BUILD.msg}` : ''}</div>
+      {view === 'home' && (
+        <div className="home">
+          <div className="home-art" />
+          <div className="home-head">
+            <div className="home-title"><b>TABLE WAR</b><i className="home-seal">천하</i></div>
+            <div className="home-sub">천하를 놓고 겨루는 장수들의 전쟁</div>
           </div>
-          {(hasSave || cloudHas) && (
-            <button className="primary" onClick={() => setShowSaves((v) => !v)}>
-              📂 이어하기·불러오기
-            </button>
-          )}
-        </div>
-        <div className={'tut-card' + (tourSeen() ? '' : ' first')}>
-          <div>
-            <b>🎓 {tourSeen() ? '튜토리얼' : '처음이세요? 튜토리얼부터!'}</b>
-            <small className="muted">삼국지 200년 조조로 3분 동안 직접 눌러 보며 배워요 — 성 고르기·출진·공략·시간 진행</small>
+          <div className="home-gap" />
+          <div className="home-menu">
+            {error && <p className="home-err">{error}</p>}
+            {last && <button className="primary home-btn home-go" onClick={() => open(last.d, OLD)}><span><b>이어하기</b><small>{li.title}</small><small>{li.sub}</small></span><i>▶</i></button>}
+            {!played && <button className="primary home-btn home-go" onClick={startTutorial}><span><b>🎓 처음이라면 튜토리얼부터</b><small>조조로 3분 동안 직접 눌러 보며 배워요</small></span><i>▶</i></button>}
+            <button className="home-btn rg" onClick={() => go('rogue')}><em>🎲</em><span><b>난세 도전{meta.runs || run ? null : <u>새 모드</u>}</b><small>{run ? `하던 도전 ${Math.min(run.state.turn, 48)}/48순 · 새 도전도 여기서` : meta.runs ? `48순 짧은 판 · 명성 ${meta.fame} · 승리 ${meta.wins}번` : '48순 짧은 판 · 판마다 다른 대륙'}</small></span><i>›</i></button>
+            <button className="home-btn" onClick={() => go('new')}><em>🗺️</em><span><b>새 게임</b><small>삼국지·세계사 — 나라를 골라 통일까지</small></span><i>›</i></button>
+            <div className="home-tiles">
+              {(hasSave || cloudHas) && <button onClick={() => setBox('saves')}><em>📂</em>불러오기</button>}
+              {played && <button onClick={startTutorial}><em>🎓</em>튜토리얼</button>}
+              <button onClick={() => setBox('medals')}><em>🏅</em>업적 {medals}/{ACHIEVEMENTS.length}</button>
+              <button onClick={() => setBox('gfx')}><em>⚙️</em>그래픽</button>
+            </div>
+            <InstallCard />
+            <small className="home-ver">판 {versionText}</small>
           </div>
-          <button className={tourSeen() ? '' : 'primary'} onClick={startTutorial}>튜토리얼 시작 ▶</button>
         </div>
-        <div className="tut-card rogue-card">
-          <div>
-            <b>🎲 난세 도전 <span className="tag ally">새 모드</span></b>
-            <small className="muted">48순짜리 짧은 판 — 카드를 골라 나라를 키우고 고비를 넘기세요. 판마다 다른 대륙, 져도 명성이 쌓여요</small>
-          </div>
-          {run && <button className="primary" onClick={() => { setStarting(true); setTimeout(() => { if (!onResume(run)) { setStarting(false); setError('하던 난세 도전을 불러올 수 없습니다.'); } }, 60); }}>이어하기 ({run.state.turn}/48순) ▶</button>}
-          <button className={run ? '' : 'primary'} onClick={() => { setRogue(true); document.querySelector('.setup')?.scrollTo(0, 0); }}>{run ? '새 도전' : '도전하기 ▶'}</button>
-        </div>
-        <InstallCard />
+      )}
+      {view === 'rogue' && <div className="setup-inner"><RogueSetup onStart={onStart} onClose={() => go('home')} setBusy={setStarting} run={run} onResume={() => open(run, '하던 난세 도전을 불러올 수 없습니다.')} /></div>}
+      {view === 'new' && <div className="setup-inner">
+        <div className="row setup-top"><h2>🗺️ 새 게임</h2><button onClick={() => go('home')}>← 처음으로</button></div>
         {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
-        {showSaves && (
-          <div style={{ marginTop: 12 }}>
-            <SaveSlots onLoad={(d) => { setStarting(true); setTimeout(() => { if (!onResume(d)) { setStarting(false); setError('이 저장은 불러올 수 없습니다 — 업데이트로 지도 크기가 바뀌었거나 이전 버전입니다. 세계사 저장은 그대로 됩니다.'); } }, 60); }} />
-          </div>
-        )}
-        <h3 style={{ marginTop: 18 }}>1. 시나리오</h3>
+        <h3 style={{ marginTop: 6 }}>1. 시나리오</h3>
         <h4 className="scn-head">🌍 연도별 세계사</h4>
         <div className="timeline">
           {SCENARIOS.filter((s) => s.group === 'world')
@@ -238,7 +241,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
           </span>
         </div>
         <h3>2. 게임 옵션</h3>
-        <div className="setup-gfx"><button onClick={() => setGfxOpen(true)}>⚙️ 그래픽 설정 (지금: {G.mode === 'auto' ? `자동 · ${['고', '중', '저'][G.q]}` : ['고', '중', '저'][G.q]})</button></div>
+        <div className="setup-gfx"><button onClick={() => setBox('gfx')}>⚙️ 그래픽 설정 (지금: {G.mode === 'auto' ? `자동 · ${['고', '중', '저'][G.q]}` : ['고', '중', '저'][G.q]})</button></div>
         <div className="setup-opts">
           {[
             ['revealMap', '🗺️ 지도 전체 공개', '끄면 내 성 둘레 5칸·내 부대 둘레 4칸 밖은 안개로 가려지고 적 부대·못 본 성이 안 보임'],
@@ -282,6 +285,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
                 regions={preview.regions}
                 nations={preview.nations.map((n) => ({ ...n, name: nameOf(n) }))}
                 selected={preview.nations[pid]?.capital}
+                me={pid}
                 onClick={(rid) => {
                   const o = preview.regions[rid].owner;
                   if (o !== null) setPlayer(o);
@@ -299,7 +303,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
                   <span>
                     <span className="chip" style={{ background: n.color }} />
                     <EditableName value={nameOf(n)} onSave={(t) => setNames({ ...names, [n.id]: t })} />
-                    <small className="muted"> · {ruler?.name}</small>
+                    {ruler && ruler.name !== nameOf(n) && <small className="muted"> {ruler.name}</small>}
                   </span>
                   <small className="muted" title="실제 게임(육각 지도)에서 이 나라가 갖고 시작하는 성 수 (관문 제외)">
                     {CIVS[n.civ]?.name} · {castlesOf(n.id) === null ? '성 …' : `🏯 ${castlesOf(n.id)}성`}
@@ -321,20 +325,12 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
             게임 시작 ▶
           </button>
         </div>
-        <details style={{ marginTop: 12 }}>
-          <summary>
-            🏅 업적 {Object.keys(achieved).length}/{ACHIEVEMENTS.length}
-          </summary>
-          <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-            {ACHIEVEMENTS.map((a) => (
-              <span key={a.id} className={'tag' + (achieved[a.id] ? ' ally' : '')} title={a.desc + (achieved[a.id] ? ` — ${achieved[a.id].nation}, ${achieved[a.id].turn}순` : '')} style={{ opacity: achieved[a.id] ? 1 : 0.5 }}>
-                {a.icon} {a.name} <small>{a.desc}</small>
-              </span>
-            ))}
-          </div>
-        </details>
-      </div>
-      <CModal open={gfxOpen} title="⚙️ 그래픽 설정" onClose={() => setGfxOpen(false)}><GfxPanel /></CModal>
+      </div>}
+      <CModal open={box === 'saves'} title="📂 불러오기" onClose={() => setBox(null)}><SaveSlots onLoad={(d) => open(d, OLD)} /></CModal>
+      <CModal open={box === 'medals'} title={`🏅 업적 ${medals}/${ACHIEVEMENTS.length}`} onClose={() => setBox(null)}>
+        <div className="medals">{ACHIEVEMENTS.map((a) => { const g = achieved[a.id]; return <div key={a.id} className={'cd-row' + (g ? ' on' : '')}><CardIcon c={a} bg={g ? '#5b3f8c' : '#3a342d'} /><span><b>{a.name}</b><small>{a.desc}{g ? ` — ${g.nation}, ${g.turn}순` : ''}</small></span></div>; })}</div>
+      </CModal>
+      <CModal open={box === 'gfx'} title="⚙️ 그래픽 설정" onClose={() => setBox(null)}><GfxPanel /></CModal>
     </div>
   );
 }

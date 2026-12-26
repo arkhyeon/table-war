@@ -65,14 +65,15 @@ void main(){
   if(md<6.5){ // 연기
     vec2 p=vec2(uv.x-.5,1.-uv.y); float s=q.x; float f=fb(vec2(p.x*3.5+s-p.y*.6,p.y*3.-t*.55)); float wd=.12+p.y*.34; float a=smoothstep(1.,.1,abs(p.x-p.y*.16)/wd)*smoothstep(.22,.55,f+.12)*smoothstep(0.,.16,p.y)*smoothstep(1.,.45,p.y)*col.a; o=vec4(col.rgb*a,a); return; }
   if(md<7.5){ float d=length(uv-.5)*2.; float a=pow(max(0.,1.-d),2.)*col.a; o=vec4(col.rgb*a,a*q.x); return; } // 빛 (q.x 0 = 더하기)
-  if(md<8.5){ // 눈: 세 겹
-    float a=0.; for(int i=0;i<3;i++){ float z=1.+float(i)*.7; vec2 p=q*z/62.+vec2(sin(t*.5+float(i)*2.)*.3+t*.12,-t*(.95-.16*float(i))); p.x+=float(i)*3.7; vec2 c=floor(p); vec2 r=vec2(h(c+.5),h(c+7.3)); vec2 d=fract(p)-.2-.6*r-vec2(sin(t*1.3+r.x*20.)*.08,0.); float e=length(d); a+=smoothstep(.085+.05*r.y,.01,e)*(1.1-.2*float(i))*step(.35,r.x); }
-    a=min(a,1.)*col.a; o=vec4(a); return; }
-  if(md<9.5){ // 비: 빗줄기 두 겹
-    float a=0.; for(int i=0;i<2;i++){ float z=1.+float(i)*.6; vec2 p=q*z; p.x+=p.y*.22; vec2 g=vec2(p.x/9.,p.y/130.-t*(4.2+float(i))); g.y+=h(vec2(floor(g.x),float(i)))*9.; vec2 c=floor(g); vec2 f=fract(g); float r=h(c+float(i)*5.); a+=step(.5,r)*smoothstep(.13,.02,abs(f.x-.5))*smoothstep(0.,.25,f.y)*smoothstep(.38,.28,f.y)*(1.-.3*float(i)); }
-    float a2=min(a,1.)*col.a; o=vec4(vec3(.75,.84,1.)*a2,a2); return; }
+  if(md<8.5){ // 눈: 세 겹 (img.g = 이 자리에 눈이 얼마나 오는지)
+    float k=smoothstep(.04,.6,texture(img,uv).g); if(k<.01){ o=vec4(0.); return; } float a=0.; for(int i=0;i<3;i++){ float z=1.+float(i)*.7; vec2 p=q*z/62.+vec2(sin(t*.5+float(i)*2.)*.3+t*.12,-t*(.95-.16*float(i))); p.x+=float(i)*3.7; vec2 c=floor(p); vec2 r=vec2(h(c+.5),h(c+7.3)); vec2 d=fract(p)-.2-.6*r-vec2(sin(t*1.3+r.x*20.)*.08,0.); float e=length(d); a+=smoothstep(.085+.05*r.y,.01,e)*(1.1-.2*float(i))*step(1.-.65*k,r.x); }
+    a=min(a,1.)*col.a*min(1.,k*1.6); o=vec4(a); return; }
+  if(md<9.5){ // 비: 빗줄기 두 겹 (img.r 만큼 — 구역 가장자리로 갈수록 성기게)
+    float k=smoothstep(.04,.6,texture(img,uv).r); if(k<.01){ o=vec4(0.); return; } float a=0.; for(int i=0;i<2;i++){ float z=1.+float(i)*.6; vec2 p=q*z; p.x+=p.y*.22; vec2 g=vec2(p.x/9.,p.y/130.-t*(4.2+float(i))); g.y+=h(vec2(floor(g.x),float(i)))*9.; vec2 c=floor(g); vec2 f=fract(g); float r=h(c+float(i)*5.); a+=step(1.-.5*k,r)*smoothstep(.13,.02,abs(f.x-.5))*smoothstep(0.,.25,f.y)*smoothstep(.38,.28,f.y)*(1.-.3*float(i)); }
+    float a2=min(a,1.)*col.a*min(1.,k*2.); o=vec4(vec3(.75,.84,1.)*a2,a2); return; }
   if(md<10.5){ // 바람결
-    vec2 p=vec2(q.x/340.-t*.9,q.y/34.); float r=floor(p.y); p.x+=h(vec2(r,3.))*7.+sin(q.x/90.+r)*.02; float c=floor(p.x); float f=fract(p.x), y=fract(p.y)-.5+sin(f*6.+r)*.12; float a=step(.72,h(vec2(c,r)))*smoothstep(.05,.0,abs(y))*smoothstep(0.,.3,f)*smoothstep(.8,.4,f)*.34*col.a; o=vec4(a); return; }
+    float k=smoothstep(.04,.6,texture(img,uv).b); if(k<.01){ o=vec4(0.); return; }
+    vec2 p=vec2(q.x/340.-t*.9,q.y/34.); float r=floor(p.y); p.x+=h(vec2(r,3.))*7.+sin(q.x/90.+r)*.02; float c=floor(p.x); float f=fract(p.x), y=fract(p.y)-.5+sin(f*6.+r)*.12; float a=step(.72,h(vec2(c,r)))*smoothstep(.05,.0,abs(y))*smoothstep(0.,.3,f)*smoothstep(.8,.4,f)*.34*k*col.a; o=vec4(a); return; }
   if(md>11.5&&md<12.5){ // 산·구릉 (텍스처에 구울 때만): uv.x 높이 0~1
     float w=max(fwidth(q.x),1e-4), m=uv.x, soft=smoothstep(.62,.38,m), e=max(w,.05); float h0=ridge(q,w,soft), hx=ridge(q+vec2(e,0.),w,soft), hy=ridge(q+vec2(0.,e),w,soft);
     vec2 g=vec2(hx-h0,hy-h0)/e*mix(1.5,2.3,smoothstep(.4,.8,m))*smoothstep(.0,.5,m); float l=dot(normalize(vec3(-g,1.)),normalize(vec3(-.62,-.62,.62)))/.55; float h=h0*m;
@@ -123,6 +124,11 @@ export class MapGL {
   layer(img, X, Y, W, H, mode = 2, al = 1, sx0 = 0, sy0 = 0, sw = 0, sh = 0) {
     const L = this.up(img); if (!L) return; this.flush(); const gl = this.gl; gl.activeTexture(gl.TEXTURE1); if (this.cur !== L) { gl.bindTexture(gl.TEXTURE_2D, L.t); this.cur = L; }
     sw = sw || L.w; sh = sh || L.h; this.quad(X, Y, W, H, sx0 / L.w, sy0 / L.h, (sx0 + sw) / L.w, (sy0 + sh) / L.h, [255, 255, 255, 1], al, mode, X * this.ws, Y * this.ws, (X + W) * this.ws, (Y + H) * this.ws); this.flush();
+  }
+  // 같은 그림의 여러 조각을 한꺼번에 (날씨: 비가 오는 띠만). 조각 = [화면 x, y, 폭, 높이, 그림 x, y, 폭, 높이]
+  strips(img, rs, mode, al) {
+    const L = rs.length && this.up(img); if (!L) return; this.flush(); const gl = this.gl, s = this.ws; gl.activeTexture(gl.TEXTURE1); if (this.cur !== L) { gl.bindTexture(gl.TEXTURE_2D, L.t); this.cur = L; }
+    for (const [X, Y, W, H, u, v, w, h] of rs) this.quad(X, Y, W, H, u / L.w, v / L.h, (u + w) / L.w, (v + h) / L.h, [255, 255, 255, 1], al, mode, X * s, Y * s, (X + W) * s, (Y + H) * s); this.flush();
   }
   up(img) {
     let L = this.layers.get(img); const v = img._ver || 0; if (L && L.v === v) return L; if (img._gl) return null; if (!img.width) return L || null;

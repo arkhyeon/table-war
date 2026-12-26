@@ -7,7 +7,7 @@ import { aiPolicy } from './hex14policy.js';
 import { lordOf } from './hex14vassal.js';
 import { DIFFICULTY } from './rules.js';
 import { makeRng } from './rng.js';
-import { sortie, order, nearestCastle, commandCap, gensOf, draft14, draftMax14, enemy, buildSiege, SIEGE_COST, sendTroops, summonGeneral, roomOf, draftCost, findPath, absDay } from './hex14.js';
+import { sortie, order, nearestCastle, commandCap, gensOf, draft14, draftMax14, enemy, buildSiege, SIEGE_COST, sendTroops, summonGeneral, roomOf, draftCost, findPath, absDay, besieged } from './hex14.js';
 
 // 직접 여러 판 해 보며 익힌 요령 — 옛 방식 나라와 새 방식 나라를 같은 판에 섞어 겨뤄 보고, 이긴 것만 남김 (쉬움 난이도에서는 안 씀)
 //   · 공성병기부터: 성벽이 있으면 수비병 피해가 1/5이라, 성 앞에선 병기 값을 남겨 두고 먼저 만듦
@@ -18,8 +18,10 @@ import { sortie, order, nearestCastle, commandCap, gensOf, draft14, draftMax14, 
 const smart = (s, nid) => !['easy', 'r1', 'r2'].includes(s.opts?.difficulty) && !s.aiOld?.includes(nid); // aiOld: 겨루기 시험용 (게임에선 안 씀)
 
 export const GRACE = 9;
-// 플레이어 숨 돌릴 틈: 보통 9순, 도시 3개 이하 작은 나라로 시작하면 1년(36순)
+// 플레이어 숨 돌릴 틈: 보통 9순
 export const graceOf = (s) => DIFFICULTY[s.opts?.difficulty]?.me?.grace || GRACE; // 쉬움은 18순, 그 밖엔 나라 크기와 상관없이 같음
+// 그동안 플레이어는 치지 않음. 다만 우리가 먼저 등을 돌린 종주국은 봐주지 않음
+const spared = (s, nid, o) => o === s.playerId && !s.spectator && s.turn <= graceOf(s) && s.lordWar?.lord !== nid;
 
 // ── 전략: 나라마다 형편에 맞게 고르고 1년(36순)·큰 변화마다 다시 고름 ──
 // reserve: 성에 남길 몫 · bold: 얼마나 센 성까지 노리나 · units: 동시에 내보낼 부대 수 배율
@@ -131,7 +133,7 @@ export function chooseStrategy(s, grid, nid) {
   const topShare = citiesOf(s, top.id) / total;
   // 노릴 나라: 이미 둘 넘게 노리는 나라는 피함 (모두가 한 나라만 물어뜯지 않게)
   const hunted = (x) => s.nations.filter((m) => m.alive && m.id !== nid && m.focus === x).length;
-  const free = nb.filter((x) => hunted(x) < 3 && !pactOf(s, nid, x) && !(x === s.playerId && !s.spectator && s.turn <= graceOf(s)));
+  const free = nb.filter((x) => hunted(x) < 3 && !pactOf(s, nid, x) && !spared(s, nid, x));
   const pool = free.length ? free : nb.filter((x) => !pactOf(s, nid, x)).length ? nb.filter((x) => !pactOf(s, nid, x)) : nb;
   // 얻어맞고 있는 나라는 더 약해 보임: 다른 나라 부대가 그 나라 성을 치고 있으면 같이 침 (사람이라면 그 틈을 노림)
   const press = (x) => s.units.reduce((a, u) => a + (u.nation !== nid && u.nation !== x && u.order?.kind === 'castle' && s.castles[u.order.id]?.owner === x ? u.troops : 0), 0);
@@ -529,7 +531,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       let ops = 1 + Math.round(2 * agg); // 병력이 넘치면 한 순에 여러 곳을 동시에 침
       // 빈 성(중립)도 합동으로 침 — 수비가 센 빈 성은 작은 나라 부대 하나로는 못 넘어 지역사에서 빈 성이 수백 순 남았음
       const cands = s.castles.filter((x) => x.kind !== 'pass' && (x.owner === null || (x.owner >= 0 && x.owner !== nid && enemy(s, nid, x.owner))) && frontier(s, grid, nid, x) <= 12 * grid.k)
-        .filter((x) => !(x.owner === s.playerId && !s.spectator && s.turn <= graceOf(s)) && (wars.size < 3 || wars.has(x.owner) || x.owner === focus))
+        .filter((x) => !spared(s, nid, x.owner) && (wars.size < 3 || wars.has(x.owner) || x.owner === focus))
         .sort((a, b) => (b.owner === focus) - (a.owner === focus) || a.troops - b.troops);
       for (const x of cands.slice(0, 4 + Math.round(4 * agg))) {
         if (ops <= 0 || ready.length < 2) break;
@@ -596,8 +598,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   if (!scope && !daily) aiBuild(s, grid, nid, (c) => threatNear(s, grid, c), floor, 2);
   // 수송: 장수 없는 후방 성의 남는 병력을 가까운 장수 있는 성으로 보냄 (12칸 이내)
   // 포위된 성(적 부대가 바로 옆)에는 순간 이동으로 병력을 넣지 않음 — 원군은 부대·수송으로만
-  const besieged = (c) => s.units.some((u) => enemy(s, nid, u.nation) && grid.dist(u.tile, c.tile) <= 1);
-  const hubs = mine.filter((c) => Object.values(s.generals).some((g) => g.castle === c.id && g.status === 'active') && !besieged(c));
+  const hubs = mine.filter((c) => Object.values(s.generals).some((g) => g.castle === c.id && g.status === 'active') && !besieged(s, grid, c));
   for (const c of mine) {
     if (hubs.includes(c) || threatNear(s, grid, c) > 0) continue;
     const extra = c.troops - 1500;
@@ -669,7 +670,7 @@ function overseas(s, grid, nid, n, mine, mark) {
   const R = 70 * grid.k, lim = strong ? 1.0 : 0.7;
   const pw = new Map(); const pOf = (x) => { if (!pw.has(x)) pw.set(x, powerOf(s, x)); return pw.get(x); };
   const cands = s.castles.filter((x) => x.kind !== 'pass' && !home.has(comp[x.tile]) && (x.owner === null || (x.owner >= 0 && x.owner !== nid && enemy(s, nid, x.owner) && !s.nations[x.owner]?.outlaw && pOf(x.owner) < myP * lim))
-    && !(x.owner === s.playerId && !s.spectator && s.turn <= graceOf(s)) && !s.units.some((u) => u.nation === nid && u.order?.kind === 'castle' && u.order.id === x.id));
+    && !spared(s, nid, x.owner) && !s.units.some((u) => u.nation === nid && u.order?.kind === 'castle' && u.order.id === x.id));
   if (!cands.length) return;
   // 가까운 항구 넷까지 모아 수비의 1.5배(성벽)×1.3배를 넘으면 출항
   let best = null;
@@ -721,7 +722,7 @@ function pickTarget(s, grid, nid, from, troops, P = STRATS.expand, focus = null,
     if (!enemy(s, nid, c.owner)) continue;
     if (only && !only.has(c.id)) continue; // 군단은 맡은 성 되찾기만
     // 처음 석 달(9순)은 플레이어 도시를 먼저 노리지 않음 (작은 나라도 숨 돌릴 틈)
-    if (c.owner === s.playerId && !s.spectator && s.turn <= graceOf(s)) continue;
+    if (spared(s, nid, c.owner)) continue;
     const neutral = c.owner === null || c.owner === -1;
     if (!neutral && focus !== null && focus !== undefined && c.owner !== focus && (n.strat === 'hold' || n.strat === 'center')) continue;
     if (!neutral && smart(s, nid) && focus !== null && focus !== undefined && c.owner !== focus && !(wars && wars.has(c.owner)) && s.nations[focus]?.alive) continue; // 요령: 새 전선을 열지 않고 한 나라에 집중
@@ -740,7 +741,6 @@ function pickTarget(s, grid, nid, from, troops, P = STRATS.expand, focus = null,
     if (!neutral && powerC(c.owner) > powerC(nid) * 1.5 && (busy.get(c.owner) || 0) < powerC(c.owner) * 0.3 && c.owner !== focus) continue;
     let v = d * 1.5 / grid.k + guard / 2000 + (neutral ? -6 : 0); // 빈 땅(중립 성)을 먼저
     if (!neutral && c.owner === focus) v -= 8;
-    if (!neutral && c.capitalOf === c.owner) v -= 3; // 수도: 빼앗으면 그 나라가 흔들림
     if (c.kind === 'pass') v += 3; // 관문은 성보다 덜 중요
     if (!neutral && (busy.get(c.owner) || 0) > powerC(c.owner) * 0.4) v -= 3;
     if (v < bv) { bv = v; best = c; }
