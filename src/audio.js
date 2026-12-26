@@ -2,7 +2,7 @@
 //  bank.js 악기와 효과음 재료 · worker.js 뒤에서 만들기 · songs.js 악보 · music.js 곡 이어 틀기 · sfx.js 효과음 · cue.js 어떤 소리를 낼지
 import { makeRig } from './audio/rig.js';
 import { makeMusic } from './audio/music.js';
-import { makeSfx, makeAmb, uiJobs, gameJobs } from './audio/sfx.js';
+import { makeSfx, makeAmb, uiJobs, firstJobs, gameJobs } from './audio/sfx.js';
 import { ask, keep, whenBaked, stats, ready } from './audio/store.js';
 import { compile, regionOf } from './audio/score.js';
 import { REGION, TURN } from './audio/songs.js';
@@ -43,7 +43,8 @@ function stock() {
     if (scene === 'title') { ask(pile('title', 5), 2); ask(pile('title'), 3); }
     else { const l = REGION[region].calm; ask(pile(l[0], 3), 2); ask(pile(l[0]), 4); ask(pile('tension'), 6); ask(pile('battle', 6), 7); ask(l.slice(1).flatMap((x) => pile(x)), 8); ask(pile('battle'), 8); ask(pile('crisis'), 9); for (const k in TURN) ask(TURN[k].flatMap((x) => pile(x)), 9); }
   }
-  if (opt.sfx) ask(gameJobs(), scene === 'title' ? 6 : 1); // 첫 화면에서 미리 만들어 두면 게임에 들어가자마자 소리가 남
+  if (opt.sfx) ask(firstJobs(), scene === 'title' ? 2.5 : 1);
+  if (opt.sfx) ask(gameJobs(), scene === 'title' ? 6 : 1.5); // 첫 화면에서 미리 만들어 두면 게임에 들어가자마자 소리가 남
 }
 whenBaked((job) => { if (rig && job[0] === 'r') rig.setRoom(); });
 

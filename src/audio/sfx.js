@@ -40,6 +40,7 @@ const FX = {
 const UI = ['tap', 'ok', 'back', 'tick', 'no', 'open', 'close', 'page', 'day'], hits = (ks) => [...new Set(ks.flatMap((k) => FX[k].l.map((x) => (x[0][0] === '@' ? jobOf(x[0].slice(1), x[3]) : `h:${x[0]}`))))];
 export const uiJobs = () => hits(UI);
 export const gameJobs = () => hits(Object.keys(FX));
+export const firstJobs = () => hits(['flip', 'card', 'city', 'select', 'event', 'envoy', 'march', 'sortie']); // 게임에 들어가자마자 나는 소리
 export const FXS = Object.keys(FX);
 
 export function makeSfx(rig) {
@@ -53,25 +54,22 @@ export function makeSfx(rig) {
     a.gain.value = g; s.onended = () => { s.disconnect(); a.disconnect(); };
     if (len) { if (z.loop) { s.loop = true; s.loopStart = z.loop[0]; s.loopEnd = z.loop[1]; } a.gain.setValueAtTime(g, t + len); a.gain.setTargetAtTime(0, t + len, 0.09); s.start(t); s.stop(t + len + 0.6); } else s.start(t);
   };
-  return {
-    jobs: (kind) => hits([kind]), // 시험용
-    // o: g 크기 · pan 좌우 · rate 빠르기 · wait 늦춤(초)
-    play(kind, o = {}) {
-      const f = FX[kind]; if (!f || ctx.state !== 'running' && !rig.offline) return false;
-      const now = ctx.currentTime, p = f.p || 0, jobs = hits([kind]), miss = jobs.filter((j) => !ready(j)); if (miss.length) { ask(miss, 0); if (miss.length > jobs.length / 2) return false; }
-      if (now < hold && p < 2) return false;
-      if (last[kind] !== undefined && now - last[kind] < (f.gap ?? 0.25)) return false;
-      if (!UI.includes(kind)) { recent = recent.filter((x) => now - x < 1); if (recent.length >= 5 && p < 2) return false; recent.push(now); }
-      last[kind] = now; const t0 = now + 0.004 + (o.wait || 0), g = (o.g ?? 1) * (f.v ?? 1), pan = Math.max(-0.85, Math.min(0.85, o.pan || 0)), v = (UI.includes(kind) ? 0.02 : 0.035);
-      if (f.duck) rig.music.duck(f.duck[0], t0, f.duck[1]);
-      for (const x of f.l) {
-        if (x[0][0] === '@') { const k = x[0].slice(1), job = jobOf(k, x[3]), z = got(job)?.list[0]; if (z) one(job, t0 + x[1], x[2] * g * 1.5, pan * 0.5, 2 ** ((x[3] - z.m) / 12), (f.w || 0) + 0.1, x[4]); }
-        else one(`h:${x[0]}`, t0 + x[1], x[2] * g * (1 + (Math.random() * 2 - 1) * 0.06), Math.max(-1, Math.min(1, pan + (x[3] || 0))), (x[4] || 1) * (o.rate || 1) * (1 + (Math.random() * 2 - 1) * v), f.w || 0);
-      }
-      return true;
-    },
-    hold(sec) { hold = Math.max(hold, ctx.currentTime + sec); },
+  // o: g 크기 · pan 좌우 · rate 빠르기 · wait 늦춤(초)
+  const play = (kind, o = {}) => {
+    const f = FX[kind]; if (!f || ctx.state !== 'running' && !rig.offline) return false;
+    const now = ctx.currentTime, p = f.p || 0, jobs = hits([kind]), miss = jobs.filter((j) => !ready(j)); if (miss.length) { ask(miss, 0); if (miss.length > jobs.length / 2) { const n = o.late || 0; if (p && n < 6) setTimeout(() => play(kind, { ...o, late: n + 1 }), 100); return false; } } // 재료가 아직이면 0.6초까지는 기다렸다가 냄
+    if (now < hold && p < 2) return false;
+    if (last[kind] !== undefined && now - last[kind] < (f.gap ?? 0.25)) return false;
+    if (!UI.includes(kind)) { recent = recent.filter((x) => now - x < 1); if (recent.length >= 5 && p < 2) return false; recent.push(now); }
+    last[kind] = now; const t0 = now + 0.004 + (o.wait || 0), g = (o.g ?? 1) * (f.v ?? 1), pan = Math.max(-0.85, Math.min(0.85, o.pan || 0)), v = (UI.includes(kind) ? 0.02 : 0.035);
+    if (f.duck) rig.music.duck(f.duck[0], t0, f.duck[1]);
+    for (const x of f.l) {
+      if (x[0][0] === '@') { const k = x[0].slice(1), job = jobOf(k, x[3]), z = got(job)?.list[0]; if (z) one(job, t0 + x[1], x[2] * g * 1.5, pan * 0.5, 2 ** ((x[3] - z.m) / 12), (f.w || 0) + 0.1, x[4]); }
+      else one(`h:${x[0]}`, t0 + x[1], x[2] * g * (1 + (Math.random() * 2 - 1) * 0.06), Math.max(-1, Math.min(1, pan + (x[3] || 0))), (x[4] || 1) * (o.rate || 1) * (1 + (Math.random() * 2 - 1) * v), f.w || 0);
+    }
+    return true;
   };
+  return { play, jobs: (kind) => hits([kind]) /* 시험용 */, hold(sec) { hold = Math.max(hold, ctx.currentTime + sec); } };
 }
 
 // ── 자연 소리: 지금 보는 땅과 날씨에 맞춰 서서히 바뀜 ──
