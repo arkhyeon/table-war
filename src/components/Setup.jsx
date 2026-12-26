@@ -1,5 +1,7 @@
 import { RANKS, rankNations } from '../game/nationRank.js';
-import GfxPanel, { useGfx } from './GfxPanel.jsx';
+import { useGfx } from './GfxPanel.jsx';
+import SettingsPanel from './SettingsPanel.jsx';
+import { setScene } from '../audio.js';
 import CModal from './CModal.jsx';
 import { document } from '../gl/host.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -38,10 +40,11 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   const [scope, setScope] = useState('region');
   const [player, setPlayer] = useState(0);
   const [error, setError] = useState('');
-  const [box, setBox] = useState(null); // 제목 화면에서 연 창: saves 불러오기 · medals 업적 · gfx 그래픽
+  const [box, setBox] = useState(null); // 제목 화면에서 연 창: saves 불러오기 · medals 업적 · snd·gfx 설정(소리·그래픽)
   const [cloudHas, setCloudHas] = useState(false); // 클라우드에 저장이 있으면 이어하기 버튼을 보임
   useEffect(() => { let on = true; cloudList(SLOT_COUNT).then((m) => on && setCloudHas(Object.keys(m).length > 0)); return () => { on = false; }; }, []);
   const G = useGfx();
+  useEffect(() => { setScene('title'); }, []);
   const [vibe, setVibe] = useState(() => pref('vibe', true));
   const [rules0, setRules] = useState({ revealMap: true, revealTroops: true, rememberExplored: true, showBattles: true, showArmy: true, histStats: null, difficulty: 'normal' }); // histStats null = 고르지 않음: 역사 판은 역사 능력치, 랜덤 지도는 무작위
   const [names, setNames] = useState({});
@@ -161,7 +164,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
               {(hasSave || cloudHas) && <button onClick={() => setBox('saves')}><em>📂</em>불러오기</button>}
               {played && <button onClick={startTutorial}><em>🎓</em>튜토리얼</button>}
               <button onClick={() => setBox('medals')}><em>🏅</em>업적 {medals}/{ACHIEVEMENTS.length}</button>
-              <button onClick={() => setBox('gfx')}><em>⚙️</em>그래픽</button>
+              <button onClick={() => setBox('snd')}><em>⚙️</em>설정</button>
             </div>
             <InstallCard />
             <small className="home-ver">판 {versionText}</small>
@@ -330,7 +333,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
       <CModal open={box === 'medals'} title={`🏅 업적 ${medals}/${ACHIEVEMENTS.length}`} onClose={() => setBox(null)}>
         <div className="medals">{ACHIEVEMENTS.map((a) => { const g = achieved[a.id]; return <div key={a.id} className={'cd-row' + (g ? ' on' : '')}><CardIcon c={a} bg={g ? '#5b3f8c' : '#3a342d'} /><span><b>{a.name}</b><small>{a.desc}{g ? ` — ${g.nation}, ${g.turn}순` : ''}</small></span></div>; })}</div>
       </CModal>
-      <CModal open={box === 'gfx'} title="⚙️ 그래픽 설정" onClose={() => setBox(null)}><GfxPanel /></CModal>
+      <CModal open={box === 'gfx' || box === 'snd'} title="⚙️ 설정" onClose={() => setBox(null)}><SettingsPanel tab={box} /></CModal>
     </div>
   );
 }

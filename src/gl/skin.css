@@ -65,6 +65,11 @@ input[type="checkbox"] { vertical-align: middle; }
 .gfx-row { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 4px 2px; border-top: 1px solid rgba(200, 160, 90, 0.18); }
 .gfx-row span { display: flex; flex-direction: column; gap: 1px; }
 .gfx-row small { font-size: 13px; color: #bfb39b; }
+.snd-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 2px 8px; border-top: 1px solid rgba(200, 160, 90, 0.18); }
+.snd-row:first-child { border-top: 0; padding-top: 2px; }
+.snd-top { display: flex; align-items: center; gap: 10px; } .snd-top b { flex: 1; font-size: 16px; } .snd-top button { min-width: 52px; min-height: 36px; }
+.snd-top button.on { background: linear-gradient(#f3cf78, #c98a2e); color: #2a1804; font-weight: 800; }
+.snd-row small { font-size: 13px; color: #bfb39b; } .snd-row .slider { width: 100%; }
 .setup-gfx { margin-bottom: 14px; }
 
 .home-art { -gl-skin: hero; }

@@ -1,4 +1,5 @@
 import { document } from './gl/host.js';
+import { uiSfx } from './audio.js';
 // 확인·알림 창: 아티팩트(샌드박스) 안에서는 브라우저 기본 confirm/alert/prompt가 막혀 그냥 '취소'로 끝나므로 직접 그림
 export function uiConfirm(msg, { ok = '확인', cancel = '취소' } = {}) {
   return new Promise((resolve) => {
@@ -21,7 +22,7 @@ export function uiConfirm(msg, { ok = '확인', cancel = '취소' } = {}) {
     const y = document.createElement('button'); y.className = 'primary'; y.textContent = ok; y.onclick = () => done(true); row.appendChild(y);
     bg.onclick = (e) => { if (e.target === bg) done(false); };
     box.append(p, row); bg.appendChild(box); document.body.appendChild(bg);
-    y.focus();
+    y.focus(); uiSfx('open');
   });
 }
 export const uiAlert = (msg) => uiConfirm(msg, { cancel: null });

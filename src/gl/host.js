@@ -9,6 +9,8 @@ import { Gpu } from './gpu.js';
 import { resetFonts } from './text.js';
 import { uiDpr, restMs, onGfx } from '../gfx.js';
 import titleFont from './fonts/song-myung.woff2?inline';
+import { uiSfx } from '../audio.js';
+import { pressCue } from '../audio/cue.js';
 
 const D = globalThis.document, Win = globalThis.window;
 let gpu = null, glcv = null, prio = DefaultEventPriority;
@@ -84,7 +86,7 @@ let hoverN = null, press = null; const caps = new Map(), pts = new Map();
 const chain = (a, k, v) => { for (let n = a; n; n = n.parent) n[k] = v; };
 function setHover(n) { if (n === hoverN) return; const old = hoverN; hoverN = n; chain(old, 'hover', false); chain(n, 'hover', true); for (let k = old; k; k = k.parent) if (!k.hover && k.props?.onPointerLeave) fire('pointerleave', k); dirty(); glcv.style.cursor = n?.cs?.cursor && n.cs.cursor !== 'default' ? n.cs.cursor : ''; }
 const scroller = (n, dx, dy) => { for (let k = n; k; k = k.parent) { if (!k.cs?.clip) continue; const [mx, my] = k.maxScroll(); if (Math.abs(dy) >= Math.abs(dx) ? my > 1 && /auto|scroll/.test(k.cs.oy) : mx > 1 && /auto|scroll/.test(k.cs.ox)) return k; } return null; };
-const rangeSet = (n, x) => { const r = n.getBoundingClientRect(), a = n.attrs, lo = +(a.min ?? 0), hi = +(a.max ?? 100), st = +(a.step || 1), pad = view.coarse ? 12 : 9; let v = lo + Math.max(0, Math.min(1, (x - r.left - pad) / (r.width - pad * 2))) * (hi - lo); v = Math.max(lo, Math.min(hi, lo + Math.round((v - lo) / st) * st)); v = +v.toFixed(6); if (String(v) === String(a.value)) return; n.attrs.value = String(v); dirty(); fire('input', n); fire('change', n); };
+const rangeSet = (n, x) => { const r = n.getBoundingClientRect(), a = n.attrs, lo = +(a.min ?? 0), hi = +(a.max ?? 100), st = +(a.step || 1), pad = view.coarse ? 12 : 9; let v = lo + Math.max(0, Math.min(1, (x - r.left - pad) / (r.width - pad * 2))) * (hi - lo); v = Math.max(lo, Math.min(hi, lo + Math.round((v - lo) / st) * st)); v = +v.toFixed(6); if (String(v) === String(a.value)) return; n.attrs.value = String(v); dirty(); uiSfx('tick'); fire('input', n); fire('change', n); };
 function down(e) {
   if (e.pointerType !== 'touch') setHover(hit(e.clientX, e.clientY)); else setHoverless(e);
   const n = hit(e.clientX, e.clientY); pts.set(e.pointerId, n); if (SELF.keyFocus) { SELF.keyFocus = false; dirty(0); }
@@ -122,6 +124,7 @@ function up(e) {
 SELF.capture = (n, id) => caps.set(id, n);
 SELF.click = (n, src = {}) => {
   for (let k = n; k; k = k.parent) if (k.tag === 'button' && k.disabled) return;
+  uiSfx(pressCue(n)); // 단추 소리 (명령처럼 따로 소리를 내는 단추는 그 소리만)
   if (!fire('click', n, src)) return;
   for (let k = n; k; k = k.parent) {
     if (k.tag === 'input' || k.tag === 'select') { if (!k.disabled) useField(k); return; }
