@@ -22,6 +22,7 @@ import { POOLS, randomStats, fairTarget, gradeScore } from './generals.js';
 import { EXTRA, FREE_NAMES, RULERS } from './hex14roster.js';
 import { log, districtTiles, landShare, enemy } from './hex14.js';
 import { hasPolicy, POLICY_UPKEEP } from './hex14policy.js';
+import { bl, topOf, foodMake, marketGold } from './hex14build.js';
 import { initPeople, peopleTurn } from './hex14people.js';
 import { makeVassal, vassalTurn, answerLord } from './hex14vassal.js';
 
@@ -435,9 +436,14 @@ const traitGold = (s, c) => { const g = castleGens(s, c); return 1 + t14(g, '정
 const traitDraft = (s, c) => { const g = castleGens(s, c); return t14(g, '모병') + Math.round(t14(g, '인덕') * 300); }; // 인덕: 사람이 모여듦 (등급마다 +15·30·51명/순)
 // 인구와 금: 처음 인구 그대로면 100%, 징병으로 인구가 바닥나면 절반 (사이는 비례) — 처음보다 늘면 그대로 100%
 export const popGold = (c) => { const ref = c.pop0 || (c.popMax ? c.popMax / 1.2 : c.pop) || 1; return 0.5 + 0.5 * Math.max(0, Math.min(1, (c.pop || 0) / ref)); };
-export const goldOf = (s, c) => (c.kind === 'pass' || c.owner === null ? 0 : Math.round((1 + rm(s, c.owner, 'gold')) * traitGold(s, c) * (1200 + c.trade * 5 * (0.4 + 0.6 * landShare(s, c))) * (hasPolicy(s, c.owner, 'commerce') ? 1.25 : 1) * (1 + 0.25 * (c.bld?.market || 0)) * popGold(c) * (1 + (jobGen(s, c, 'trade')?.pol || 0) * 0.005) * (c.founding ? 0.3 : 1))); // 상업 담당: 맡고 있는 동안 금 +정치×0.5%
-export const harvestOf = (s, c) => (c.kind === 'pass' || c.owner === null ? 0 : Math.round((1 + (jobGen(s, c, 'farm') ? t14([jobGen(s, c, 'farm')], '농정') + jobGen(s, c, 'farm').pol * 0.005 : 0)) * c.farm * 48 * (0.4 + 0.6 * landShare(s, c)) * (hasPolicy(s, c.owner, 'farming') ? 2 : 1) * (1 + 1 * (c.bld?.farmland || 0)) * sprawlOf(s, c.owner) * (c.founding ? 0.3 : 1)));
-export const foodUse = (s, nid) => Math.round(powerOf(s, nid) * FOOD_PER * (hasPolicy(s, nid, 'farming') ? 0.7 : 1) * (1 + rm(s, nid, 'eat')));
+export const goldOf = (s, c) => (c.kind === 'pass' || c.owner === null ? 0 : Math.round((1 + rm(s, c.owner, 'gold')) * traitGold(s, c) * (1200 + c.trade * 5 * (0.4 + 0.6 * landShare(s, c))) * (hasPolicy(s, c.owner, 'commerce') ? 1.2 : 1) * (1 + 0.2 * bl(c, 'market')) * popGold(c) * (1 + (jobGen(s, c, 'trade')?.pol || 0) * 0.005) * (c.founding ? 0.3 : 1) + marketGold(c))); // 상업 담당: 맡고 있는 동안 금 +정치×0.5%
+export const harvestOf = (s, c) => (c.kind === 'pass' || c.owner === null ? 0 : Math.round((1 + (jobGen(s, c, 'farm') ? t14([jobGen(s, c, 'farm')], '농정') + jobGen(s, c, 'farm').pol * 0.005 : 0)) * c.farm * 48 * (0.4 + 0.6 * landShare(s, c)) * (hasPolicy(s, c.owner, 'farming') ? 1.5 : 1) * (1 + 0.5 * bl(c, 'farmland')) * sprawlOf(s, c.owner) * (c.founding ? 0.3 : 1)));
+export const foodUse = (s, nid) => Math.round(powerOf(s, nid) * FOOD_PER * (hasPolicy(s, nid, 'farming') ? 0.5 : 1) * (1 + rm(s, nid, 'eat')));
+// 순마다 모이는 자원병: 인구·땅·징병 담당·특성·카드 (성에 인구×250명까지) + 병영
+export const volOf = (s, c, d = jobGen(s, c, 'draft')) => (c.kind === 'pass' || c.owner === null ? 0 : (c.troops < c.pop * 250 ? Math.round((c.pop * 15 * (0.5 + 0.5 * landShare(s, c)) + (d ? d.lead * 3 + t14([d], '징병') : 0) + traitDraft(s, c) + rm(s, c.owner, 'vol')) * (hasPolicy(s, c.owner, 'conscript') ? 1.15 : 1) * sprawlOf(s, c.owner)) : 0) + Math.round(130 * bl(c, 'barracks')));
+// 순마다 둔전에서 들어오는 병량, 소모에서 뺀 순 변화(+면 쌓임)
+export const foodIn = (s, nid) => s.castles.reduce((a, c) => a + (c.owner === nid ? foodMake(s, c) : 0), 0);
+export const foodNet = (s, nid) => foodIn(s, nid) - foodUse(s, nid);
 export const isHarvest = (s) => (s.turn - 1) % 36 === HARVEST_MONTH * 3;
 
 // ── 한 턴 마무리의 내정 ──
@@ -450,29 +456,28 @@ export function govTurn(s, grid) {
     let gold = 0, food = 0;
     for (const c of s.castles) {
       if (c.owner !== n.id) continue;
-      if (c.auto || n.id !== s.playerId || s.spectator) autoJobs(s, c);
+      autoJobs(s, c); // 담당은 늘 알아서: 머무는 장수 중 알맞은 사람
       const f = jobGen(s, c, 'farm'), t = jobGen(s, c, 'trade'), d = jobGen(s, c, 'draft');
       const edu = 1;
       if (f) c.farm = Math.min(c.devMax, c.farm + Math.round((3 + f.pol / 6) * edu));
       if (t) c.trade = Math.min(c.devMax, c.trade + Math.round((3 + t.pol / 6) * edu));
       gold += goldOf(s, c);
       if (harvest) food += harvestOf(s, c);
+      food += foodMake(s, c); // 둔전
       // 자원병: 인구에 비례, 징병 담당관이 있으면 통솔만큼 더 (인구의 25%까지 성에 참)
-      if (c.kind !== 'pass' && c.troops < c.pop * 250) c.troops += Math.round((c.pop * 15 * (0.5 + 0.5 * landShare(s, c)) + (d ? d.lead * 3 + t14([d], '징병') : 0) + traitDraft(s, c) + rm(s, c.owner, 'vol')) * (hasPolicy(s, c.owner, 'conscript') ? 1.1 : 1) * sprawlOf(s, c.owner));
+      if (c.kind !== 'pass') c.troops += volOf(s, c); // 병영은 성이 차 있어도 꾸준히
       // 성벽 보수, 인구 회복
       c.dur = Math.min(c.maxDur, c.dur + c.maxDur * ((hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0.05) + t14(castleGens(s, c), '축성') + rm(s, c.owner, 'fix')));
       c.popMax = c.popMax || c.pop * 1.2;
       // 인구 회복: 순마다 1%+100명, 농업 담당이 있으면 정치÷40 천 명 더 (정치 80 → +2천)
-      if (c.pop < c.popMax) c.pop = Math.round(Math.min(c.popMax, c.pop * 1.01 + 0.1 + (f && c.kind !== 'pass' ? f.pol / 40 : 0)) * 10) / 10;
+      if (c.pop < c.popMax) c.pop = Math.round(Math.min(c.popMax, c.pop + (c.pop * 0.01 + 0.1 + (f && c.kind !== 'pass' ? f.pol / 40 : 0)) * (1 + (topOf(c, 'clinic') ? 1 : 0) + (hasPolicy(s, c.owner, 'relief') ? 1 : 0))) * 10) / 10; // 의성(의원 3단계)·구휼: 두 배로
     }
     // 장수 녹봉: 1명당 금 150
     const gens = Object.values(s.generals).filter((g) => g.nation === n.id && g.status === 'active').length;
-    // 장수 녹봉 1명당 200, 시설 유지비 단계당 300
-    const upkeep = s.castles.filter((c) => c.owner === n.id).reduce((a, c) => a + ((c.bld?.wall || 0) + (c.bld?.shipyard || 0)) * 300, 0);
     // 난이도: 컴퓨터 나라의 금·병량 수입 보정 (쉬움 −15%, 어려움 +20%)
     if ((n.id !== s.playerId || s.spectator) && !n.outlaw) { const tx = DIFFICULTY[s.opts?.difficulty]?.tax || 0; gold *= 1 + tx; food *= 1 + tx; }
     else if (!n.outlaw) { const me = DIFFICULTY[s.opts?.difficulty]?.me; if (me) { gold = gold * (1 + me.tax) + me.aid; food = food * (1 + me.tax) + me.aid; } } // 쉬움: 플레이어를 직접 도움
-    n.gold = Math.round(n.gold + gold - gens * SALARY - upkeep - (n.policies || []).length * POLICY_UPKEEP - rm(s, n.id, 'pay'));
+    n.gold = Math.round(n.gold + gold - gens * SALARY * (hasPolicy(s, n.id, 'talent') ? 0.6 : 1) - (n.policies || []).length * POLICY_UPKEEP - rm(s, n.id, 'pay'));
     n.food = Math.round(n.food + food - foodUse(s, n.id));
     if (harvest && n.id === s.playerId) log(s, `🌾 가을 수확! 병량 +${fmtTroops(food)}`, 'info', [n.id]);
     if (n.gold < 0) n.gold = 0;
@@ -624,11 +629,13 @@ function people(s, rng) {
   for (const g of Object.values(s.generals)) if (g.status === 'free' && isRuler(g)) { g.status = 'gone'; g.castle = null; }
   const used = new Set(Object.values(s.generals).map((g) => g.name));
   const cities = s.castles.filter((c) => c.kind !== 'pass');
-  if (rng() < 0.25) {
+  // 인재 우대를 펼친 나라에는 소문을 듣고 재야가 찾아옴
+  const seek = s.nations.filter((n) => n.alive && !n.horde && hasPolicy(s, n.id, 'talent') && rng() < 0.12).map((n) => cities.filter((c) => c.owner === n.id)).filter((l) => l.length);
+  for (const near of [...(rng() < 0.25 ? [cities] : []), ...seek]) {
     const pool = [...new Set(s.nations.flatMap((n) => n.pools || []))].flatMap((k) => [...(POOLS[k] || []), ...(EXTRA[k] || [])]).concat(POOLS.tk_free || [], EXTRA.tk_free || []).filter((x) => !used.has(x.name));
     if (pool.length) {
-      const c = rng.pick(cities);
-      if (rng.shuffle) addFree(s, rng.pick(pool), c, `f${s.turn}_${Math.floor(rng() * 1e6)}`, rng); else addFree(s, rng.pick(pool), c, `f${s.turn}_${Math.floor(rng() * 1e6)}`);
+      const c = rng.pick(near), who = rng.pick(pool); used.add(who.name);
+      addFree(s, who, c, `f${s.turn}_${Math.floor(rng() * 1e6)}`, rng.shuffle ? rng : undefined);
     }
   }
   for (const n of s.nations) {

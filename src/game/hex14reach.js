@@ -18,7 +18,7 @@ export function pathDays(s, grid, u, path = u.path) {
   if (!path.length) return 0;
   if (u.fresh && path.length > 1 && !unitAt(s).has(path[0])) return pathDays(s, grid, { ...u, fresh: false, tile: path[0] }, path.slice(1)); // 아직 성 안: 가는 쪽 문 앞에서 떠남 (sortie의 toward와 같게)
   const S = begin(s, u), stop = stopper(s, grid, u, () => true), last = path[path.length - 1], occ = unitAt(s).get(last), c = s.castles.find((x) => x.tile === last), f = fortAt(s, last);
-  const foe = (occ && occ.nation !== u.nation) || (c && c.owner !== u.nation) || (f && f.owner !== u.nation), hit = foe ? path.findIndex((t) => grid.dist(t, last) <= 1) : -1, n = !foe ? path.length : grid.dist(u.tile, last) <= 1 ? 0 : hit + 1;
+  const foe = (occ && occ.nation !== u.nation) || (c && c.owner !== u.nation) || (f && f.owner !== u.nation && f.kind !== 'trap'), hit = foe ? path.findIndex((t) => grid.dist(t, last) <= 1) : -1, n = !foe ? path.length : grid.dist(u.tile, last) <= 1 ? 0 : hit + 1;
   let at = S, cur = u.tile;
   for (let i = 0; i < n; i++) { at = walk(at, moveCost(grid, cur, path[i], s, u), S.sp); cur = path[i]; if (stop(cur)) at.mp = 0; }
   return at.d;
@@ -33,7 +33,7 @@ export function reach(s, grid, u, max = BANDS[BANDS.length - 1], see = () => tru
     for (const nx of grid.nb[cur]) {
       if (out.has(nx) || !(grid.passable(nx) || grid.water[nx] || (u.navy && grid.sea[nx]))) continue;
       const o = occ.get(nx), c = cas.get(nx), f = fortAt(s, nx);
-      if ((o && o.nation !== u.nation && see(nx)) || (c && c.owner !== u.nation) || (f && f.owner !== u.nation)) continue;
+      if ((o && o.nation !== u.nation && see(nx)) || (c && c.owner !== u.nation) || (f && f.owner !== u.nation && f.kind !== 'trap')) continue;
       const g = A.g + moveCost(grid, cur, nx) + (grid.sea[nx] !== grid.sea[cur] ? 0.5 : 0) + (o ? 2 : 0), B = best.get(nx); if (B && B.g <= g) continue;
       const at = walk(A, moveCost(grid, cur, nx, s, u), S.sp); if (at.d > max) continue; if (stop(nx)) at.mp = 0;
       best.set(nx, { g, ...at }); open.push(nx);

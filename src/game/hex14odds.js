@@ -6,6 +6,7 @@ import { isOutlaw } from './hex14outlaw.js';
 import { pathDays } from './hex14reach.js';
 import { t14, castleGens } from './hex14traits.js';
 import { rm } from './hex14mod.js';
+import { bl, lv, topOf } from './hex14build.js';
 import { ROLES, jobGen } from './hex14gov.js';
 import { hasPolicy } from './hex14policy.js';
 import { T } from './rules.js';
@@ -16,7 +17,7 @@ export const GRADES = {
   hard: { t: '힘겨움', c: '#ffb46b', bg: 'rgba(104,48,8,0.94)' },
   no: { t: '무리', c: '#ffc2b4', bg: 'rgba(110,20,14,0.94)' },
 };
-const afloat = (s, grid, u) => (grid.sea[u.tile] ? (t14(gensOf(s, u.gens), '수군') ? 1 + t14(gensOf(s, u.gens), '수군') : u.ships || hasPolicy(s, u.nation, 'navy') ? 1 : 0.75) : 1);
+const afloat = (s, grid, u) => (grid.sea[u.tile] ? (t14(gensOf(s, u.gens), '수군') ? 1 + t14(gensOf(s, u.gens), '수군') : u.ships || hasPolicy(s, u.nation, 'navy') ? 1 : 0.75) + 0.15 * Math.max(0, (+u.ships || 1) - 1) : 1);
 
 // 못 본 지 두 순이 넘은 남의 성은 그새 병사가 늘었을 수 있어, 순마다 600명(4천까지) 더 있다고 봄 (AI끼리 다섯 판에서 넷 가운데 셋은 이 안에 듦). 빈 성(중립)은 늘지 않음
 export const grown = (c, age) => (c.owner === null || age < 2 ? 0 : Math.min(4000, age * 600));
@@ -30,7 +31,7 @@ export function knownGuard(s, grid, c, pid = s.playerId) {
 }
 // 성 하나를 부대 여럿이 함께 칠 때: 하루씩 깎아 봄 → 빼앗는 데 걸리는 날(못 뺏으면 null)과 잃는 병사
 export function siegeSim(s, grid, us, c, K, max = 45) {
-  const cg = K.sure ? castleGens(s, c) : [], guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard'), iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술');
+  const cg = K.sure ? castleGens(s, c) : [], guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0), iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall');
   const wet = weatherAt(s, grid, c.tile) === 'rain', L = us.map((u) => { const gs = gensOf(s, u.gens); return { n: u.troops, a: (unitStats(s, u).atk / 100) * afloat(s, grid, u), w: (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: 1 - t14(gs, '노련'), from: u.from || 0 }; });
   const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
   while (day < max && T0 > 0) {
@@ -62,7 +63,7 @@ export function needTroops(s, grid, u, c, K = knownGuard(s, grid, c), pals = [])
   return a * 1000;
 }
 // 성에서 이 장수들과 병력으로 나간다고 치면 (아직 나가지 않은 부대)
-export const wouldBe = (s, c, gens, troops) => ({ nation: c.owner, gens, troops, max: troops, morale: 80, tile: c.tile, ships: undefined, navy: !!c.port, fresh: true });
+export const wouldBe = (s, c, gens, troops) => ({ nation: c.owner, gens, troops, max: troops, morale: 80, tile: c.tile, ships: lv(c, 'shipyard') || undefined, atkB: (hasPolicy(s, c.owner, 'military') ? 1.08 : 1) * (topOf(c, 'barracks') ? 1.08 : 1), navy: !!c.port, fresh: true });
 // 데리고 나갈 만한 장수 k명: 맡은 내정이 없는 장수를 먼저, 그다음 무력+통솔 (농업·상업 담당이 말없이 빠지지 않게)
 export const bestGens = (s, c, k) => { const jobs = new Set(Object.keys(ROLES).map((r) => jobGen(s, c, r)?.id)); return Object.values(s.generals).filter((g) => g.castle === c.id && g.nation === c.owner && g.status === 'active' && g.unit == null).sort((a, b) => jobs.has(a.id) - jobs.has(b.id) || b.war + b.lead - a.war - a.lead).slice(0, k).map((g) => g.id); };
 // 포위된 성이 며칠 버틸지 (지금 붙어서 치는 적만, 30일 넘으면 null)

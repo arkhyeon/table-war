@@ -15,6 +15,7 @@ export function cueOf(a, b, pid, msg = '') {
   if (fresh.length) return fresh.some((u) => u.scout) ? 'ride' : a.castles.some((c, i) => c.owner === pid && b.castles[i]?.troops < c.troops) ? 'sortie' : 'march';
   if (b.castles.length > a.castles.length || (b.forts?.length || 0) > (a.forts?.length || 0)) return 'build';
   if (b.castles.some((c, i) => c.owner === pid && c.build && c.build.type !== a.castles[i]?.build?.type)) return 'build';
+  if (/헐었습니다/.test(msg)) return 'wall';
   const na = a.nations[pid], nb = b.nations[pid];
   if (!na || !nb) return 'tap';
   if ((b.pacts || []).length > (a.pacts || []).length) return 'pact';

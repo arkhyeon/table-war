@@ -48,7 +48,6 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
   const nameOf = (x) => { if (x.kind === 'castle') return game.castles[x.id].name; const u = game.units.find((q) => q.id === x.id); return `${gensOf(game, u.gens)[0]?.name || (u.outlaw ? u.outlaw : '적')} 부대`; };
   const look = aim?.kind === 'scout' && eyes, cur = aim && foes.find((x) => x.kind === aim.kind && x.id === aim.id), od = cur && oddsOf(cur), left = castle.troops - n, weak = danger.foes > 0 && left < danger.foes, thin = cur && (left < 1500 || (left < 5000 && left + 500 < holdBack(game, grid, castle, cur.kind === 'unit' ? cur.id : null)));
   const aimName = cur ? nameOf(cur).replace(/ 부대$/, '') : '';
-  const away = ids.map((id) => game.generals[id]).filter((g) => g && jobOf(g));
   const go = () => {
     let u = null;
     const r = act((s) => {
@@ -75,7 +74,6 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
         {look ? <span>{n > SCOUT_LIGHT ? `${fmtTroops(SCOUT_LIGHT)} 이하로 보내면 1.5배 빨리 다녀요` : '스스로 다니며 지도를 밝혀요. 센 적은 피하고, 다 보면 돌아옵니다'}</span>
           : cur && od ? <span><b style={{ color: GRADES[od.g].c }}>{GRADES[od.g].t}</b> — {od.days === null ? (cur.kind === 'castle' ? `이 병력으로는 빼앗기 어려워요${od.need ? ` (${fmtTroops(od.need)}이면 유리)` : ''}` : '이 병력으로는 지기 쉬워요') : `${cur.kind === 'castle' ? '빼앗는 데' : '이기는 데'} 약 ${od.days}일, 병사 ${fmtTroops(Math.round(od.loss / 100) * 100)}쯤 잃음${od.need && od.g !== 'good' ? ` · ${fmtTroops(od.need)}이면 넉넉함` : ''}`}{od.pals ? ` · 먼저 간 ${od.pals}부대와 함께` : ''}{thin ? <> · <b className="bad">성이 비어 위험</b></> : ''}{od.sure === false && game.turn - od.turn >= 2 ? ` · ${game.turn - od.turn}순 전에 본 성이라 수비를 넉넉히 셈` : ''}</span>
           : weak ? <span>⚠️ 남는 수비 {fmtTroops(left)} — 근처 적 부대 {fmtTroops(danger.foes)}보다 적어 성을 빼앗길 수 있어요</span>
-            : away.length ? <span>{[...new Set(away.map((g) => ROLES[jobOf(g)]))].join('·')} 담당이 나가면 그 일은 멈춰요</span>
               : <span>{n > safe(ids) ? (left < 3000 ? '성이 거의 비어요. 적이 오면 위험해요' : '성에 남는 병력이 적어요') : '성을 지킬 병력은 남겨 뒀어요'}</span>}
       </div>
       <div className="so-num"><span>병력 <b>{fmtTroops(n)}</b><small> / 한도 {fmtTroops(cap)}</small></span><span className={(cur ? thin : weak) ? 'bad' : ''}>남는 수비 <b>{fmtTroops(left)}</b></span></div>

@@ -119,7 +119,15 @@ function tower(g, col) {
 function fence(g, col) { // 목책: 뾰족한 말뚝 울타리와 비스듬한 가시나무
   shadows(g, [[0, 0, 62, 5, 26]]); const o = []; for (let i = -8; i <= 8; i++) o.push([i * 7.4, 0, () => stake(g, i * 7.4, 0, 3.4, 26 + (i % 3) * 1.4)]); play(o); box(g, 0, 4.4, 8, 62, 1.2, 3, C.wood); box(g, 0, 4.4, 18, 62, 1.2, 3, C.wood); flag(g, 48, 0, 26, 36, col);
 }
-const DRAW = { pass, camp, tower, fence };
+function trap(g, col) { // 함정: 파 놓은 구덩이 속 말뚝, 위를 반쯤 덮은 나뭇가지
+  const ring = (r, z, c) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2, k = r * (1 + 0.05 * Math.sin(i * 2.7)), p = P([Math.cos(a) * k, Math.sin(a) * k, z]); if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); } g.closePath(); g.fill(); };
+  ring(47, 0, 'rgba(60,44,26,0.35)'); ring(43, 0, SN ? '#cfd3d8' : '#a98d5e'); ring(35, 0, '#6b5232'); ring(32, -1, '#2a1c10'); ring(27, -3, '#160e08');
+  const o = []; for (const [x, y, h] of [[-15, -8, 15], [0, -13, 17], [15, -7, 15], [-10, 7, 16], [6, 4, 18], [18, 9, 14], [-1, 17, 15]]) o.push([x, y, () => stake(g, x, y, 2.6, h)]); play(o);
+  for (const [y, a, x] of [[-20, 24, -4], [-3, 34, -6], [20, 25, -7]]) box(g, x, y, 13, a, 1, 1.6, [120, 92, 52]); for (const [x, b, y] of [[-24, 22, -3], [-9, 32, -2]]) box(g, x, y, 15, 1, b, 1.5, [104, 78, 44]);
+  for (const [x, y, r] of [[-22, -14, 9], [-15, 6, 10], [-25, 14, 8], [-4, -19, 8]]) { const p = P([...rot(x, y), 17]); g.fillStyle = SN ? '#dfe6ea' : 'rgba(92,122,52,0.95)'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2, k = r * (i % 2 ? 1 : 0.62), X = p[0] + Math.cos(a) * k, Y = p[1] + Math.sin(a) * k * 0.6; if (i) g.lineTo(X, Y); else g.moveTo(X, Y); } g.closePath(); g.fill(); }
+  flag(g, 30, 26, 0, 30, col);
+}
+const DRAW = { pass, camp, tower, fence, trap };
 // 지도 붓(WebGL)으로 바로 그림: 크기마다 한 번만 그려 두고 다시 씀. (x, y)는 그림의 왼쪽 위
 const snowed = (lv, fn) => { SN = SNOWY[lv] || 0; fn(); SN = 0; };
 export const drawCastle = (g, kind, capital, col, x, y, w, snow = 0) => { const far = kind !== 'pass' && w * g.m[0] < 118; return g.drawSprite(`${kind === 'pass' ? 'p' : capital ? 'k' : 'c'}${far ? 'f' : ''}${snow || ''}${col}`, U, (c) => snowed(snow, () => { const k = c.rgba(col).slice(0, 3); if (kind === 'pass') pass(c, k); else (far ? cityFar : city)(c, k, capital); }), x, y, w); };

@@ -11,7 +11,7 @@ import { fixJosa } from './josa.js';
 import { getScenario } from './scenarios.js';
 import { PLACES, placeExists, placeName } from './places.js';
 import { initGov, govTurn, pactOf, addRel, goldOf, ensureTraits } from './hex14gov.js';
-import { buildTurn, lv, fortsDay, fortAt } from './hex14build.js';
+import { buildTurn, lv, bl, topOf, fortsDay, fortAt, fortSeen, campNear, springTrap, setPerks, buildAll } from './hex14build.js';
 import { hasPolicy } from './hex14policy.js';
 import { outlawTurn, outlawDay, outlawSack, outlawGrow } from './hex14outlaw.js';
 import { meritCredit, meritCreditCastle, meritTurn, mapTraitWeights } from './hex14merit.js';
@@ -50,7 +50,8 @@ export function sightOf(s, grid) {
   const allies = new Set([pid, ...(s.pacts || []).filter((p) => (p.type === 'ally' || p.type === 'guard') && (p.a === pid || p.b === pid) && p.until > s.turn).map((p) => (p.a === pid ? p.b : p.a))]);
   const R = (base) => Math.max(2, Math.round(base * (grid.k || 1)));
   const push = (t, r) => { if (t < 0 || t >= grid.N) return; if (dist[t] < r) { dist[t] = r; q.push(t); } };
-  for (const c of s.castles) if (allies.has(c.owner)) push(c.tile, R(5));
+  for (const c of s.castles) if (allies.has(c.owner)) push(c.tile, R(5) + Math.round(2 * bl(c, 'station'))); // 역참: 더 멀리 내다봄
+  for (const f of s.forts || []) if (f.kind === 'tower' && !f.left && allies.has(f.owner)) push(f.tile, R(5));
   for (const u of s.units) if (allies.has(u.nation)) push(u.tile, R(4));
   // 남은 거리가 큰 것부터 퍼뜨림 (거리 단위 BFS)
   q.sort((a, b) => dist[b] - dist[a]);
@@ -654,7 +655,7 @@ export function createHex14(world, base) {
   st.kmScale = Math.min(2, 30 / kmOf(getScenario(base.scenarioId)));
   st.start = base.stats || null; // 업적용: 시작 국력 순위·섬 출발
   st.playerStart = castles.filter((c) => c.owner === base.playerId && c.kind !== 'pass').length; // 작은 나라로 시작하면 숨 돌릴 틈이 김
-  fixCapitals(st, true);
+  fixCapitals(st, true); setPerks(st, grid);
   return st;
 }
 
@@ -692,7 +693,9 @@ export const gensOf = (s, ids) => ids.map((id) => s.generals[id]).filter(Boolean
 const leader = (s, u) => gensOf(s, u.gens).reduce((a, b) => (b.lead + b.war > a.lead + a.war ? b : a), { name: '?', lead: -1, war: -1 });
 const has = (g, t) => (g.traits || []).some(([x]) => x === t);
 // 의술: 잃은 병사 가운데 이만큼은 다쳤을 뿐이라 쉬면 돌아옴
-function wound(s, u, loss) { if (!(loss > 0) || u.outlaw) return; const v = t14(gensOf(s, u.gens), '의술') + rm(s, u.nation, 'heal'); if (v) u.wounded = (u.wounded || 0) + loss * v; }
+// 의원: 우리 성의 의원에서 10칸 안이면 단계마다 10%가 다쳤다 돌아옴 (가장 좋은 의원 하나)
+const clinicAt = (s, grid, u) => { let b = 0; for (const c of s.castles) if (c.bld?.clinic && c.owner === u.nation && grid.dist(c.tile, u.tile) <= 10 * (grid.k || 1)) b = Math.max(b, bl(c, 'clinic')); return b * 0.1; };
+function wound(s, grid, u, loss) { if (!(loss > 0) || u.outlaw) return; const v = t14(gensOf(s, u.gens), '의술') + rm(s, u.nation, 'heal') + clinicAt(s, grid, u); if (v) u.wounded = (u.wounded || 0) + loss * v; }
 const has14 = (s, u, t) => gensOf(s, u.gens).some((g) => has(g, t));
 export const unitStats = (s, u) => {
   const gs = gensOf(s, u.gens);
@@ -762,16 +765,17 @@ export const commandCap = (s, gids) => {
   const mil = gs[0] && hasPolicy(s, gs[0].nation, 'military') ? 1.2 : 1; // 군비 확장: 지휘 한도 +20%
   return caps.length ? Math.round((caps[0] + caps.slice(1).reduce((a, c) => a + c * 0.5, 0)) * (mil + rm(s, gs[0].nation, 'cap'))) : 0;
 };
-export const speedOf = (s, u) => (gensOf(s, u.gens).some((g) => has(g, '기마')) ? 1.0 : 0.75) * (1 + t14(gensOf(s, u.gens), '신속')) * (1 + rm(s, u.nation, 'speed')) * (u.siege ? 0.75 : 1) * (u.routed ? 1.2 : 1) * (u.scout && u.troops <= SCOUT_LIGHT ? SCOUT_SPEED : 1) * (s.kmScale || 1); // 하루에 평지 0.75칸 (기마 1칸), 공성병기를 끌면 느림
+export const speedOf = (s, u) => (gensOf(s, u.gens).some((g) => has(g, '기마')) ? 1.0 : 0.75) * (1 + t14(gensOf(s, u.gens), '신속')) * (1 + rm(s, u.nation, 'speed') + (hasPolicy(s, u.nation, 'post') ? 0.08 : 0)) * (u.siege ? 0.75 : 1) * (u.routed ? 1.2 : 1) * (u.dash > s.turn * DAYS + s.day ? 1.25 : 1) * (u.scout && u.troops <= SCOUT_LIGHT ? SCOUT_SPEED : 1) * (s.kmScale || 1); // 하루에 평지 0.75칸 (기마 1칸), 공성병기를 끌면 느림
 // 칸 하나를 지나는 데 드는 이동력. 날씨는 화면에 보이는 대로: 눈이 쌓인 만큼 최대 +45%, 젖은 만큼 최대 +18%, 불어난 강은 건너기 더 힘들고 꽁꽁 언 강은 그냥 건넘
 export const moveCost = (grid, from, to, s, u) => {
-  if (grid.sea?.[to]) return 1; // 바다는 평지만큼
+  if (grid.sea?.[to]) return u && (u.ships >= 3 || hasPolicy(s, u.nation, 'navy')) ? 1 / 1.25 : 1; // 바다는 평지만큼 (큰 선단·수군 육성은 빠름)
   const g = s ? groundAt(s, grid, to) : null, tr = grid.terrain[to], cross = grid.river[to] && !grid.river[from] && !(g && g.snow >= FROZEN) ? (g && g.wet >= 0.5 ? 1.6 : 0.8) : 0;
   const gs = u ? gensOf(s, u.gens) : null, wild = u ? 1 - t14(gs, '풍토') / 2.5 : 1;
   let c = (COST[tr] || 1.2) + (u && cross ? cross * (1 - Math.min(1, t14(gs, '도하'))) : cross);
   if (u && grid.river[to] && gs.some((x) => has(x, '수군'))) c *= 0.6; // 수군 장수는 강을 따라 빠름
   if (u && (tr === T.MOUNTAIN || tr === T.HILLS)) c *= 1 - t14(gs, '산악') / 2;
   if (u && (tr === T.DESERT || tr === T.TUNDRA)) c *= wild;
+  if (u && s.district) { const D = s.castles[s.district[to]]; if (D && D.owner === u.nation && D.bld?.station) c /= 1 + 0.25 * bl(D, 'station'); } // 역참 있는 우리 도시 땅은 빠름
   return g ? c * (1 + (0.45 * g.snow + 0.18 * g.wet) * wild) : c; // 풍토: 눈밭·진흙에도 덜 느려짐
 };
 // 땅, 얕은 바다(뭍에서 3칸)는 누구나 · 깊은 바다는 항구에서 나온 부대만
@@ -856,7 +860,7 @@ export function findPath(s, grid, from, to, nation, navy = false, safe = false, 
       const ef = forts && forts.get(nx);
       // 빠른 길로 가되, 목표 바로 옆(싸울 자리)은 땅을 고름 — 물 위에서 싸우면 약하므로 상륙해서 침
       const board = grid.sea[nx] && nx !== to && grid.dist(nx, to) === 1 ? 4 : grid.sea[nx] !== grid.sea[cur] ? 0.5 : 0;
-      const ng = gc + moveCost(grid, cur, nx) + board + (u ? (jam && (jam > 1 || !u.path.length) ? 9 : 2) : 0) + (ef && ef.owner !== nation && nx !== to ? 12 : 0) + (danger ? (danger[nx] ? 8 : 0) + (s.owner[nx] >= 0 && s.owner[nx] !== nation && enemy(s, nation, s.owner[nx]) ? 2 : 0) : 0);
+      const ng = gc + moveCost(grid, cur, nx) + board + (u ? (jam && (jam > 1 || !u.path.length) ? 9 : 2) : 0) + (ef && ef.owner !== nation && nx !== to && fortSeen(s, ef, nation) ? 12 : 0) + (danger ? (danger[nx] ? 8 : 0) + (s.owner[nx] >= 0 && s.owner[nx] !== nation && enemy(s, nation, s.owner[nx]) ? 2 : 0) : 0);
       if (mark[nx] !== gen || ng < gS[nx]) {
         mark[nx] = gen; gS[nx] = ng; prev[nx] = cur;
         open.push(ng + grid.dist(nx, to), nx);
@@ -900,7 +904,7 @@ export function sortie(s, grid, castleId, gids, troops, siege = false, toward = 
   if (toward !== null) { const p = findPath(s, grid, c.tile, toward, c.owner, !!c.port)?.[0]; if (p !== undefined && p !== toward && !occ.has(p) && !s.castles.some((x) => x.tile === p)) spot = p; }
   if (spot === undefined) return { ok: false, msg: '성 주변에 나갈 자리가 없습니다.' };
   c.troops -= troops;
-  const u = { id: s.nextUnit++, nation: c.owner, gens: gids, troops, max: troops, morale: Math.min(100, 80 + rm(s, c.owner, 'morale')), tile: spot, path: [], order: null, mp: 0, home: castleId, wait: 0, cd: 0, navy: !!c.port, ships: lv(c, 'shipyard') > 0 || undefined, atkB: hasPolicy(s, c.owner, 'military') ? 1.08 : undefined, siege: siege || undefined };
+  const u = { id: s.nextUnit++, nation: c.owner, gens: gids, troops, max: troops, morale: Math.min(100, 80 + rm(s, c.owner, 'morale')), tile: spot, path: [], order: null, mp: 0, home: castleId, wait: 0, cd: 0, navy: !!c.port, ships: lv(c, 'shipyard') || undefined, atkB: (hasPolicy(s, c.owner, 'military') ? 1.08 : 1) * (topOf(c, 'barracks') ? 1.08 : 1), dash: topOf(c, 'station') ? s.turn * DAYS + s.day + 10 : undefined, siege: siege || undefined };
   for (const g of gs) { g.castle = null; g.unit = u.id; }
   s.units.push(u);
   return { ok: true, unit: u, msg: `${gs[0].name} 부대 ${fmtTroops(troops)} 출진` };
@@ -948,7 +952,7 @@ export function sendTroops(s, grid, fromId, toId, troops) {
   if (troops < 1000) return { ok: false, msg: roomOf(b, s) - inbound < 1000 ? `${b.name}은(는) 수용 한도(${fmtTroops(capOf(b, s))})가 찼습니다.` : '보낼 병력이 모자랍니다 (성에 500은 남겨야 함).' };
   const path = findPath(s, grid, a.tile, b.tile, a.owner, !!a.port);
   if (!path) return { ok: false, msg: '그 성까지 갈 길이 없습니다.' };
-  const days = convoyDays(path.length); // 수송대: 내 땅 길로 하루 1.5칸 (부대 0.75칸보다 빠름)
+  const days = Math.max(1, Math.ceil(convoyDays(path.length) / (lv(a, 'station') || hasPolicy(s, a.owner, 'post') ? 2 : 1))); // 수송대: 내 땅 길로 하루 1.5칸 (부대 0.75칸보다 빠름)
   a.troops -= troops;
   s.convoys = [...(s.convoys || []), { from: a.id, to: b.id, nation: a.owner, troops, start: absDay(s), arrive: absDay(s) + days }];
   return { ok: true, msg: `🚚 ${a.name} → ${b.name} 병력 ${fmtTroops(troops)} 수송 (${days}일 뒤 도착)` };
@@ -1137,7 +1141,7 @@ export function stepDay(s, grid) {
       const enemyU = occ.get(nx);
       const c = cas.get(nx);
       const ef = fortAt(s, nx);
-      if ((enemyU && enemyU.nation !== u.nation) || (c && c.owner !== u.nation) || (ef && ef.owner !== u.nation)) break;
+      if ((enemyU && enemyU.nation !== u.nation) || (c && c.owner !== u.nation) || (ef && ef.owner !== u.nation && ef.kind !== 'trap')) break;
       const home = c && c.owner === u.nation && u.order?.kind === 'castle' && u.order.id === c.id; // 들어갈 내 성이면 그 위에 우리 부대가 있어도 들어감
       const mate = enemyU && !home ? enemyU : null;
       if (mate) {
@@ -1162,6 +1166,7 @@ export function stepDay(s, grid) {
       u.tile = nx;
       occ.set(nx, u);
       u.path.shift();
+      if (ef && ef.kind === 'trap' && !ef.left && enemy(s, u.nation, ef.owner) && springTrap(s, grid, u, ef, rng)) { u.mp = 0; break; } // 함정
       // 칠하기: 적·빈 땅을 지나가면 내 땅이 됨 (성 칸·동맹/정전국 땅 제외)
       if (!c && !u.outlaw && !u.scout && grid.passable(nx) && s.owner[nx] !== u.nation && enemy(s, u.nation, s.owner[nx])) s.owner[nx] = u.nation; // 도적과 정찰대는 땅을 칠하지 않음
       // 내 성에 들어가면 입성 (병력·장수가 성으로) — 경유지면 지나가기만 함
@@ -1186,7 +1191,7 @@ export function stepDay(s, grid) {
     if (!tgt) continue;
     const a = unitStats(s, u), d = unitStats(s, tgt);
     // 물 위에서는 수군 장수가 없으면 약함
-    const sea = (x) => (grid.sea[x.tile] ? (has14(s, x, '수군') ? 1 + t14(gensOf(s, x.gens), '수군') : x.ships || hasPolicy(s, x.nation, 'navy') ? 1 : 0.75) : 1);
+    const sea = (x) => (grid.sea[x.tile] ? (has14(s, x, '수군') ? 1 + t14(gensOf(s, x.gens), '수군') + 0.15 * Math.max(0, (+x.ships || 1) - 1) : x.ships || hasPolicy(s, x.nation, 'navy') ? 1 + 0.15 * Math.max(0, (+x.ships || 1) - 1) : 0.75) : 1);
     const ug = gensOf(s, u.gens), tr = grid.terrain[tgt.tile];
     // 지형·상황 특성: 기마(평원·사막·동토), 산악(산·구릉), 돌격(병력 열세), 위압(적 방어↓), 화공(맑은 날 숲·구릉)
     const tg = gensOf(s, tgt.gens);
@@ -1234,7 +1239,7 @@ export function stepDay(s, grid) {
     const total = list.reduce((a, x) => a + x.dmg, 0) * pincer * (t.guard > 0 ? 0.5 : 1) * (inCamp ? 0.7 : 1) * (t.siege ? 1.35 : 1) * (t.routed ? 1.3 : 1);
     t.troops -= total;
     t.morale -= ((total / Math.max(1, t.troops + total)) * 60 + (pincer > 1 ? 5 : 0)) * (1 - t14(gensOf(s, t.gens), '고무'));
-    wound(s, t, total);
+    wound(s, grid, t, total);
     s.fx.push({ type: 'hit', tile: t.tile, amt: Math.round(total), pincer: pincer > 1 });
     // 반격: 맞은 부대가 때린 부대들에게 되갚음 (협공당하면 나눠짐)
     const dt = unitStats(s, t);
@@ -1244,7 +1249,7 @@ export function stepDay(s, grid) {
       if (rec) { rec.dmg = Math.round(dmg * mul); rec.back = Math.round(back); rec.pincer = pincer; rec.extra = mul / pincer; }
       u.troops -= back;
       u.morale -= (back / Math.max(1, u.troops)) * 30 * (1 - t14(gensOf(s, u.gens), '고무'));
-      wound(s, u, back);
+      wound(s, grid, u, back);
       meritCredit(s, u, dmg * mul); meritCredit(s, t, back); // 공적: 쓰러뜨린 적 병사 수
       s.fx.push({ type: 'hit', tile: u.tile, amt: Math.round(back) });
     }
@@ -1259,7 +1264,7 @@ export function stepDay(s, grid) {
     const adj = grid.nb[u.tile];
     if (adj.some((t) => { const o = occ.get(t); return o && enemy(s, u.nation, o.nation); })) continue;
     let f = u.order?.kind === 'fort' ? s.forts?.find((x) => x.id === u.order.id && adj.includes(x.tile)) : null;
-    if (!f) f = (s.forts || []).find((x) => adj.includes(x.tile) && enemy(s, u.nation, x.owner) && (u.path[0] === x.tile || u.order?.kind === 'fort'));
+    if (!f) f = (s.forts || []).find((x) => adj.includes(x.tile) && enemy(s, u.nation, x.owner) && x.kind !== 'trap' && (u.path[0] === x.tile || u.order?.kind === 'fort'));
     // 옆에 적 망루가 있으면 (공성 중이 아니면) 먼저 부숨: 화살 맞으며 지나가지 않게
     if (!f && !(u.order?.kind === 'castle' && adj.includes(s.castles[u.order.id]?.tile))) f = (s.forts || []).find((x) => adj.includes(x.tile) && x.kind === 'tower' && enemy(s, u.nation, x.owner));
     if (!f || !enemy(s, u.nation, f.owner)) continue;
@@ -1278,22 +1283,22 @@ export function stepDay(s, grid) {
     // 성벽이 남아 있으면 수비병 피해가 크게 줄고 반격이 셈. 성벽부터 깎아야 함
     const walled = c.dur > 0;
     // 물 위에서 치면 약함 (수군 장수·조선소·수군 육성이 있으면 괜찮음)
-    const sea = grid.sea[u.tile] ? (has14(s, u, '수군') ? 1 + t14(gensOf(s, u.gens), '수군') : u.ships || hasPolicy(s, u.nation, 'navy') ? 1 : 0.75) : 1;
+    const sea = grid.sea[u.tile] ? (has14(s, u, '수군') ? 1 + t14(gensOf(s, u.gens), '수군') + 0.15 * Math.max(0, (+u.ships || 1) - 1) : u.ships || hasPolicy(s, u.nation, 'navy') ? 1 + 0.15 * Math.max(0, (+u.ships || 1) - 1) : 0.75) : 1;
     a.atk *= sea;
     // 공성병기: 성벽을 5배로 깎음 (평원 싸움에선 짐이라 −10%)
     const ug = gensOf(s, u.gens);
     // 성을 지키는 장수의 특성: 수성·궁술 방어↑, 철벽 피해↓, 축성 성벽↑ / 공격 쪽 공성은 성벽을 더 깎음
     const cg = castleGens(s, c);
-    const guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard');
+    const guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0);
     const wall = u.troops * 0.004 * (a.atk / 100) * (u.siege ? (weatherAt(s, grid, c.tile) === 'rain' ? 3.5 : 5) : 1) * (1 + t14(ug, '공성') + rm(s, u.nation, 'wall')) / (1 + t14(cg, '철벽'));
     c.dur = Math.max(0, c.dur - wall);
     const kill = u.troops * 0.012 * (a.atk / 100) * (walled ? 0.35 : 1.8) * rng.range(0.9, 1.1) / guardT;
     c.troops -= kill;
     (c.hurt ||= {})[u.nation] = (c.hurt[u.nation] || 0) + kill + wall; // 깎은 몫
     meritCredit(s, u, kill);
-    const sback = Math.max(0, c.troops) * 0.012 * (walled ? 1.4 : 1) * (1 + t14(cg, '궁술')) * (1 - t14(ug, '노련')) * (u.troops / Math.max(1, siegeSum.get(c) || u.troops));
+    const sback = Math.max(0, c.troops) * 0.012 * (walled ? 1.4 : 1) * (1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall')) * (1 - t14(ug, '노련')) * (u.troops / Math.max(1, siegeSum.get(c) || u.troops));
     u.troops -= sback;
-    wound(s, u, sback);
+    wound(s, grid, u, sback);
     meritCreditCastle(cg, sback);
     if (!s.spectator && (u.nation === s.playerId || c.owner === s.playerId)) { (s.btl ||= []).push({ turn: s.turn, day: s.day, siege: true, a: u.id, an: u.nation, al: leader(s, u)?.name, c: c.id, dn: c.owner, cn: c.name, walled, wall: Math.round(wall), dmg: Math.round(kill), back: Math.round(sback), ratio: a.atk / 100, guard: guardT, engine: !!u.siege }); if (s.btl.length > 120) s.btl.splice(0, s.btl.length - 120); }
     u.morale -= walled ? 0.5 : 0;
@@ -1312,15 +1317,15 @@ export function stepDay(s, grid) {
   for (const u of s.units) {
     if (u.outlaw) { u.cut = false; continue; } // 도적은 보급이 없어도 버팀
     if (!supplied[u.nation]) supplied[u.nation] = supplyMap(s, grid, u.nation, SC);
-    if (!u.scout && !grid.sea[u.tile] && !supplied[u.nation].has(u.tile)) { u.troops *= 0.995; u.morale -= 1; u.cut = true; continue; } // 보급이 끊기면 병력·사기가 천천히 줄어듦
+    if (!u.scout && !grid.sea[u.tile] && !supplied[u.nation].has(u.tile) && !campNear(s, grid, u.tile, u.nation) && !storeNear(s, grid, u)) { u.troops *= 0.995; u.morale -= 1; u.cut = true; continue; } // 보급이 끊기면 병력·사기가 천천히 줄어듦
     u.cut = false;
     // 눈밭 야영: 깊은 눈이 쌓인 남의 땅에서는 날마다 병력 0.25%·사기 1이 깎임 (진지 안, 내 땅, 풍토에 익은 장수는 괜찮음)
     delete u.cold;
-    if (!u.scout && !grid.sea[u.tile] && s.owner[u.tile] !== u.nation && !(s.forts || []).some((f) => f.tile === u.tile && f.kind === 'camp' && f.owner === u.nation && !f.left) && groundAt(s, grid, u.tile).snow >= 0.55 && !t14(gensOf(s, u.gens), '풍토')) { u.troops *= 0.9975; u.morale -= 1; u.cold = true; continue; }
+    if (!u.scout && !grid.sea[u.tile] && s.owner[u.tile] !== u.nation && !campNear(s, grid, u.tile, u.nation) && groundAt(s, grid, u.tile).snow >= 0.55 && !t14(gensOf(s, u.gens), '풍토')) { u.troops *= 0.9975; u.morale -= 1; u.cold = true; continue; }
     // 사기 회복: 보급되면 +1, 싸우지 않고 내 땅에서 쉬면 +3, 내 진지 안이면 +6
     const rest = !hits.has(u) && ![...hits.values()].some((l) => l.some((x) => x.u === u)) && !sieges.some(([x]) => x === u);
     const camp = (s.forts || []).some((f) => f.tile === u.tile && f.kind === 'camp' && f.owner === u.nation && !f.left);
-    u.morale = Math.min(100, u.morale + (!rest ? 1 : (camp ? 6 : s.owner[u.tile] === u.nation ? 3 : 1) + Math.round(t14(gensOf(s, u.gens), '고무') * 6)));
+    u.morale = Math.min(100, u.morale + (!rest ? 1 : (camp ? 6 : s.owner[u.tile] === u.nation ? 3 : 1)) + (!camp && campNear(s, grid, u.tile, u.nation) ? 2 : 0) + (rest ? Math.round(t14(gensOf(s, u.gens), '고무') * 6) : 0));
     // 의술: 쉬는 날 다친 병사가 조금씩 돌아옴 (하루에 남은 부상병의 1/4, 적어도 50명)
     if (rest && u.wounded > 0) { const h = Math.min(u.wounded, Math.max(50, u.wounded * 0.25), Math.max(0, (u.max || u.troops) - u.troops)); u.troops += h; u.wounded = Math.max(0, u.wounded - Math.max(h, 50)); }
   }
@@ -1378,6 +1383,8 @@ function dropLeaderless(s, grid) {
   s.units = s.units.filter((u) => !u.dead);
 }
 
+// 큰 창고(둔전 3단계): 둘레 8칸 우리 부대는 보급이 안 끊김
+const storeNear = (s, grid, u) => s.castles.some((c) => c.owner === u.nation && topOf(c, 'farmland') && grid.dist(c.tile, u.tile) <= 8 * (grid.k || 1));
 function enter(s, u, c) {
   u.routed = false;
   c.troops += u.troops;
@@ -1606,7 +1613,9 @@ export function endTurn14(s, grid) {
   outlawTurn(s, grid, makeRng(`outlaw:${s.seed}:${s.turn}`));
   for (const c of s.castles) { const over = c.troops - capOf(c, s); if (over > 0) { c.troops -= Math.round(over * 0.15); if (c.owner === s.playerId && over > 5000) log(s, `🏚️ ${c.name}에 병력이 넘쳐(수용 ${fmtTroops(capOf(c, s))}) ${fmtTroops(Math.round(over * 0.15))}이 흩어졌습니다. 남는 병력은 부대로 내보내세요.`, 'info', [c.owner]); } }
   checkRulers(s);
+  setPerks(s, grid);
   buildTurn(s, grid, redistrict);
+  if (s.autoBuild && !s.spectator && s.nations[s.playerId]?.alive) { const r = buildAll(s, grid, s.playerId, 12000, 3, (c) => s.units.reduce((a, u) => a + (enemy(s, c.owner, u.nation) && grid.dist(u.tile, c.tile) <= 6 * (grid.k || 1) ? u.troops : 0), 0)); if (r.ok) log(s, r.msg, 'info', [s.playerId]); } // 시설 알아서 짓기
   s.duelDone = null;
   s.turn += 1;
   s.day = 0;

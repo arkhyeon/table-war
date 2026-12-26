@@ -24,7 +24,7 @@ import SettingsPanel from './SettingsPanel.jsx';
 import { T } from '../game/rules.js';
 import { lordOf, vassalChance, protectChance, surrenderChance, demandVassal, askProtection, urgeSurrender, surrWait, VASSAL_WAIT, declareIndependence, vassalInboxText } from '../game/hex14vassal.js';
 import { guardOk, guardsOf } from '../game/hex14guard.js';
-import { pactFull, pactMax, pactCost, ROLES, jobGen, autoJobs, goldOf, popGold, harvestOf, foodUse, relOf, pactOf, PACT, acceptChance, gift, propose, renewPact, ransomValue, ransomChance, offerRansom, renewChance, RENEW_WINDOW, answerInbox, recruit, recruitChance, release, execute, powerOf, HARVEST_MONTH, trade, MARKET, isRuler, envoyOf, giftSizes, giftGain } from '../game/hex14gov.js';
+import { pactFull, pactMax, pactCost, ROLES, jobGen, volOf, foodIn, goldOf, popGold, harvestOf, foodUse, relOf, pactOf, PACT, acceptChance, gift, propose, renewPact, ransomValue, ransomChance, offerRansom, renewChance, RENEW_WINDOW, answerInbox, recruit, recruitChance, release, execute, powerOf, HARVEST_MONTH, trade, MARKET, isRuler, envoyOf, giftSizes, giftGain } from '../game/hex14gov.js';
 import { TERRAIN } from '../game/rules.js';
 import { tlabel, tdesc, TIER_NAME, T14 } from '../game/hex14traits.js';
 import { corner, pixelToCell } from '../game/hex.js';
@@ -36,8 +36,8 @@ import { onPortrait, portraitCanvas, portraitURL } from '../game/portrait.js';
 import { drawCastle, drawFort, GROUND } from '../game/citysprite.js';
 import { weatherText, weatherAt, weatherShare, warmWeather, uniqueOf, groundAt, groundWords, WEATHER } from '../game/hex14extra.js';
 import { groundMap } from '../gl/ground.js';
-import { BUILDINGS, canBuild, startBuild, cancelBuild, lv, slotsOf, usedSlots, foundCity, foundCheck, foundSpots, FOUND_COST, FOUND_TURNS, buildCost, FORTS, fortCheck, startFort, castleFortCheck } from '../game/hex14build.js';
-import { POLICIES, POLICY_COST, POLICY_UPKEEP, policySlots, adoptPolicy, dropPolicy } from '../game/hex14policy.js';
+import { BUILDINGS, PERKS, BTURNS, canBuild, startBuild, cancelBuild, razeOne, buildPlan, buildAll, foodMake, fortSeen, bl, lv, slotsOf, usedSlots, foundCity, foundCheck, foundSpots, FOUND_COST, FOUND_TURNS, buildCost, FORTS, fortCheck, startFort, castleFortCheck } from '../game/hex14build.js';
+import { hasPolicy, POLICIES, POLICY_COST, POLICY_UPKEEP, policySlots, adoptPolicy, dropPolicy } from '../game/hex14policy.js';
 import { pref, setPref } from '../prefs.js';
 import { gfx, mapDpr, restMs, stepDown } from '../gfx.js';
 import { useGfx } from './GfxPanel.jsx';
@@ -313,7 +313,6 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const setPanelOff = (v) => { setPanelOffRaw(v); try { localStorage.setItem('h14-panel-off', v ? '1' : '0'); } catch {} setTimeout(() => window.dispatchEvent(new Event('resize')), 30); };
   const kb = useRef({});
   useEffect(() => { if (sel && panelOff && window.innerWidth > 760) setPanelOff(false); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [jobRecAll, setJobRecAll] = useState(null); // 내정 추천: 펼친 담당 (성:담당)
   useEffect(() => { const id = requestAnimationFrame(() => draw()); return () => cancelAnimationFrame(id); }, [sheet]); // eslint-disable-line react-hooks/exhaustive-deps
   // 다른 성·부대·탭을 열면 창을 맨 위부터 보여 줌
   const panelRef = useRef(null);
@@ -803,7 +802,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     // 야전 시설 (진지·망루·목책)
     for (const f of s.forts || []) {
       const [cx, cy] = grid.center(f.tile);
-      if (!vis(cx, cy) || (f.owner !== pid && !known(f.tile))) continue;
+      if (!vis(cx, cy) || (f.owner !== pid && !known(f.tile)) || (!s.spectator && !fortSeen(s, f, pid))) continue; // 적의 함정은 들키기 전엔 안 보임
       const col = ownerColor(s, f.owner);
       const on = sl?.type === 'fort' && sl.id === f.id;
       ctx.globalAlpha = f.left > 0 ? 0.5 : 1;
@@ -1121,7 +1120,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       mood: (m) => { for (let i = 0; i < 4; i++) setMood(m); if (m !== 'calm') heat(9); },
       grid: () => grid,
       // 자동 시험용: 화면 버튼과 같은 명령을 함수로 (fn(s, grid, api))
-      act: (fn) => { const s = clone(gameRef.current); const r = fn(s, grid, { sortie, order, draft14, draftMax14, sendTroops, startFort, castleFortCheck, propose, gift, renewPact, summonGeneral, adoptPolicy, buildSiege, commandCap, enemy, powerOf, relOf, pactOf, acceptChance, startBuild, canBuild, unitStats, nearestCastle, askProtection, demandVassal, urgeSurrender, surrenderChance, trade, recruit, sendFront, autoJobs }); if (!(r && r.ok === false)) { gameRef.current = s; setGame(s); } return JSON.parse(JSON.stringify(r ?? null, (k, v) => (k === 'unit' ? v?.id : v))); },
+      act: (fn) => { const s = clone(gameRef.current); const r = fn(s, grid, { sortie, order, draft14, draftMax14, sendTroops, startFort, castleFortCheck, propose, gift, renewPact, summonGeneral, adoptPolicy, buildSiege, commandCap, enemy, powerOf, relOf, pactOf, acceptChance, startBuild, canBuild, unitStats, nearestCastle, askProtection, demandVassal, urgeSurrender, surrenderChance, trade, recruit, sendFront, buildAll, razeOne, buildPlan }); if (!(r && r.ok === false)) { gameRef.current = s; setGame(s); } return JSON.parse(JSON.stringify(r ?? null, (k, v) => (k === 'unit' ? v?.id : v))); },
       gensAt: (cid) => Object.values(gameRef.current.generals).filter((g) => g.castle === cid && g.status === 'active').length,
     };
   });
@@ -1320,7 +1319,7 @@ ${what}
     if (bc) return { type: 'castle', o: bc };
     if (near) return { type: 'unit', o: near };
     let bf = null, df = Math.max(Math.min(grid.size, 25 * q) * 1.3, 15 * q);
-    for (const f of game.forts || []) { if (!kn(f.owner, f.tile)) continue; const [x, y] = grid.center(f.tile), d = Math.min(...at.map((X) => Math.hypot(X - x, wy - y + grid.size * 0.4))); if (d < df || f.tile === t) { df = d; bf = f; } }
+    for (const f of game.forts || []) { if (!kn(f.owner, f.tile) || (!game.spectator && !fortSeen(game, f, pid))) continue; const [x, y] = grid.center(f.tile), d = Math.min(...at.map((X) => Math.hypot(X - x, wy - y + grid.size * 0.4))); if (d < df || f.tile === t) { df = d; bf = f; } }
     if (bf) return { type: 'fort', o: bf };
     // 작게 볼 때: 손가락이 성에서 조금 벗어나도 (16점 안)
     for (const c of game.castles) { if (!kn(c.owner, c.tile)) continue; const [x, y] = grid.center(c.tile), d = Math.min(...at.map((X) => Math.hypot(X - x, wy - y))); if (d < Math.max(16 * q, grid.size * 0.95) && d < dc) { dc = d; bc = c; } }
@@ -1575,7 +1574,7 @@ ${what}
         if ((s.duels || []).some((x) => x.an === pid || x.bn === pid)) sfx('duel');
         // 싸움 소리: 내 싸움은 또렷하게, 보이는 남의 싸움은 멀리서 나는 것처럼 작게
         const fogA = fogOn(s) ? sightOf(s, grid) : null, war = fx.filter((e) => e.type !== 'capture' && e.type !== 'boss').map((e) => ({ e, at: e.a ?? e.to ?? e.tile, mine: near(e) })).filter((x) => x.mine || (inView(x.at) && (!fogA || fogA[x.at]))).sort((a, b) => b.mine - a.mine || (b.e.amt || 0) - (a.e.amt || 0));
-        war.slice(0, 4).forEach(({ e, at, mine }, i) => { const k = e.type === 'tactic' ? (/화계|화공|불|업화/.test(e.text) ? 'fire' : 'tactic') : e.type === 'clash' ? ((i + s.day) % 2 ? 'crowd' : 'clash') : e.wall ? (i && s.day % 3 === 1 ? 'arrow' : 'wall') : (e.amt || 0) >= 900 ? 'heavy' : 'hit'; sfx(k, { pan: panOf(at), g: mine || s.spectator ? 1 : 0.35, wait: i * 0.09 }); });
+        war.slice(0, 4).forEach(({ e, at, mine }, i) => { const k = e.trap ? 'wall' : e.type === 'tactic' ? (/화계|화공|불|업화/.test(e.text) ? 'fire' : 'tactic') : e.type === 'clash' ? ((i + s.day) % 2 ? 'crowd' : 'clash') : e.wall ? (i && s.day % 3 === 1 ? 'arrow' : 'wall') : (e.amt || 0) >= 900 ? 'heavy' : 'hit'; sfx(k, { pan: panOf(at), g: mine || s.spectator ? 1 : 0.35, wait: i * 0.09 }); });
         if (!war.length && s.units.some((u) => u.nation === pid && movingBefore.has(u.id) && inView(u.tile))) sfx('walk', { pan: panOf(s.units.find((u) => u.nation === pid && movingBefore.has(u.id) && inView(u.tile)).tile) });
         // 분위기: 내 싸움이 벌어졌거나 내 부대가 적과 3칸 안이면 전투, 적 부대가 내 성 6칸 안에 오면 긴장, 그 밖엔 평상시
         const fv = fogOn(s) ? sightOf(s, grid) : null;
@@ -1646,7 +1645,7 @@ ${what}
   const inc = useMemo(
     () =>
       game.castles.filter((c) => c.owner === pid).reduce((a, c) => a + castleIncome(game, grid, c), 0) -
-      Object.values(game.generals).filter((g) => g.nation === pid && g.status === 'active').length * 200 - game.castles.filter((c) => c.owner === pid).reduce((a, c) => a + Object.values(c.bld || {}).reduce((x, y) => x + y, 0) * 300, 0) - (me.policies || []).length * POLICY_UPKEEP,
+      Object.values(game.generals).filter((g) => g.nation === pid && g.status === 'active').length * 200 * (hasPolicy(game, pid, 'talent') ? 0.6 : 1) - (me.policies || []).length * POLICY_UPKEEP,
     [calmGame, grid, pid], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // 위급한가: 이대로면 열흘 남짓에 무너지거나, 노리는 적이 수비보다 확실히 많을 때 (예전엔 수비의 60%만 넘어도 빨갛게 떠서 늘 위급해 보였음)
@@ -1678,35 +1677,8 @@ ${what}
     const list = mine.slice().sort((a, b) => { const x = kv.get(a.id), y = kv.get(b.id); return x < y ? -1 : x > y ? 1 : 0; });
     return { list, threat, gn, gold, grave };
   }, [calmGame, csort, pid, grid, threats]); // eslint-disable-line react-hooks/exhaustive-deps
-  const food = me.food ?? 0, use = foodUse(game, pid);
+  const food = me.food ?? 0, use = foodUse(game, pid) - foodIn(game, pid); // 둔전에서 들어오는 몫을 뺀 순 소모 (음수면 저절로 쌓임)
   const turnsToHarvest = (((HARVEST_MONTH * 3 - (game.turn - 1)) % 36) + 36) % 36;
-  // 내정 부르기: 빈 담당에 맞는 장수 — 다른 내 성에서 담당 없이 있는, 무력 85 이하(싸움꾼은 빼고), 군주·출진 중 제외, 그 성의 마지막 장수는 빼지 않음
-  // 싸움꾼·먼 길(약 15일 넘음)·전선 성은 추천하지 않음: 전쟁 중에 무장이 뒤로 빠지거나 적진을 지나가지 않게
-  const jobSafe = (gm, c) => !gm.units.some((u) => enemy(gm, pid, u.nation) && grid.dist(u.tile, c.tile) <= 6) && !gm.castles.some((x) => x.owner !== pid && x.owner !== null && x.owner >= 0 && x.troops > 0 && enemy(gm, pid, x.owner) && grid.dist(x.tile, c.tile) <= 3);
-  const jobCands = (gm, c, role) => {
-    const held = new Set(); const cnt = new Map();
-    for (const x of gm.castles) if (x.owner === pid) for (const id of Object.values(x.jobs || {})) if (id) held.add(id);
-    for (const g of Object.values(gm.generals)) if (g.nation === pid && g.status === 'active' && g.unit == null && g.castle != null) cnt.set(g.castle, (cnt.get(g.castle) || 0) + 1);
-    const key = role === 'draft' ? 'lead' : 'pol';
-    return Object.values(gm.generals).filter((g) => g.nation === pid && g.status === 'active' && !g.ruler && g.unit == null && g.castle != null && g.castle !== c.id && !held.has(g.id) && g.war <= 85 && (cnt.get(g.castle) || 0) >= 2 && gm.castles[g.castle]?.troops >= 1500)
-      .map((g) => ({ g, d: grid.dist(gm.castles[g.castle].tile, c.tile) })).sort((a, b) => b.g[key] - a.g[key] || a.d - b.d);
-  };
-  const callJob = (s, cid, role, gid) => {
-    const c = s.castles[cid], g = s.generals[gid];
-    if (!g || g.castle == null) return { ok: false, msg: '부를 수 없는 장수입니다.' };
-    const r = summonGeneral(s, grid, gid, cid, Math.min(callAmt, s.castles[g.castle].troops - 500));
-    if (!r.ok) return r;
-    for (const rr of Object.keys(ROLES)) if (c.jobs?.[rr] === gid) c.jobs[rr] = null;
-    c.jobs = c.jobs || {}; c.jobs[role] = gid;
-    return { ok: true, msg: `${g.name}이(가) ${c.name}(으)로 갑니다 — 도착하면 ${ROLES[role]}을 맡습니다` };
-  };
-  const callForJob = (cid, role, gid) => act((s) => callJob(s, cid, role, gid));
-  // 담당 빈 성 여러 곳을 추천대로 한 번에 (장수마다 한 곳씩)
-  const callJobsAll = (rows) => act((s) => {
-    let n = 0;
-    for (const r of rows) if (callJob(s, r.c.id, r.role, r.best.g.id).ok) n++;
-    return n ? { ok: true, msg: `장수 ${n}명이 담당 빈 성으로 갑니다 — 도착하면 업무를 맡습니다` } : { ok: false, msg: '부를 수 있는 장수가 없습니다.' };
-  });
   // 후방 병력을 전선으로: 적과 먼 성에 남는 병력을 한 번에
   const frontPlan = useMemo(() => (game.spectator ? [] : planFront(game, grid, pid)), [calmGame, grid, pid]); // eslint-disable-line react-hooks/exhaustive-deps
   // ── 할 일 목록: 지금 손봐야 할 것을 모음 (대신 해 주지 않음 — 누르면 그곳으로, 버튼은 사람이 누를 때만) ──
@@ -1753,7 +1725,7 @@ ${what}
     }
     // 병량: 다음 수확까지 버틸 수 있나
     {
-      const use = foodUse(g, pid), har = (((HARVEST_MONTH * 3 - (g.turn - 1)) % 36) + 36) % 36 || 36, end = runLeft(g), left = Math.min(har, end), need = use * left, till = end < har ? '판이 끝날 때' : '수확'; // 난세는 48순에 끝나니 그때까지만
+      const use = foodUse(g, pid) - foodIn(g, pid), har = (((HARVEST_MONTH * 3 - (g.turn - 1)) % 36) + 36) % 36 || 36, end = runLeft(g), left = Math.min(har, end), need = use * left, till = end < har ? '판이 끝날 때' : '수확'; // 난세는 48순에 끝나니 그때까지만
       if (use > 0 && me.food < need) out.push({ id: 'food', sev: me.food < use * 3 ? 'danger' : 'todo', icon: '🌾', title: `병량이 ${till}까지 모자람`, sub: `${left}순 남음 · 필요 ${fmtTroops(need)} / 있음 ${fmtTroops(me.food)} (순마다 −${fmtTroops(use)})`, act: { label: '시장 열기', fn: () => { setSel(null); setTab('home'); setSheet(true); if (isPhone()) setTodoOpen(false); } } });
     }
     // 할 일: 멈춰 선 부대 (셋부터는 한 줄로 묶음)
@@ -1802,31 +1774,6 @@ ${what}
       const c = g.castles[u.sieging.id];
       out.push({ id: 'sg' + u.id, sev: 'todo', icon: '🧱', title: `${c.name} 공성이 막힘 — ${gensOf(g, u.gens)[0]?.name} ${fmtTroops(u.troops)}, ${u.sieging.n}순째`, sub: `수비 ${fmtTroops(c.troops)} · 성벽 ${Math.round(c.dur)} — 병력을 보태거나 공성병기를 쓰세요`, go: () => { setSel({ type: 'unit', id: u.id }); setSheet(true); focusTile(u.tile); } });
     }
-    // 할 일: 업무 담당이 빈 성 — 성 안에 맡길 사람이 있으면 「알아서 맡기기」, 없으면 다른 성에서 놀고 있는 알맞은 장수 「부르기」
-    const jobClaimed = new Set(), jobRows = [];
-    for (const c of mine) {
-      if (c.kind === 'pass') continue;
-      const miss = Object.keys(ROLES).filter((r) => !jobGen(g, c, r) && !(c.jobs?.[r] && g.generals[c.jobs[r]]?.unit != null));
-      if (!miss.length) continue;
-      const free = Object.values(g.generals).filter((x) => x.castle === c.id && x.status === 'active' && x.nation === pid && x.unit == null && !x.ruler && !Object.values(c.jobs || {}).includes(x.id));
-      if (free.length) {
-        if (c.auto) continue; // 자동 맡김이면 순이 끝날 때 알아서 채움
-        out.push({ id: 'job' + c.id, sev: 'todo', icon: '👔', title: `${c.name} 업무 담당 없음`, sub: miss.map((r) => ROLES[r]).join('·') + ' 담당이 비었습니다', go: goC(c), act: { label: '알아서 맡기기', tip: '머무는 장수 중 알맞은 사람에게 맡깁니다 (이 성은 앞으로도 자동)', fn: () => act((s) => { const x = s.castles[c.id]; x.auto = true; autoJobs(s, x); return { ok: true, msg: `${c.name}: 업무를 맡겼습니다` }; }) } });
-        continue;
-      }
-      // 같은 장수를 여러 성에 추천하지 않게: 앞 성에서 추천한 장수는 빼고 고름
-      const role = miss[0], best = jobSafe(g, c) && jobCands(g, c, role).find((x) => !jobClaimed.has(x.g.id) && x.g.war < 75 && x.d <= 8 * (grid.k || 1));
-      if (!best) continue;
-      jobClaimed.add(best.g.id);
-      jobRows.push({ c, role, miss, best });
-    }
-    if (jobRows.length >= 3) {
-      // 세 곳 이상이면 한 줄로 묶음 (목록이 같은 줄로 가득 차지 않게)
-      out.push({ id: 'jobs', sev: 'todo', icon: '👔', title: `담당 빈 성 ${jobRows.length}곳 — 놀고 있는 장수로 채울 수 있음`, sub: jobRows.slice(0, 4).map((r) => `${r.c.name}←${r.best.g.name}`).join(' · ') + (jobRows.length > 4 ? ' …' : ''), act: { label: '추천대로 모두 부르기', primary: true, tip: '장수마다 한 곳씩, 걸어와 도착하면 비어 있는 업무를 맡습니다', fn: () => callJobsAll(jobRows) } });
-    } else for (const { c, role, miss, best } of jobRows) {
-      const kv = role === 'draft' ? `통${best.g.lead}` : `정${best.g.pol}`;
-      out.push({ id: 'job' + c.id, sev: 'todo', icon: '👔', title: `${c.name} ${miss.map((r) => ROLES[r]).join('·')} 담당 없음`, sub: `추천 ${best.g.name}(${kv}) · 지금 ${g.castles[best.g.castle].name}`, go: goC(c), act: { label: '부르기', tip: `${g.castles[best.g.castle].name}에서 걸어와 도착하면 ${ROLES[role]}을 맡습니다`, fn: () => callForJob(c.id, role, best.g.id) } });
-    }
     // 할 일: 특성이 가득 찬 장수가 새 특성을 익힐 수 있음 (무엇을 잊을지 고르기)
     // 특성 고르기가 셋 넘게 밀리면 한 줄로 묶음 (위급한 일이 묻히지 않게)
     const offerG = [...new Set((g.traitOffers || []).map((o) => o.gid))].map((id) => g.generals[id]).filter((x) => x?.status === 'active' && x.nation === pid);
@@ -1836,8 +1783,9 @@ ${what}
     if (!playing && me.gold >= Math.max(20000, inc * 3) && !out.some((x) => x.id === 'food' || /^(peace|gift)/.test(x.id))) { // 병량·정전에 쓸 금이면 권하지 않음
       const foe = g.castles.filter((c) => c.owner !== pid && c.owner !== null && enemy(g, pid, c.owner)), near = new Map(mine.map((c) => [c.id, foe.reduce((m, f) => Math.min(m, grid.dist(f.tile, c.tile)), 999)]));
       const nOf = (c) => Math.floor(Math.min(draftMax14(g, c), roomOf(c, g)) / 1000) * 1000, A = mine.filter((c) => nOf(c) >= 3000 && (mine.length === 1 || (c.troops + nOf(c)) * 1.5 >= (threats.get(c.id) || []).reduce((s, u) => s + u.troops, 0)) /* 뽑아도 못 지킬 성은 빼고 (마지막 성이면 끝까지) */).sort((x, y) => near.get(x.id) - near.get(y.id))[0];
-      const B = runLeft(g) >= 14 ? mine.filter((c) => c.kind !== 'pass' && !threats.get(c.id)?.length && !canBuild(g, c, 'market')).map((c) => [c, castleIncome(g, grid, c)]).sort((x, y) => y[1] - x[1])[0]?.[0] : null, c = A || B;
-      if (c) out.push({ id: 'gold', sev: 'tip', icon: '💰', title: `금 ${fmtGold(me.gold)}이 놀고 있어요`, sub: [A && `${A.name}에서 병사 ${fmtTroops(nOf(A))} 징병`, B && `${B.name}에 시장 짓기`].filter(Boolean).join(' · '), go: goC(c), act: { label: A ? '징병' : '시설', tip: A ? '이 성의 징병 창을 엽니다' : '이 성의 시설 창을 엽니다', fn: () => { goC(c)(); if (isPhone()) setTodoOpen(false); setTimeout(() => setCmodal(A ? 'draft' : 'build'), 80); } } });
+      let g0 = me.gold - 10000; const pl = runLeft(g) >= 10 ? buildPlan(g, grid, pid, (x) => (threats.get(x.id) || []).reduce((a, u) => a + u.troops, 0)).filter((p) => g0 >= p.cost && (g0 -= p.cost, true)) : [], B = pl[0]?.c, c = A || B;
+      if (pl.length) out.push({ id: 'build', sev: 'tip', icon: '🏗️', title: `시설 지을 곳 ${pl.length}곳`, sub: pl.slice(0, 3).map((p) => `${p.c.name} ${BUILDINGS[p.k].name}`).join(' · ') + (pl.length > 3 ? ' …' : ''), go: goC(B), act: { label: pl.length > 1 ? '모두 짓기' : '짓기', tip: `추천대로 짓습니다 (금 ${fmtGold(pl.reduce((a, p) => a + p.cost, 0))})`, fn: () => act((s) => buildAll(s, grid, pid, 10000, 99, (x) => (threats.get(x.id) || []).reduce((a, u) => a + u.troops, 0))) } });
+      if (A) out.push({ id: 'gold', sev: 'tip', icon: '💰', title: `금 ${fmtGold(me.gold)}이 놀고 있어요`, sub: `${A.name}에서 병사 ${fmtTroops(nOf(A))} 징병`, go: goC(A), act: { label: '징병', tip: '이 성의 징병 창을 엽니다', fn: () => { goC(A)(); if (isPhone()) setTodoOpen(false); setTimeout(() => setCmodal('draft'), 80); } } });
     }
     // 귀띔: 지금 나가면 승산이 좋은 가까운 적 성 하나 (할 일 수에는 넣지 않음)
     if (!playing) {
@@ -1929,7 +1877,7 @@ ${what}
     { title: '🧑‍✈️ 장수 고르고 내보내기', top: true, target: () => (document.querySelector('.sortie-go')?.closest('.cmodal') || document.querySelector('.h14-panel .act-card'))?.getBoundingClientRect(), before: () => { tourBase.current.units = myUnitN; setSheet(true); if (!sortieOpen) setSortieOpen(true); }, wait: () => myUnitN > (tourBase.current.units ?? myUnitN), doIt: '장수를 고르고 아래 「출진」을 누르세요', body: <>무력·통솔이 높은 장수가 잘 싸워요. 장수가 많을수록(최대 3명) 더 많은 병사를 데려가고 공·방이 오릅니다. 막대로 데려갈 병사 수를 정해요.</> },
     { title: '🎯 적 성 공략', target: foeC ? mapRect(foeC.tile, 170, 130) : null, before: () => { setSortieOpen(false); setSheet(false); focusOn(foeC?.tile); if (sel?.type !== 'unit' || game.units.find((u) => u.id === sel.id)?.nation !== pid) { const mine = game.units.filter((u) => u.nation === pid && !u.order); if (mine.length) setSel({ type: 'unit', id: mine[mine.length - 1].id }); } }, wait: () => game.units.some((u) => u.nation === pid && u.order && (u.order.kind !== 'castle' || game.castles[u.order.id]?.owner !== pid)), doIt: foeC ? `부대가 골라진 채로 ${foeC.name} 성(${game.nations[foeC.owner]?.name})을 누르세요` : '지도에서 갈 곳을 누르세요', body: <>부대(깃발)를 고른 뒤 지도를 누르면: 빈 땅은 <b>이동</b>, 적 부대는 <b>공격</b>, 적 성은 <b>공략</b>. 진로 끝 <b>○일</b>이 도착 예정일이고, 지나간 칸은 내 땅이 됩니다.</> },
     { title: '▶ 시간 진행', target: '.end-turn-box', before: () => { tourBase.current.day = nowDay; setSheet(false); }, wait: () => nowDay > (tourBase.current.day ?? nowDay) && !playing, doIt: '「하루 진행」을 눌러 보세요', body: <>누를 때마다 모든 나라가 하루씩 동시에 움직여요. <b>－/＋</b>로 한 번에 며칠(최대 10일), <b>⏩ 순 끝까지</b>는 이번 순 끝까지예요.{!isPhone() && <> PC는 <kbd>Space</kbd>.</>}</> },
-    { title: '✅ 할 일 목록', target: '.todo-btn', body: <>위험한 성, 멈춘 부대, 등용할 인재, 끝나가는 약조, 빈 담당처럼 <b>챙길 일</b>을 모아 줘요. 줄을 누르면 그곳으로, 버튼으로 바로 처리. 새 순이 되면 이 버튼이 반짝여요.</> },
+    { title: '✅ 할 일 목록', target: '.todo-btn', body: <>위험한 성, 멈춘 부대, 등용할 인재, 끝나가는 약조, 시설 지을 곳처럼 <b>챙길 일</b>을 모아 줘요. 줄을 누르면 그곳으로, 버튼으로 바로 처리. 새 순이 되면 이 버튼이 반짝여요.</> },
     { title: '📋 세력·외교·인재 탭', target: '.tabs-top', before: () => { setSel(null); setTab('home'); setSheet(true); }, body: <div className="tour-list"><span><b>🏯 세력</b>내 성 표 · 정책 · 빠른 작업</span><span><b>🤝 외교</b>정전 · 동맹 · 친선</span><span><b>🧑 인재</b>장수 목록 · 등용 · 포로</span><span><b>📜 기록</b>지난 소식</span>{!isPhone() && <span>PC는 <kbd>1</kbd>~<kbd>5</kbd>로도 바꿔요.</span>}</div> },
     { title: '🤝 외교 요령', target: '.h14-panel .sec-h', before: () => { setSel(null); setTab('diplo'); setSheet(true); }, body: <>맞닿은 나라가 위에 나와요. 사방과 다 싸우면 버티기 어려우니, <b>센 이웃과는 정전</b>을 맺고 <b>한 곳을 집중</b>해서 치는 게 기본이에요.</> },
     { title: '🎉 준비 끝!', before: () => { setTab('home'); setSheet(false); }, body: <>보낸 부대가 도착하면 성을 공략해요. 지도 왼쪽 아래 <b>소식 카드</b>가 함락·위협과 <b>순 결과</b>(📊 보기)를 알려 줘요. 이 판은 <b>연습용</b>(자동 저장 안 됨)이에요. 🚪 나가서 원하는 나라로 시작하세요. 튜토리얼은 <b>처음 화면</b>에서 다시 할 수 있어요.</> },
@@ -1967,6 +1915,30 @@ ${what}
   const SortBar = ({ v, set }) => { const i = Math.max(0, GSORT.findIndex(([k]) => k === v)); return <button className="xs gsort" aria-label={`장수 줄 세우기: ${GSORT[i][1]} 높은 순`} title="누를 때마다 종합 → 무력 → 통솔 → 지력 → 정치 순으로 바뀝니다" onClick={(e) => { e.preventDefault(); set(GSORT[(i + 1) % GSORT.length][0]); }}>{GSORT[i][1]} 높은 순 ▾</button>; };
   // 지금 맡은 내정 (그 성 담당이면 배지)
   const jobOf = (g) => { const c = g.castle !== null && g.castle !== undefined ? game.castles[g.castle] : null; if (!c) return null; return Object.keys(ROLES).find((r) => jobGen(game, c, r)?.id === g.id) || null; };
+  const facPanel = (c) => {
+    const free = slotsOf(c) - usedSlots(c), pass = c.kind === 'pass', rec = free > 0 && !c.build ? buildPlan(game, grid, pid, (x) => (threats.get(x.id) || []).reduce((a, u) => a + u.troops, 0)).find((x) => x.c.id === c.id)?.k : null;
+    return <div className="fac">
+      <div className="stat-tiles fac-sum">
+        {!pass && <div><small>금/순</small><b>+{fmtGold(goldOf(game, c))}</b></div>}
+        {!pass && <div data-tip={`가을 수확 ${fmtTroops(harvestOf(game, c))}${foodMake(game, c) ? ` · 둔전에서 순마다 ${fmtTroops(foodMake(game, c))}` : ' · 둔전을 지으면 순마다 들어옵니다'}`}><small>병량</small><b>{foodMake(game, c) ? `+${fmtTroops(foodMake(game, c))}` : `가을 ${fmtTroops(harvestOf(game, c))}`}</b></div>}
+        {!pass && <div data-tip={c.troops >= c.pop * 250 ? `성에 병사가 넉넉해(${fmtTroops(c.pop * 250)} 이상) 자원병이 멈췄어요. 부대로 내보내면 다시 모입니다. 병영은 성이 차 있어도 늘어요` : '순마다 저절로 모이는 병사. 인구와 징병 담당의 통솔에 따라 달라집니다'}><small>자원병/순</small><b>{volOf(game, c) ? `+${fmtTroops(volOf(game, c))}` : '꽉 참'}</b></div>}
+        <div><small>성벽</small><b>{Math.round((c.dur / Math.max(1, c.maxDur)) * 100)}%</b></div>
+      </div>
+      {!pass && <div className="fac-jobs">{Object.entries(ROLES).map(([r, label]) => { const g = jobGen(game, c, r); return <span key={r} className={g ? '' : 'none'}>{JOB_ICON[r]} {label} {g ? <b>{g.name}<small> {r === 'draft' ? `통${g.lead}` : `정${g.pol}`}</small></b> : <small>장수 없음</small>}</span>; })}</div>}
+      {c.perk && <div className="fac-perk">✨ 특산 <b>{PERKS[c.perk]}</b> — {fixJosa(`${BUILDINGS[c.perk].name}을(를) 지으면 효과 1.5배`)}</div>}
+      {c.founding ? <div className="fac-now">🔨 새 도시 공사 중 — {c.founding}순 남음</div> : c.build ? <div className="fac-now"><span>🔨 {BUILDINGS[c.build.type].icon} <b>{BUILDINGS[c.build.type].name} {lv(c, c.build.type) + 1}단계</b> — {c.build.left}순 남음</span>{!playing && <button className="sm" onClick={() => act((s) => cancelBuild(s, c.id))}>멈춤</button>}</div>
+        : <div className="fac-slots"><span className="pips">{Array.from({ length: slotsOf(c) }, (_, i) => <i key={i} className={i < usedSlots(c) ? 'on' : ''} />)}</span>{free > 0 ? `지을 자리 ${free}칸` : '자리가 다 찼어요 — 하나를 헐면 다른 것을 지을 수 있어요'}</div>}
+      {Object.entries(BUILDINGS).filter(([k, b]) => (!pass || k === 'wall' || k === 'clinic') && (!b.port || c.port)).map(([k, b]) => {
+        const n = lv(c, k), why = canBuild(game, c, k), m = c.perk === k ? 1.5 : 1, cost = buildCost(game, c, k);
+        return <div key={k} className={'fac-row' + (rec === k ? ' rec' : '') + (n ? ' has' : '')}>
+          <span className="fac-ic">{b.icon}</span>
+          <span className="fac-tx"><b>{b.name}<span className="pips">{[1, 2, 3].map((i) => <i key={i} className={i <= n ? 'on' : c.build?.type === k && i === n + 1 ? 'now' : ''} />)}</span>{c.perk === k && <em className="fac-tag">특산</em>}{rec === k && <em className="fac-tag rec">추천</em>}</b>
+            <small>{n ? b.fx(n * m) : b.fx(m)}</small>{n > 0 && n < 3 && <small className="next">다음 단계 — {b.fx((n + 1) * m)}</small>}<small className={'top' + (n >= 3 ? ' on' : '')}>{n >= 3 ? '★ ' : '3단계 덤: '}{b.top}</small></span>
+          {!playing && (n >= 3 || (free <= 0 && n > 0) ? (free <= 0 && !c.build ? <button className="sm raze" onClick={() => act((s) => razeOne(s, c.id, k))}>헐기</button> : <span />) : free > 0 && !c.build ? <button className={'sm' + (rec === k ? ' primary' : '')} disabled={!!why} title={why || ''} onClick={() => act((s) => startBuild(s, c.id, k))}>{n ? '올리기' : '짓기'}<small>금 {fmtGold(cost)}</small></button> : <span />)}
+        </div>;
+      })}
+    </div>;
+  };
   const JOB_ICON = { farm: '🌾', trade: '💰', draft: '💂' };
   const Job = ({ g }) => { const r = jobOf(g); return r ? <span className="job-badge" title={`${ROLES[r]} 담당`}>{JOB_ICON[r]}{ROLES[r]}</span> : null; };
   const Face = ({ g, size = 34, col = '#fff' }) => <img src={portraitURL(g, col)} alt="" width={size} height={size} style={{ verticalAlign: 'middle', marginRight: 4, borderRadius: '50%' }} />;
@@ -2069,15 +2041,14 @@ ${what}
               <SortieSheet open={sortieOpen} aim0={aim0} onClose={() => { setSortieOpen(false); setAim0(null); }} castle={selCastle} game={game} grid={grid} pid={pid} gens={castleGens} act={act} toast={toast}
                 row={(g) => <><Face g={g} size={38} col={me.color} /><GenCard g={g} pick /></>} onDone={(u) => { setSortieOpen(false); setAim0(null); setSel({ type: 'unit', id: u.id }); setSheet(false); glideTo(u.tile); }} />
               {selCastle.kind !== 'pass' && (() => {
-                const dm = draftMax14(game, selCastle), jobsN = Object.keys(ROLES).filter((r) => jobGen(game, selCastle, r)).length;
+                const dm = draftMax14(game, selCastle);
                 const inbound = (game.convoys || []).filter((v) => v.to === selCastle.id).length, fog = canScout(game), sg = fog && scoutFrom(game, selCastle), poor = selCastle.troops < SCOUT_TROOPS + 500;
                 return (
                   <div className={'act-grid' + (fog ? '' : ' five')}>
                     <button className="act-tile" onClick={() => setCmodal('draft')}><span>💂 징병</span><small>{dm >= 1000 ? `최대 ${fmtTroops(dm)}` : draftLeft14(game, selCastle) >= 1000 ? '금 부족' : '인구 부족'}</small></button>
                     <button className="act-tile" onClick={() => setCmodal('recv')}><span>🚚 병력 받기</span><small>{inbound ? `오는 중 ${inbound}` : '다른 성에서'}</small></button>
-                    <button className="act-tile" onClick={() => setCmodal('jobs')}><span>👔 내정</span><small title={selCastle.auto ? '담당관 자동 배치 중' : undefined}>{selCastle.auto ? `자동 ${jobsN}/${Object.keys(ROLES).length}` : `담당 ${jobsN}/${Object.keys(ROLES).length}`}</small></button>
-                    <button className="act-tile half" onClick={() => setCmodal('build')}><span>🏗️ 시설</span><small>{selCastle.build ? `공사 ${selCastle.build.left}순` : `${usedSlots(selCastle)}/${slotsOf(selCastle)}칸`}</small></button>
-                    <button className="act-tile half" onClick={() => setCmodal('fort')}><span>⛺ 야전 시설</span><small title="진지·망루·목책">진지·망루</small></button>
+                    <button className="act-tile half" onClick={() => setCmodal('build')}><span>🏗️ 내정·시설</span><small>{selCastle.build ? `🔨 ${BUILDINGS[selCastle.build.type].name} ${selCastle.build.left}순` : usedSlots(selCastle) < slotsOf(selCastle) ? `빈 자리 ${slotsOf(selCastle) - usedSlots(selCastle)}칸` : '자리 다 참'}</small></button>
+                    <button className="act-tile half" onClick={() => setCmodal('fort')}><span>⛺ 야전 시설</span><small>망루·함정·진지</small></button>
                     {fog && <button className="act-tile" disabled={!sg || poor} title="병사 1천을 딸려 보내면 알아서 다니며 안개를 걷고, 센 적은 피하고, 다 보면 돌아옵니다" onClick={() => { const r = act((s) => sendScout(s, grid, selCastle.id, sg.id)); if (r?.ok && r.unit) { setSel({ type: 'unit', id: r.unit.id }); setSheet(false); glideTo(r.unit.tile); } }}><span>🧭 정찰대</span><small>{!sg ? '장수 없음' : poor ? '병력 부족' : `병사 ${fmtTroops(SCOUT_TROOPS)}`}</small></button>}
                   </div>
                 );
@@ -2092,41 +2063,6 @@ ${what}
                     <button className="primary sm" style={{ marginLeft: 'auto' }} disabled={Math.min(draftAmt, draftMax14(game, selCastle)) < 100} onClick={() => { const r = act((s) => { const amt = Math.min(draftAmt, draftMax14(s, s.castles[selCastle.id])), q = draft14(s, selCastle.id, draftAmt); if (q.ok) noteDraft(s, selCastle.id, amt); return q; }); if (r?.ok) setCmodal(null); }}>💂 {fmtTroops(Math.min(draftAmt, draftMax14(game, selCastle)))} 징병 <small style={{ opacity: 0.85 }}>· 금 {fmtGold(Math.min(draftAmt, draftMax14(game, selCastle)) * draftCost(selCastle, game))}</small></button>
                   </div></>}
                 </div>
-              </CModal>
-              <CModal open={cmodal === 'jobs'} title={<>👔 {selCastle.name} 내정<Help t="담당은 순마다 일합니다. 농업·상업은 정치, 징병은 통솔이 높을수록 효과가 큽니다. 다른 성 후보는 어느 성의 담당도 아닌 무력 85 이하 장수(그 성에 장수 2명·병력 1,500 이상이 남는 곳)이고, 부르면 병사를 조금 데리고 걸어와 도착하면 맡습니다." /></>} onClose={() => setCmodal(null)}>
-                <div className="dev-lines">
-                  <div><span>🌾 농업</span><span className="dev-bar"><i style={{ width: `${Math.round((selCastle.farm / Math.max(1, selCastle.devMax)) * 100)}%` }} /></span><small>{selCastle.farm}/{selCastle.devMax}</small></div>
-                  <div><span>💰 상업</span><span className="dev-bar"><i style={{ width: `${Math.round((selCastle.trade / Math.max(1, selCastle.devMax)) * 100)}%` }} /></span><small>{selCastle.trade}/{selCastle.devMax}</small></div>
-                </div>
-                <label className="job-auto"><input type="checkbox" checked={!!selCastle.auto} disabled={playing} onChange={(e) => act((s) => { const c = s.castles[selCastle.id]; c.auto = e.target.checked; if (c.auto) autoJobs(s, c); })} /> 담당 자동 배치 <small className="muted">(머무는 장수 중 알맞은 사람으로, 순마다)</small></label>
-                {Object.entries(ROLES).map(([role, label]) => {
-                  const cur = jobGen(game, selCastle, role), k = role === 'draft' ? '통' : '정', kv = (g) => (role === 'draft' ? g.lead : g.pol);
-                  const coming = !cur && selCastle.jobs?.[role] && game.generals[selCastle.jobs[role]]?.unit != null ? game.generals[selCastle.jobs[role]] : null;
-                  const eff = cur ? (role === 'farm' ? `수확 +${Math.round(cur.pol * 0.5)}% · 인구 +${(cur.pol / 40).toFixed(1)}천 · 농업 +${Math.round(3 + cur.pol / 6)}` : role === 'trade' ? `금 +${Math.round(cur.pol * 0.5)}% · 상업 +${Math.round(3 + cur.pol / 6)}` : `자원병 +${fmtTroops(cur.lead * 3)}`) + ' /순' : role === 'draft' ? '없으면 자원병이 안 들어옴' : `없으면 ${label}이 안 늚`;
-                  const here = castleGens.filter((g) => g.id !== cur?.id).map((g) => ({ g, d: 0 })).sort((a, b) => kv(b.g) - kv(a.g));
-                  const far = jobCands(game, selCastle, role), key = `${selCastle.id}:${role}`, all = jobRecAll === key;
-                  const rows = [...here, ...(all ? far : far.slice(0, 3))];
-                  return (
-                    <div key={role} className="job-sec">
-                      <div className="job-sec-h"><b>{JOB_ICON[role]} {label}</b>{cur ? <span className="job-cur"><Face g={cur} size={28} col={me.color} />{cur.name} <b className="hl">{k}{kv(cur)}</b></span> : coming ? <span className="muted">{(() => { const u = game.units.find((x) => x.id === coming.unit), here = u?.order?.kind === 'castle' && u.order.id === selCastle.id; return here ? <>🚶 {coming.name} 오는 중 ({pathDays(game, grid, u)}일)</> : <>⚔️ {coming.name} 출진 중 — 돌아오면 다시 맡음</>; })()}</span> : <span className="job-none">비어 있음</span>}</div>
-                      <small className="muted job-eff1">{eff}</small>
-                      {!selCastle.auto && rows.length > 0 && (
-                        <div className="job-cands">
-                          {rows.map(({ g, d }) => (
-                            <div key={g.id} className="job-cand">
-                              <Face g={g} size={30} col={me.color} />
-                              <span className="jc-name">{g.name}</span>
-                              <b className={'jc-stat' + (cur && kv(g) > kv(cur) ? ' up' : '')}>{k}{kv(g)}</b>
-                              <small className="muted jc-where">{d ? `${game.castles[g.castle].name} ${d}칸` : '이 성'}{jobOf(g) ? ` · ${ROLES[jobOf(g)]} 담당` : ''}</small>
-                              <button className="xs" disabled={playing} onClick={() => (d ? callForJob(selCastle.id, role, g.id) : act((s) => { const c = s.castles[selCastle.id]; c.jobs = c.jobs || {}; for (const r of Object.keys(ROLES)) if (c.jobs[r] === g.id) c.jobs[r] = null; c.jobs[role] = g.id; return { ok: true, msg: `${g.name}이(가) ${label}을 맡습니다` }; }))}>{d ? '부르기' : '맡기기'}</button>
-                            </div>
-                          ))}
-                          {far.length > 3 && <button className="xs link" onClick={() => setJobRecAll(all ? null : key)}>{all ? '접기' : `다른 성 후보 모두 보기 (+${far.length - 3}명)`}</button>}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
               </CModal>
               <CModal open={cmodal === 'recv'} title={<>🚚 병력 받기<Help t="다른 내 성에서 장수 없이 병력만 받습니다. 수송대는 내 땅 길로 하루 1.5칸 가고, 이 성이 포위당하면 들어올 수 없어요." /></>} onClose={() => setCmodal(null)}>
                 <div style={{ fontSize: 13 }}>
@@ -2190,48 +2126,15 @@ ${what}
           )}
           {selCastle.owner !== null && !castleFog && (selCastle.owner === pid || Object.keys(selCastle.bld || {}).length > 0) && (
             selCastle.owner === pid ? (
-            <CModal open={cmodal === 'build'} title={`🏗️ ${selCastle.name} 시설 · ${usedSlots(selCastle)}/${slotsOf(selCastle)}칸`} onClose={() => setCmodal(null)}>
-              {selCastle.founding && <div>🔨 새 도시 공사 중 — {selCastle.founding}순 남음</div>}
-              {selCastle.build && (
-                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>🔨 {BUILDINGS[selCastle.build.type].icon} {BUILDINGS[selCastle.build.type].name} — {selCastle.build.left}순 남음</span>
-                  {selCastle.owner === pid && !playing && <button className="sm" onClick={() => act((s) => cancelBuild(s, selCastle.id))}>멈춤</button>}
-                </div>
-              )}
-              {Object.entries(BUILDINGS).filter(([k, b]) => (selCastle.kind !== 'pass' || k === 'wall') && (!b.port || selCastle.port)).map(([k, b]) => {
-                const why = canBuild(game, selCastle, k);
-                return (
-                  <div key={k} className="line-row">
-                    <span className="line-tx" title={b.desc}><b>{b.icon} {b.name} <small className="muted">{lv(selCastle, k)}/{b.max}</small></b><small className="muted">{b.desc}</small></span>
-                    {selCastle.owner === pid && !playing && lv(selCastle, k) < b.max && <button className="sm" disabled={!!why} title={why || ''} onClick={() => act((s) => startBuild(s, selCastle.id, k))}>짓기 {fmtGold(buildCost(game, selCastle, k))} · {b.turns}순</button>}
-                  </div>
-                );
-              })}
+            <CModal open={cmodal === 'build'} title={<>🏗️ {selCastle.name} 내정·시설<Help t={`도시마다 지을 자리가 ${slotsOf(selCastle)}칸이고 한 단계가 한 칸입니다. 한 가지를 3단계까지 올리면 덤이 붙어요. 특산이 맞는 시설은 효과가 1.5배입니다. 농업·상업·징병 담당은 성에 머무는 장수 가운데 알맞은 사람이 알아서 맡습니다.`} /></>} onClose={() => setCmodal(null)}>
+              {facPanel(selCastle)}
             </CModal>
             ) : (
-            <details className="sub-card" open={!!selCastle.build}>
-              <summary className="row" style={{ justifyContent: 'space-between' }}><b>🏗️ 시설 {selCastle.build ? '· 🔨 공사 중' : ''}</b><small className="muted">{usedSlots(selCastle)}/{slotsOf(selCastle)}칸</small></summary>
-              {selCastle.founding && <div>🔨 새 도시 공사 중 — {selCastle.founding}순 남음</div>}
-              {selCastle.build && (
-                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>🔨 {BUILDINGS[selCastle.build.type].icon} {BUILDINGS[selCastle.build.type].name} — {selCastle.build.left}순 남음</span>
-                  {selCastle.owner === pid && !playing && <button className="sm" onClick={() => act((s) => cancelBuild(s, selCastle.id))}>멈춤</button>}
-                </div>
-              )}
-              {Object.entries(BUILDINGS).filter(([k, b]) => (selCastle.kind !== 'pass' || k === 'wall') && (!b.port || selCastle.port)).map(([k, b]) => {
-                const why = canBuild(game, selCastle, k);
-                return (
-                  <div key={k} className="line-row">
-                    <span className="line-tx" title={b.desc}><b>{b.icon} {b.name} <small className="muted">{lv(selCastle, k)}/{b.max}</small></b><small className="muted">{b.desc}</small></span>
-                    {selCastle.owner === pid && !playing && lv(selCastle, k) < b.max && <button className="sm" disabled={!!why} title={why || ''} onClick={() => act((s) => startBuild(s, selCastle.id, k))}>짓기 {fmtGold(buildCost(game, selCastle, k))} · {b.turns}순</button>}
-                  </div>
-                );
-              })}
-            </details>
+            <div className="sub-card fac-view"><b>🏗️ 시설</b>{Object.entries(selCastle.bld || {}).filter(([k, n]) => BUILDINGS[k] && n > 0).map(([k, n]) => <span key={k} className="fac-chip" data-tip={`${BUILDINGS[k].name} ${n}단계 — ${BUILDINGS[k].fx(bl(selCastle, k))}`}>{BUILDINGS[k].icon} {BUILDINGS[k].name} <i>{n}</i></span>)}{selCastle.perk && <small className="muted">특산 {PERKS[selCastle.perk]}</small>}</div>
             )
           )}
           {selCastle.owner === pid && !playing && selCastle.kind !== 'pass' && (
-            <CModal open={cmodal === 'fort'} title={<>⛺ 야전 시설 짓기<Help t="장수 없이 성 수비대가 이 성 관할의 내 땅(초록 칸)에 짓습니다. 성마다 시설 3개·망루 2개까지, 공격받는 중엔 못 지어요. 고른 뒤 지도에서 자리를 누르세요." /></>} onClose={() => setCmodal(null)}>
+            <CModal open={cmodal === 'fort'} title={<>⛺ 야전 시설 짓기<Help t="장수 없이 성 수비대가 이 성 관할의 내 땅(초록 칸)에 짓습니다. 도시마다 시설 4개(망루·함정은 2개씩)까지, 공격받는 중엔 못 지어요. 고른 뒤 지도에서 자리를 누르세요." /></>} onClose={() => setCmodal(null)}>
                   {Object.entries(FORTS).map(([k, f]) => (
                     <div key={k} className="line-row">
                       <span className="line-tx"><b>{f.icon} {f.name} <small className="muted">금 {fmtGold(f.cost)} · {f.days ? `${f.days}일` : '바로'}</small></b><small className="muted">{f.desc}</small></span>
@@ -2305,7 +2208,7 @@ ${what}
                     </div>
                   );
                 })()}
-                <details className="tip-more"><summary>⛺ 진지·망루·목책은?</summary><div className="muted">진지: 안의 아군 피해 −30%·보급 거점·사기 회복 · 망루: 2칸 안 적 부대 매일 공격 · 목책: 바로 세움, 적이 못 지나가고 옆에 온 적은 그날 멈춤(이동하며 여러 개로 길 막기). 진지·망루는 부대가 그 칸에 멈춰 지어야 합니다.</div></details>
+                <details className="tip-more"><summary>⛺ 진지·망루·목책·함정은?</summary><div className="muted">{Object.values(FORTS).map((f) => `${f.name}: ${f.desc}`).join(' · ')}. 목책 말고는 부대가 그 칸에 멈춰 지어야 합니다.</div></details>
               </>
             )}
           </div>
@@ -2321,7 +2224,7 @@ ${what}
                 return (
                   <div className="stat-tiles two">
                     <div data-tip={`순마다 들어오는 금 (세금·상업 − 유지비) · 지금 ${fmtGold(me.gold)}`}><small>순마다 금</small><b>{inc >= 0 ? '+' : ''}{fmtGold(inc)}</b></div>
-                    <div className={foodTurns < Math.min(turnsToHarvest, runLeft(game)) ? 'warn' : ''} data-tip={`병량 ${fmtTroops(food)} · 순마다 −${fmtTroops(use)} · 수확까지 ${turnsToHarvest}순`}><small>병량 버팀</small><b>{foodTurns >= 99 ? '넉넉' : `${foodTurns}순`}</b></div>
+                    <div className={foodTurns < Math.min(turnsToHarvest, runLeft(game)) ? 'warn' : ''} data-tip={`병량 ${fmtTroops(food)} · 순마다 ${use >= 0 ? '−' : '+'}${fmtTroops(Math.abs(use))} · 수확까지 ${turnsToHarvest}순`}><small>병량 버팀</small><b>{foodTurns >= 99 ? '넉넉' : `${foodTurns}순`}</b></div>
                     <div data-tip={`성 수비와 나가 있는 부대를 합친 병력 · 장수 ${gs.length}명`}><small>병력</small><b>{fmtTroops(powerOf(game, pid))}</b></div>
                     <div data-tip={`우리 장수 ${gs.length}명 (녹봉 1명당 순마다 200)`}><small>장수</small><b>{gs.length}명</b></div>
                   </div>
@@ -2332,10 +2235,17 @@ ${what}
                 const list = [
                   frontPlan.length > 0 && <button key="front" className="qa" disabled={playing || !frontPlan.length} title="적 성과 6칸보다 먼 내 성에서 2천(도읍 5천)씩만 남기고, 나머지 병력을 가까운 전선 성으로 보냅니다 (장수가 있고 자리가 남은 전선 성만)" onClick={() => act((s) => sendFront(s, grid, pid))}>🚚 후방 병력을 전선으로<small>{frontPlan.length ? `${new Set(frontPlan.map((m) => m.from)).size}곳 → ${new Set(frontPlan.map((m) => m.to)).size}곳 · ${fmtTroops(frontPlan.reduce((a, m) => a + m.amt, 0))}` : '보낼 병력 없음'}</small></button>,
                   idle.length > 0 && <button key="home" className="qa" disabled={playing} title="들판에서 명령을 기다리는 부대가 저마다 가까운 내 성으로 돌아갑니다" onClick={() => act((s) => sendHome(s, grid, pid))}>🏠 쉬는 부대 성으로<small>{idle.length}곳 · {fmtTroops(idle.reduce((a, u) => a + u.troops, 0))}</small></button>,
-                  (() => { const off = game.castles.filter((c) => c.owner === pid && c.kind !== 'pass' && !c.auto); return off.length > 0 && <button key="auto" className="qa" disabled={playing || !off.length} title="모든 내 성의 농업·상업·징병 담당을 머무는 장수 중에서 알아서 고르게 합니다 (새로 얻는 성은 성마다 따로 켬). 상업·농업은 누구든 맡으면 상한까지 오르고, 징병은 통솔이 높을수록 자원병이 많습니다" onClick={() => act((s) => { let k = 0; for (const c of s.castles) if (c.owner === pid && c.kind !== 'pass' && !c.auto) { c.auto = true; autoJobs(s, c); k++; } return { ok: k > 0, msg: `${k}개 성: 업무를 알아서 맡깁니다` }; })}>👔 업무 알아서<small>{off.length ? `${off.length}곳 아직 수동` : '모든 성 켜짐'}</small></button>; })(),
                   (() => { const pl = draftAgainPlan(game), sum = pl.reduce((a, x) => a + x.amt, 0), done = me.draftPlan?.turn === game.turn; return (sum > 0 || done) && <button key="draft" className="qa" disabled={playing || !sum} title="지난번에 징병한 성들에서 같은 수만큼 한 번에 다시 뽑습니다. 금이 모자라면 같은 비율로 줄이고, 인구는 처음의 30%를 남깁니다" onClick={() => act((s) => draftAgain(s))}>💂 지난번처럼 징병<small>{sum ? `${pl.length}개 성 ${fmtTroops(sum)} · 금 ${fmtGold(pl.reduce((a, x) => a + x.amt * draftCost(x.c, game), 0))}` : done ? '이번 순엔 했음' : me.draftPlan ? '금·인구 모자람' : '먼저 성에서 징병'}</small></button>; })(),
                 ].filter(Boolean);
                 return list.length > 0 && <><div className="sec-h">⚡ 빠른 작업</div><div className="qa-grid">{list}</div></>; // 지금 쓸 수 있는 것만 보여 줌
+              })()}
+              {(() => {
+                const plan = buildPlan(game, grid, pid, (x) => (threats.get(x.id) || []).reduce((a, u) => a + u.troops, 0)); let g0 = me.gold - 10000, k = 0, sum = 0; for (const p of plan) if (g0 >= p.cost) { g0 -= p.cost; k++; sum += p.cost; }
+                const now = game.castles.filter((c) => c.owner === pid && c.build);
+                return <><div className="sec-h">🏗️ 도시 시설{now.length > 0 && <small className="muted"> 공사 {now.length}곳</small>}</div><div className="qa-grid">
+                  <button className="qa" disabled={playing || !k} title="도시마다 가장 이득인 시설을 골라 이득이 큰 곳부터 짓습니다 (금 1만은 남김)" onClick={() => act((s) => buildAll(s, grid, pid, 10000, 99, (x) => (threats.get(x.id) || []).reduce((a, u) => a + u.troops, 0)))}>🏗️ 추천대로 모두 짓기<small>{k ? `${k}곳 · 금 ${fmtGold(sum)}` : plan.length ? '금이 모자람' : '지을 자리 없음'}</small></button>
+                  <button className={'qa' + (game.autoBuild ? ' on' : '')} disabled={playing} title="순이 끝날 때마다 금을 1만 2천 남기고 세 곳까지 추천대로 짓습니다" onClick={() => act((s) => { s.autoBuild = !s.autoBuild; return { ok: true, msg: s.autoBuild ? '이제 시설을 알아서 짓습니다 (순마다 세 곳까지)' : '시설을 직접 짓습니다' }; })}>{game.autoBuild ? '✅' : '⚙️'} 알아서 짓기<small>{game.autoBuild ? '켜짐 — 순마다 세 곳까지' : '꺼짐 — 누르면 켜짐'}</small></button>
+                </div></>;
               })()}
               <details className="sec" open>
                 <summary className="sec-h">🏯 내 성 {game.castles.filter((c) => c.owner === pid).length}곳 <small className="muted">눌러서 그 성으로</small></summary>
@@ -2568,21 +2478,21 @@ ${what}
                 <li>날씨 보는 법: 눈 오는 곳은 땅이 하얗게, 비 오는 곳은 푸르스름하게 어두워지며, 빗줄기·눈송이·바람결은 그 날씨인 땅 위에만 내립니다(안개에 가린 땅은 빼고). 「불 세기」는 화계 같은 불 전법과 화공 특성의 위력이에요(바람 1.6배, 비 0.5배, 눈 0.8배).</li>
                 <li>날씨: 지도를 여러 구역으로 나눠 구역마다 위도·계절에 맞게 따로 정해집니다(열대는 눈 없이 비가 잦고, 북쪽은 겨울이 길고 눈이 잦고, 남반구는 계절이 반대). 위쪽 표시줄은 지금 화면 가운데 땅의 날씨예요. ❄️ 눈 오는 곳은 이동이 느림, 🌧️ 비는 강 건너기가 힘들고 불이 약함, 🌬️ 바람은 화계가 강함.</li>
                 <li>🕊️ 처음 석 달(9순, 쉬움은 18순)은 컴퓨터가 내 도시를 먼저 치지 않습니다. 그동안 친선·정전·동맹으로 외교를 다지세요.</li>
-                <li>💰 금 지출: 장수 녹봉 1명당 200/순, 시설 유지비 단계당 300/순, 징병 1명당 10금. 출진은 공짜예요. 국고가 「10만 + 도시당 1만」을 넘으면 넘는 금의 5%가 순마다 새어 나갑니다.</li>
+                <li>💰 금 지출: 장수 녹봉 1명당 200/순, 정책 유지비, 징병 1명당 10금. 시설은 지을 때만 돈이 들어요. 출진은 공짜예요. 국고가 「10만 + 도시당 1만」을 넘으면 넘는 금의 5%가 순마다 새어 나갑니다.</li>
                 <li>🧑‍🎓 내 성의 재야와 내 포로에게는 순이 끝날 때마다 저절로 등용을 권합니다. 정치 높은 장수가 있는 성일수록 잘 됩니다.</li>
                 <li>🚚 세력 창의 「후방 병력을 전선으로」를 누르면 적과 먼 성의 남는 병력이 가까운 전선 성으로 한꺼번에 떠납니다.</li>
                 <li>🕯️ 장수는 해마다 나이를 먹고 60세 무렵부터 세상을 떠날 수 있습니다.</li>
                 <li>👑 군주가 사로잡히거나 죽으면 통솔+정치가 가장 높은 장수가 잇고 사기가 꺾입니다. 이을 사람이 없으면 나라가 무너집니다.</li>
-                <li>🏗️ 도시 시설은 성마다 네 칸: 🏪 시장(그 도시 금 +25%씩)·🌾 농장(수확 +100%씩)·🧱 성벽 증축(내구 +40%씩)·⛵ 조선소(항구에서, 물 위에서도 약해지지 않음). 시장·농장은 유지비가 없습니다.</li>
-                <li>⛺🗼🚧 부대를 고르면 그 자리에 진지(아군 피해 −30%·보급 거점·사기 +6/일)·망루(2칸 안 적 부대 매일 공격)·목책(바로 세움, 1500금, 적 길막이+옆에 오면 멈춤)을 지을 수 있습니다. 적 시설은 부대로 눌러 부숩니다.</li>
-                <li>⚙️ 공성병기(들판 어디서든 부대로 만들기, 금 5천)는 성벽을 5배로 깎지만 느려지고 들판 싸움에 약하며(공격 −20%·받는 피해 +35%) 함락하면 부서집니다. 장수 여럿 부대는 「✂️ 나누기」로 언제든 갈라 협공할 수 있습니다.</li>
+                <li>🏗️ 도시 시설은 도시마다 세 칸(도읍 네 칸, 관문 두 칸)이고 한 단계가 한 칸입니다. {Object.values(BUILDINGS).map((b) => `${b.icon} ${b.name}(${b.fx(1)})`).join(' · ')}. 한 가지를 3단계까지 올리면 덤이 붙어요. 도시마다 <b>특산</b>이 있어 맞는 시설은 효과가 1.5배예요.</li>
+                <li>⛺🗼🚧🕳️ 부대를 고르면 그 자리에 야전 시설을 지을 수 있습니다. {Object.values(FORTS).map((f) => `${f.name}: ${f.desc}`).join(' · ')}. 적 시설은 부대로 눌러 부숩니다.</li>
+                <li>⚙️ 공성병기(들판 어디서든 부대로 만들기, 금 5천)는 성벽을 5배(비 오면 3.5배)로 깎지만 느려지고 들판 싸움에 약하며(공격 −20%·받는 피해 +35%) 함락하면 부서집니다. 장수 여럿 부대는 「✂️ 나누기」로 언제든 갈라 협공할 수 있습니다.</li>
                 <li>🌊 얕은 바다(뭍에서 3칸)는 어느 부대나, 깊은 바다는 항구 도시에서 나온 부대만 건넙니다.</li>
                 <li>➕ 부대를 고르고 「이어서 명령」을 켜면 누르는 곳이 차례로 경유지가 됩니다(망루 부수고 → 성 치고 → 이동). 성을 함락해도 경유지가 남으면 수비병만 남기고 계속 갑니다.</li>
                 <li>🚚 도시 패널에서 장수 없이 병력만 내 다른 성으로 보낼 수 있습니다(길 길이만큼 걸림).</li>
-                <li>🏗️ 도시 패널에서 성 수비대가 4칸 안에 망루·진지·목책을 지을 수 있습니다. 한 지역에 3개(망루 2개)까지, 성을 빼앗으면 그 지역 시설도 넘어옵니다. 부대는 옆에 붙은 적 망루를 먼저 부숩니다.</li>
+                <li>🏗️ 도시 창에서 성 수비대가 4칸 안에 야전 시설을 지을 수 있습니다. 한 도시 땅에 4개(망루·함정은 2개씩)까지, 성을 빼앗으면 그 지역 시설도 넘어옵니다. 부대는 옆에 붙은 적 망루를 먼저 부숩니다.</li>
                 <li>⚔️ 일기토는 무력이 높을수록 유리하지만 운도 큽니다(무력 차 10이면 약 30% 역전). 이기면 사기 +20, 적 병사 8% 도주, 무력이 자라기도 합니다. 🧠 지력 높은 장수는 적 전법을 간파해 막습니다.</li>
                 <li>👑 외교: 훨씬 약한 나라에 <b>속국 요구</b>(서로 안 싸우고 순마다 금 수입 15% 조공, 우리 전쟁을 도움), 아주 약한 나라나 1년 넘은 속국에는 <b>항복 권유</b>(통째로 흡수). 반대로 우리가 약하면 강한 나라의 <b>속국이 되어</b> 살아남을 수 있고, 나중에 독립 선언도 가능.</li>
-                <li>👥 성 내정 칸의 빈 담당 아래 「💡 추천」으로 다른 성에서 놀고 있는 장수를 불러 맡기거나, 장수 카드의 ➡️로 다른 성에 보내 데려옵니다(빈 담당에 맞는 장수가 위).</li>
+                <li>👥 성에 머무는 장수 가운데 정치 높은 사람이 농업·상업을, 통솔 높은 사람이 징병을 저절로 맡아 일하고 공적을 쌓습니다. 장수 카드의 ➡️로 다른 성에 보낼 수 있어요.</li>
                 <li>🗡️ 넓은 변방 도시는 수비가 얇으면 도적이 땅을 휩쓸고, 조선소 없는 항구는 해적에게 털립니다.</li>
                 <li>🔥 도시 15개 넘게 커진 나라는 도읍에서 먼, 장수 없고 수비 얇은 변방 도시가 가끔 반란으로 떨어져 나가거나 이웃에 귀순합니다(장수가 있거나 수비 2만 넘으면 안전).</li>
                 <li>🕊️ 외교: 정치가 가장 높은 장수가 사신이 되어 제안 성공률(최대 +20%)과 친선 효과를 높입니다. 친선은 1만에 우호 +10, 3만에 +30 (나라 크기와 상관없음).</li>
@@ -2597,7 +2507,7 @@ ${what}
                 <li>👑 견제: 한 나라가 도시의 30~45%를 차지하면 다른 나라들이 견제합니다(정전을 잘 안 받아 주고 서로 동맹). 45%를 넘거나 300순이 지나면 견제가 풀리고 작은 나라들이 속국으로 잘 들어옵니다.</li>
                 <li>🔁 약조 연장: 정전·동맹이 6순 이하로 남으면 외교 탭에서 연장을 청할 수 있습니다.</li>
                 <li>➕ 경유지: 부대를 고른 뒤 {isPhone() ? '지도를 꾹 누르면' : 'Shift+클릭하면'} 다음 목적지가 이어서 붙습니다(최대 8개). 알림에 모두 며칠 걸리는지 나와요.</li>
-                <li>📜 정책: 세력 탭에서 둔전·상업 장려·징병령·축성 장려·인재 등용·군비 확장·수군 육성 중 칸만큼 펼칩니다(도시 8곳마다 1칸).</li>
+                <li>📜 정책: 세력 탭에서 {Object.values(POLICIES).map((p) => p.name).join('·')} 가운데 칸만큼 펼칩니다(도시 8곳마다 1칸, 태학이 있으면 1칸 더).</li>
                 <li>🏗️ 세력 탭의 「새 도시 세우기」로 내 땅 빈 곳(다른 성과 6칸 이상, 초록 칸)에 도시를 세웁니다. 완공되면 주변 땅이 그 도시 관할이 됩니다.</li>
                 <li>⚔️ 승산: 부대를 고르면 닿는 적 성·부대마다 며칠 거리인지와 <b>유리·해볼 만·힘겨움·무리</b>가 보입니다. 지금 병력·성벽·장수로 끝까지 싸웠을 때를 어림한 것이라 전법·일기토·구원군에 따라 달라질 수 있어요. 안개 속 성은 마지막으로 본 병력으로 셉니다.</li>
                 <li>🧭 정찰: 안개가 있는 판에서는 출진 창이나 부대 창의 「정찰」로 부대가 스스로 다니며 지도를 밝힙니다. 센 적은 피해 다니고, 다 보면 가까운 성으로 돌아와요. 병사 3천 이하 정찰대는 1.5배 빠릅니다.</li>

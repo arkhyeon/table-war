@@ -318,7 +318,7 @@ const HISTORY = [
 const RANDOM = [
   ['풍년', 0.3, (s, n, rng) => { const x = Math.round((n.food || 0) * 0.2 + 10000); n.food += x; return `들판이 황금빛입니다. 병량 +${fmtTroops(x)}`; }],
   ['메뚜기 떼', 0.2, (s, n) => { const x = Math.round((n.food || 0) * 0.15); n.food -= x; return `메뚜기 떼가 곡식을 갉아먹었습니다. 병량 -${fmtTroops(x)}`; }],
-  ['역병', 0.2, (s, n, rng) => { const c = rng.pick(s.castles.filter((x) => x.owner === n.id && x.kind !== 'pass')); if (!c) return null; const x = Math.round(c.troops * 0.15); c.troops -= x; c.pop = Math.round(c.pop * 0.95); return `${c.name}에 역병이 돌아 병사 ${fmtTroops(x)}이(가) 쓰러졌습니다.`; }],
+  ['역병', 0.2, (s, n, rng) => { const c = rng.pick(s.castles.filter((x) => x.owner === n.id && x.kind !== 'pass')); if (!c) return null; const cl = c.bld?.clinic || 0; if (cl >= 3) return `${c.name}에 역병이 돌 뻔했지만 의원들이 막아 냈습니다.`; const x = Math.round(c.troops * (cl ? 0.07 : 0.15)); c.troops -= x; c.pop = Math.round(c.pop * 0.95); return `${c.name}에 역병이 돌아 병사 ${fmtTroops(x)}이(가) 쓰러졌습니다.`; }],
   ['큰 상단', 0.2, (s, n) => { n.gold += 20000; return `서역 상단이 들러 세금을 냈습니다. 금 +${fmtGold(20000)}`; }],
   ['의병', 0.1, (s, n, rng) => { const c = rng.pick(s.castles.filter((x) => x.owner === n.id && x.kind !== 'pass')); if (!c) return null; const x = Math.round(c.pop * 60); c.troops += x; return `${c.name}에서 백성들이 의병으로 모였습니다. 병력 +${fmtTroops(x)}`; }],
 ];
@@ -380,7 +380,7 @@ function outlaws(s, grid, rng) {
 function revolts(s, grid, rng) {
   const total = s.castles.filter((c) => c.kind === 'city').length || 1;
   for (const n of s.nations) {
-    if (!n.alive || n.horde) continue;
+    if (!n.alive || n.horde || n.policies?.includes('relief')) continue;
     const mine = s.castles.filter((c) => c.owner === n.id && c.kind === 'city');
     const share = mine.length / total;
     if (mine.length < 15 || share < 0.18 || rng() > Math.min(0.1, (mine.length - 12) * 0.003 + (share - 0.12) * 0.25)) continue;

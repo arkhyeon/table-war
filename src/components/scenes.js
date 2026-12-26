@@ -30,6 +30,7 @@ export function battleFx(list, pos, seen) {
   for (const e of list || []) {
     if (n > 7) break;
     if (e.type === 'hit' && e.amt >= 300 && seen(e.tile)) { n++; burst(pos(e.tile), { ...(e.wall ? ASH : GOLD), n: e.wall ? 12 : 9, size: e.wall ? 6 : 4, speed: 85, dur: 620, smoke: e.wall ? 2 : 0, wait: Math.random() * 260 }); }
+    else if (e.trap && seen(e.tile)) { n++; burst(pos(e.tile), { ...ASH, n: 26, size: 7, speed: 120, smoke: 6, dur: 1100 }); }
     else if (e.type === 'tactic' && seen(e.tile) && /화계|화공|불|업화/.test(e.text)) { n++; burst(pos(e.to ?? e.tile), { ...FIRE, n: 34, smoke: 5, dur: 1400 }); }
   }
 }

@@ -8,6 +8,8 @@ import { T } from './rules.js';
 import { makeRng } from './rng.js';
 import { gensOf, log } from './hex14.js';
 import { ROLES, jobGen } from './hex14gov.js';
+import { hasPolicy } from './hex14policy.js';
+import { bl } from './hex14build.js';
 
 // 이만큼 공적이 쌓일 때마다 하나 (적 병사 1명 = 공적 1, 내정 담당 1순 = 약 600~1,400: 그 일에 쓰는 능력이 높을수록 빨라 한꺼번에 몰리지 않음)
 export const MERIT_STEPS = [15000, 50000, 150000, 400000, 1000000];
@@ -39,8 +41,8 @@ export function mapTraitWeights(s, grid) {
 // 부대가 적 병사를 쓰러뜨림: 대장은 전부, 함께 간 장수는 절반
 export function meritCredit(s, u, amt) {
   if (!u || u.outlaw || !(amt > 0)) return;
-  const gs = gensOf(s, u.gens);
-  gs.forEach((g, i) => { g.merit = (g.merit || 0) + Math.round(i ? amt / 2 : amt); });
+  const gs = gensOf(s, u.gens), k = hasPolicy(s, u.nation, 'talent') ? 1.3 : 1; // 인재 우대
+  gs.forEach((g, i) => { g.merit = (g.merit || 0) + Math.round((i ? amt / 2 : amt) * k); });
 }
 // 성을 지킨 장수: 성 수비대가 쓰러뜨린 만큼 (성에 있는 장수 중 통솔이 가장 높은 이)
 export function meritCreditCastle(cg, amt) {
@@ -53,8 +55,11 @@ export function meritCreditCastle(cg, amt) {
 export function meritTurn(s) {
   for (const c of s.castles) {
     if (c.owner === null || c.owner < 0 || c.kind === 'pass') continue;
-    for (const r of Object.keys(ROLES)) { const g = jobGen(s, c, r); if (g) g.merit = (g.merit || 0) + jobMerit(g, r); }
+    const k = hasPolicy(s, c.owner, 'talent') ? 1.3 : 1;
+    for (const r of Object.keys(ROLES)) { const g = jobGen(s, c, r); if (g) g.merit = (g.merit || 0) + Math.round(jobMerit(g, r) * k); }
   }
+  // 서원: 머무는 장수마다 공적
+  if (s.castles.some((c) => c.bld?.academy)) for (const g of Object.values(s.generals)) if (g.status === 'active' && g.castle != null) { const c = s.castles[g.castle]; if (c?.bld?.academy && c.owner === g.nation) g.merit = (g.merit || 0) + Math.round(800 * bl(c, 'academy') * (hasPolicy(s, g.nation, 'talent') ? 1.3 : 1)); }
   for (const g of Object.values(s.generals)) {
     if (g.status !== 'active' || !g.merit || g.boss) continue;
     while (nextMerit(g) !== null && g.merit >= nextMerit(g)) { g.meritLv = (g.meritLv || 0) + 1; grant(s, g); }

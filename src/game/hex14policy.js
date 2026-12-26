@@ -1,21 +1,24 @@
 // ───────── 삼국지14식 모드: 정책 — 나라 전체에 거는 제도 (도시가 많을수록 칸이 늘어남) ─────────
 import { fmtGold } from './format.js';
 import { log } from './hex14.js';
+import { rm } from './hex14mod.js';
 
 export const POLICIES = {
-  farming: { name: '둔전', icon: '🌾', desc: '가을 수확 2배, 병량 소모 −30%' },
-  commerce: { name: '상업 장려', icon: '🏪', desc: '금 수입 +25%' },
-  conscript: { name: '징병령', icon: '🥁', desc: '자원병 +10%, 징병 1명당 9금, 성 수비 사기 유지' },
-  fortify: { name: '축성 장려', icon: '🧱', desc: '성벽 수리 2배, 성 시설 비용 −30%' },
-  talent: { name: '인재 등용', icon: '🎓', desc: '등용 확률 +15%, 재야가 더 자주 나타남' },
+  commerce: { name: '상업 장려', icon: '🏪', desc: '금 수입 +20%' },
+  conscript: { name: '징병령', icon: '🥁', desc: '자원병 +15%, 징병 1명당 9금' },
   military: { name: '군비 확장', icon: '⚔️', desc: '부대 공격 +8%, 지휘 한도(데려갈 병력) +20%' },
-  navy: { name: '수군 육성', icon: '⛵', desc: '모든 부대가 물 위에서 약해지지 않음' },
+  farming: { name: '군량 비축', icon: '🌾', desc: '병량 소모 절반, 가을 수확 1.5배' },
+  fortify: { name: '축성 장려', icon: '🧱', desc: '시설 값 −30%, 한 순 만에 완공, 성벽 수리 2배, 지키는 병사 피해 −9%' },
+  talent: { name: '인재 우대', icon: '🎓', desc: '등용 확률 +15%, 재야가 더 자주 나타남, 장수 공적 +30%, 녹봉 −40%' },
+  post: { name: '파발 정비', icon: '🐎', desc: '모든 부대 이동 +8%, 수송대 2배 빠름' },
+  relief: { name: '구휼', icon: '🍚', desc: '인구 회복 두 배, 변방 반란이 안 일어남' },
+  navy: { name: '수군 육성', icon: '⛵', desc: '모든 부대가 물 위에서 약해지지 않고, 바다에서 25% 빠름' },
 };
 export const POLICY_COST = 20000; // 처음 펼칠 때
 export const POLICY_UPKEEP = 1000; // 순마다 하나당
 
 export const hasPolicy = (s, nid, k) => nid !== null && nid !== undefined && nid >= 0 && !!s.nations[nid]?.policies?.includes(k);
-export const policySlots = (s, nid) => Math.min(4, 1 + Math.floor(s.castles.filter((c) => c.owner === nid && c.kind !== 'pass').length / 8));
+export const policySlots = (s, nid) => { let n = 0, school = 0; for (const c of s.castles) if (c.owner === nid && c.kind !== 'pass') { n++; if ((c.bld?.academy || 0) >= 3) school = 1; } return Math.min(4, 1 + Math.floor(n / 8)) + school + rm(s, nid, 'slot'); }; // 태학(서원 3단계)이 있으면 한 칸 더
 
 export function adoptPolicy(s, nid, k) {
   const n = s.nations[nid];
@@ -39,6 +42,6 @@ export function dropPolicy(s, nid, k) {
 export function aiPolicy(s, nid, atWar, hungry) {
   const n = s.nations[nid];
   if ((n.policies || []).length >= policySlots(s, nid) || n.gold < POLICY_COST * 2) return;
-  const pref = hungry ? ['farming', 'commerce', 'conscript', 'military'] : atWar ? ['conscript', 'military', 'commerce', 'farming', 'fortify'] : ['commerce', 'farming', 'talent', 'fortify'];
+  const pref = hungry ? ['farming', 'commerce', 'conscript', 'military'] : atWar ? ['conscript', 'military', 'commerce', 'fortify', 'post', 'farming', 'relief'] : ['commerce', 'conscript', 'fortify', 'talent', 'military', 'relief', 'farming'];
   for (const k of pref) if (!hasPolicy(s, nid, k)) { adoptPolicy(s, nid, k); return; }
 }
