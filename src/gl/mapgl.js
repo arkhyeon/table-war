@@ -57,8 +57,8 @@ void main(){
     }
     o=s*col.a; return; }
   if(md<4.5){ // 안개: 가장자리가 흐르듯 일렁임
-    vec2 p=q*.045, ts=1./vec2(textureSize(img,0)); vec2 p2=p+vec2(t*.03,t*.012); float f=ne(p2)*.6+ne(p2*2.3+7.)*.4; vec2 tc=uv/ts, u=uv+vec2(gn(tc*vec2(.17,.29)+t*.02)*3.+gn(tc*vec2(.41,.7))*1.2,gn(tc*vec2(.17,.29)+40.)*2.+gn(tc*vec2(.41,.7)+60.)*.8)*ts; float a=texture(img,u).a*.28; for(int i=0;i<6;i++){ float g=float(i)*1.0472; a+=texture(img,u+vec2(cos(g)*2.2,sin(g)*1.3)*ts).a*.12; } // 칸 모양이 안 보이게 둘레를 섞고 흔듦
-    a=clamp(a*(1.+(f-.5)*.22),0.,.97); vec3 k=mix(vec3(.035,.045,.07),vec3(.16,.18,.23),f*f*1.2); o=vec4(k*a,a)*col.a; return; }
+    vec2 p=q*.045, ts=1./vec2(textureSize(img,0)); vec2 tc=uv/ts, u=uv+vec2(gn(tc*vec2(.21,.36)+t*.02)*3.6,gn(tc*vec2(.21,.36)+40.)*2.4)*ts; float a=texture(img,u).a; if(a<.004){ o=vec4(0.); return; } vec2 p2=p+vec2(t*.03,t*.012); float f=clamp(.5+gn(p2*.8)*.42+gn(p2*1.9+7.)*.26,0.,1.); // 둘레 섞기는 그림을 만들 때 해 둠 (Hex14 fogBlur)
+    a=clamp(a+(f-.5)*.9*a*(1.-a),0.,.99); vec3 k=mix(vec3(.035,.045,.07),vec3(.16,.18,.23),f*f*1.2); o=vec4(k*a,a)*col.a; return; }
   if(md<5.5){ // 불길 (uv 0~1, q.x 씨앗)
     vec2 p=vec2(uv.x-.5,1.-uv.y); float s=q.x; float nn=fb(vec2(p.x*5.+s,p.y*4.-t*2.6)); float wd=.42*(1.-p.y*.8); float f=1.-abs(p.x+(nn-.5)*.35*p.y)/max(wd,.02); f=f*1.15-p.y*.95+(nn-.5)*1.1; f*=smoothstep(0.,.08,p.y+.04);
     float a=smoothstep(.05,.35,f); vec3 k=mix(vec3(.75,.1,.02),vec3(1.,.5,.08),smoothstep(.15,.5,f)); k=mix(k,vec3(1.,.92,.55),smoothstep(.5,.95,f)); o=vec4(k*a,a*.75)*col.a; return; }

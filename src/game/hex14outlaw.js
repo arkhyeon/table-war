@@ -1,7 +1,7 @@
 // ───────── 삼국지14식 모드: 도적·산적·비적·해적 — 아무 데서나 무리가 일어나 근처 성·부대를 들이받음 ─────────
 // 모두 하나의 「도적」 세력(나라 목록·외교·통일 계산에서는 빠짐)으로 묶음. 약탈은 안 하고 병사만 박살냄 — 부대를 전멸시키거나 성 수비병을 0으로 만들면 다음 표적으로
 import { T } from './rules.js';
-import { order, log, gensOf, districtTiles, nearestCastle } from './hex14.js';
+import { order, log, gensOf, districtTiles, nearestCastle, fogOn } from './hex14.js';
 import { fmtTroops } from './format.js';
 
 export const OUTLAW_KINDS = {
@@ -84,7 +84,9 @@ function spawnOne(s, grid, rng, oid, cities, cap) {
   s.units.push({ id: uid, nation: oid, gens: [gid], troops, max: troops, morale: 90, tile: spot, path: [], order: null, mp: 0, home: null, wait: 0, cd: 0, navy: kind === '해적', ships: kind === '해적' || undefined, outlaw: kind });
   s.generals[gid].unit = uid;
   const victims = owned.filter((c) => grid.dist(c.tile, spot) <= 8).map((c) => c.owner);
-  log(s, `🏴 ${near.name} 근처에 ${name}의 ${kind} ${fmtTroops(troops)}이(가) 일어났습니다!`, 'bad', [...new Set(victims)]);
+  // 안개 속 못 본 성의 이름이 소식으로 새지 않게, 우리에게 알릴 땐 가까운 우리 성 이름으로
+  const nm = fogOn(s) && victims.includes(s.playerId) && near.owner !== s.playerId && !s.seen?.[near.tile] ? owned.filter((c) => c.owner === s.playerId).sort((x, y) => grid.dist(x.tile, spot) - grid.dist(y.tile, spot))[0] : near;
+  log(s, `🏴 ${nm.name} 근처에 ${name}의 ${kind} ${fmtTroops(troops)}이(가) 일어났습니다!`, 'bad', [...new Set(victims)]);
   s.outlawStats = s.outlawStats || { rise: 0, smash: 0, kill: 0 }; s.outlawStats.rise++;
   return true;
 }

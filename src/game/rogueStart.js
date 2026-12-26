@@ -2,12 +2,13 @@
 import { generateWorld } from './mapgen.js';
 import { getScenario } from './scenarios.js';
 import { createGame } from './setup.js';
-import { createHex14, buildGrid } from './hex14.js';
+import { createHex14, buildGrid, updateSeen } from './hex14.js';
 import { powerOf } from './hex14gov.js';
 import { setupRogue, goalOf } from './hex14rogue.js';
 
 export const ROGUE_DETAIL = 'coarse', ROGUE_NATIONS = 6;
-const optsOf = (lv) => ({ nationCount: ROGUE_NATIONS, detail: ROGUE_DETAIL, difficulty: `r${lv}`, revealMap: true, revealTroops: true, rememberExplored: true, showBattles: true, showArmy: true, histStats: false });
+export const FOG_GOAL = 2; // 안개 판은 목표 성이 2곳 적음 (자동으로 60판씩 돌려 보니 이만큼 줄여야 모두 공개와 승률이 비슷함)
+const optsOf = (lv, fog) => ({ nationCount: ROGUE_NATIONS, detail: ROGUE_DETAIL, difficulty: `r${lv}`, revealMap: !fog, revealTroops: !fog, rememberExplored: true, showBattles: true, showArmy: true, histStats: false });
 
 // 걸어서 닿는 성이 넉넉하고 이웃 나라가 있는 나라만 (외딴 섬에서 48순을 보내지 않게)
 export function rogueChoices(seed0, lv) {
@@ -28,6 +29,18 @@ export function rogueChoices(seed0, lv) {
   return null;
 }
 
-export function startRogue({ seed, scn, world }, pid, { lv, origin, pool }) {
-  return setupRogue(createHex14(world, createGame(world, scn, seed, pid, optsOf(lv))), { lv, origin, pool });
+// 안개 판의 첫 순: 가까운 남의 성 셋까지의 땅은 미리 살펴 둔 것으로 (처음부터 어디로 갈지 고를 수 있게)
+function scouted(s, grid) {
+  updateSeen(s, grid);
+  const my = s.castles.filter((c) => c.owner === s.playerId).map((c) => c.tile), far = (t) => Math.min(...my.map((m) => grid.dist(m, t)));
+  const near = s.castles.filter((c) => c.owner !== s.playerId && c.kind !== 'pass').map((c) => far(c.tile)).sort((a, b) => a - b).slice(0, 3), R = Math.min(near[near.length - 1] ?? 0, 13 * grid.k) + 2;
+  for (let i = 0; i < grid.N; i++) if (!s.seen[i] && far(i) <= R) s.seen[i] = 1;
+  for (const c of s.castles) if (c.owner !== s.playerId && s.seen[c.tile]) s.intel[c.id] = [Math.round(c.troops), s.turn];
+  updateSeen(s, grid); // 살펴 둔 땅의 주인은 이미 아는 나라
+}
+
+export function startRogue({ seed, scn, world }, pid, { lv, origin, pool, fog = false }) {
+  const s = setupRogue(createHex14(world, createGame(world, scn, seed, pid, optsOf(lv, fog))), { lv, origin, pool });
+  if (fog) { s.rogue.goal = Math.max(3, s.rogue.goal - FOG_GOAL); scouted(s, buildGrid(world)); }
+  return s;
 }

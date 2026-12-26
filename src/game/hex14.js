@@ -67,6 +67,20 @@ export function updateSeen(s, grid) {
   if (!(s.seen instanceof Uint8Array) || s.seen.length !== grid.N) s.seen = new Uint8Array(grid.N);
   const v = sightOf(s, grid);
   for (let i = 0; i < grid.N; i++) if (v[i]) s.seen[i] = 1;
+  s.intel = s.intel || {}; // 마지막으로 본 남의 성 병력 [병력, 순]
+  for (const c of s.castles) if (c.owner !== s.playerId && v[c.tile]) s.intel[c.id] = [Math.round(c.troops), s.turn];
+  s.met = [...metNations(s, grid)];
+}
+// 안개를 켠 판에서 만난 나라들 (성이나 부대를 봤거나, 약조를 맺었거나, 사신이 왔거나, 고비에 우리를 노리는 나라). 안개가 없으면 null = 모두 앎
+export function metNations(s, grid) {
+  if (!fogOn(s)) return null;
+  const v = sightOf(s, grid), pid = s.playerId, m = new Set([...(s.met || []), pid]);
+  for (const c of s.castles) if (c.owner !== null && c.owner >= 0 && (v[c.tile] || s.seen?.[c.tile])) m.add(c.owner);
+  for (const u of s.units) if (v[u.tile]) m.add(u.nation);
+  for (const p of s.pacts || []) if (p.until > s.turn && (p.a === pid || p.b === pid)) m.add(p.a === pid ? p.b : p.a);
+  for (const p of s.inbox || []) m.add(p.from);
+  for (const id of [...(s.rogue?.cur?.foes || []), ...(s.league?.members || [])]) m.add(id);
+  return m;
 }
 import { rollWeather, weatherCost, fireMult, tacticOf, maybeDuel, eventsTurn } from './hex14extra.js';
 

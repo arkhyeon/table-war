@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { rogueChoices, startRogue } from '../game/rogueStart.js';
+import { rogueChoices, startRogue, FOG_GOAL } from '../game/rogueStart.js';
 import { CARDS, ORIGINS, LEVELS, RUN } from '../game/hex14rogue.js';
 import { loadMeta, cardPool, originPool, maxLevel } from '../game/achievements.js';
 import { portraitURL } from '../game/portrait.js';
@@ -18,6 +18,7 @@ export default function RogueSetup({ onStart, onClose, setBusy }) {
   const cap = maxLevel(meta), origins = originPool(meta.fame), pool = cardPool(meta.fame);
   const [lv, setLv] = useState(() => Math.min(cap, pref('rogueLv', 1)));
   const [origin, setOrigin] = useState(() => { const o = pref('rogueOrigin', 'common'); return origins.includes(o) ? o : 'common'; });
+  const [fog, setFog] = useState(() => pref('rogueFog', true));
   const [seed, setSeed] = useState(newSeed);
   const [ch, setCh] = useState(null);
   const [pick, setPick] = useState(0);
@@ -29,17 +30,19 @@ export default function RogueSetup({ onStart, onClose, setBusy }) {
   const go = async () => {
     const old = loadSlot(ROGUE);
     if (old && !old.state?.over && !(await uiConfirm('하던 난세 도전이 있습니다. 새로 시작하면 사라집니다.', { ok: '새로 시작' }))) return;
-    setPref('rogueLv', lv); setPref('rogueOrigin', origin);
+    setPref('rogueLv', lv); setPref('rogueOrigin', origin); setPref('rogueFog', fog);
     setBusy(true);
-    setTimeout(() => { try { onStart(ch.world, ch.scn, startRogue(ch, ch.list[pick].id, { lv, origin, pool })); } catch (e) { console.error(e); setBusy(false); } }, 60);
+    setTimeout(() => { try { onStart(ch.world, ch.scn, startRogue(ch, ch.list[pick].id, { lv, origin, pool, fog })); } catch (e) { console.error(e); setBusy(false); } }, 60);
   };
   return (
     <div className="rogue-setup">
       <div className="row" style={{ justifyContent: 'space-between' }}><h3 style={{ margin: 0 }}>🎲 난세 도전</h3><button onClick={onClose}>← 돌아가기</button></div>
-      <p className="muted rs-lead">작은 대륙에서 {RUN}순(약 1년 4개월)만 버티는 짧은 판입니다. 6순마다 <b>천명 카드</b>를 고르고, 10순마다 <b>고비</b>를 넘기세요. 끝날 때 <b>성 {ch?.goal ?? '…'}곳</b>을 갖고 있으면 승리, 져도 명성이 쌓여 새 카드와 출신이 풀립니다.</p>
+      <p className="muted rs-lead">작은 대륙에서 {RUN}순(약 1년 4개월)만 버티는 짧은 판입니다. 6순마다 <b>천명 카드</b>를 고르고, 10순마다 <b>고비</b>를 넘기세요. 끝날 때 <b>성 {ch ? Math.max(3, ch.goal - (fog ? FOG_GOAL : 0)) : '…'}곳</b>을 갖고 있으면 승리, 져도 명성이 쌓여 새 카드와 출신이 풀립니다.</p>
       <div className="rs-fame">✨ 명성 <b>{meta.fame}</b><span className="muted"> · 카드 {pool.length}/{Object.keys(CARDS).length} · 출신 {origins.length}/{Object.keys(ORIGINS).length} · 승리 {meta.wins}번</span></div>
       <h4>난세 단계</h4>
       <div className="rs-lv">{Array.from({ length: LEVELS }, (_, i) => i + 1).map((n) => <button key={n} className={n === lv ? 'primary' : ''} disabled={n > cap} title={n > cap ? `${n - 1}단계를 이기면 열립니다` : ''} onClick={() => setLv(n)}>{n > cap ? '🔒' : ''}{n}</button>)}<small className="muted">{cap < LEVELS ? `${cap}단계를 이기면 다음이 열려요` : '모두 열렸어요'}</small></div>
+      <h4>지도</h4>
+      <div className="rs-org">{[[true, '🌫️ 안개', '내 성과 부대 둘레만 보여요. 부대를 보내 대륙을 밝혀 가요. 대신 목표 성이 2곳 적어요'], [false, '🗺️ 모두 공개', '땅과 적 병력이 처음부터 다 보여요. 처음 해 보는 분께 좋아요']].map(([v, n, d]) => <button key={n} className={'rs-opt' + (fog === v ? ' sel' : '')} aria-pressed={fog === v} onClick={() => setFog(v)}><b>{n}</b><small>{d}</small></button>)}</div>
       <h4>출신</h4>
       <div className="rs-org">{origins.map((id) => { const o = ORIGINS[id]; return <button key={id} className={'rs-opt' + (origin === id ? ' sel' : '')} onClick={() => setOrigin(id)}><b>{o.icon} {o.name}</b><small>{o.desc}</small></button>; })}</div>
       {origins.length < Object.keys(ORIGINS).length && <div className="muted rs-lock">🔒 {Object.keys(ORIGINS).filter((id) => !origins.includes(id)).map((id) => `${ORIGINS[id].name}(명성 ${ORIGINS[id].fame})`).join(' · ')}</div>}
