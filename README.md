@@ -115,6 +115,7 @@ npm run build:single  # dist/table-war.html 한 파일로
 - `src/gl/host.js` 화면 틀(React 출력 → 자체 노드), 누르기·밀기·키보드 · `node.js`·`css.js` 모양 규칙 · `layout.js` 배치 · `paint.js` 그리는 순서·움직임 · `gpu.js` 셰이더(옻칠 판·금 단추·도장·글자) · `skin.css` 재질과 색
 - `src/gl/hero.js` 제목 화면의 달밤 성문 그림(그림 파일 없이 그림)
 - `src/gl/fx.js` 불꽃·깃발·빛기둥·큰 붓글씨 효과, `src/components/scenes.js` 게임의 일 → 연출 (출정·점령·함락·멸망·고비·일기토·카드·승패)
+- `src/gl/duel.js` 일기토 시각표·글씨·소리 때맞춤, `src/gl/duelfield.js` 들판과 달려와 부딪히는 움직임, `src/gl/rider.js` 말과 말 탄 장수, `src/gl/weapon.js` 무기
 - 지도도 WebGL로 그립니다 (`src/gl/mapgl.js`). 땅·영토 그림은 한 번만 구워 그래픽 메모리에 올리고, 바다 물결·강·구름 그림자·안개·비·눈·바람·불타는 성·행군 먼지는 셰이더가 움직입니다. 다 끄면 가만히 있을 때 지도를 다시 그리지 않습니다.
 - 쌓인 눈·젖은 땅·언 강·계절 색은 땅 그림 위에서 셰이더가 칸마다의 상태를 읽어 바로 칠합니다 (`src/gl/ground.js`).
 - 땅(바다·해안·들·숲·구릉·산·강)과 영토 색, 성·관문도 2D 캔버스 없이 삼각형으로 바로 텍스처에 그립니다 (`src/gl/terrain.js`, `src/game/citysprite.js`). 글자와 장수 얼굴만 작은 그림으로 만들어 올립니다.

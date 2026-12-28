@@ -100,7 +100,7 @@ const tone = (v, k = 1, a = 1) => `rgba(${v.map((x) => Math.min(255, (x * k) | 0
 const mixc = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 function rngOf(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; }
 // 붓질: 점들을 부드럽게 잇고 끝으로 갈수록 가늘어지는 획
-function br(c, pts, w0, w1, col, mid = 1) {
+export function br(c, pts, w0, w1, col, mid = 1) {
   const P = [], N = pts.length - 1;
   for (let i = 0; i < N; i++) { const a = pts[i ? i - 1 : 0], b = pts[i], d = pts[i + 1], e = pts[Math.min(N, i + 2)]; for (let k = 0; k < 6; k++) { const t = k / 6, t2 = t * t, t3 = t2 * t, f = (j) => 0.5 * (2 * b[j] + (d[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * d[j] - e[j]) * t2 + (3 * b[j] - a[j] - 3 * d[j] + e[j]) * t3); P.push([f(0), f(1)]); } }
   P.push(pts[N]); const A = [], B = [], m = Math.max(w0, w1) * 0.5 * mid;
@@ -108,7 +108,7 @@ function br(c, pts, w0, w1, col, mid = 1) {
   c.fillStyle = col; c.beginPath(); A.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); for (let i = B.length - 1; i >= 0; i--) c.lineTo(B[i][0], B[i][1]); c.fill();
 }
 // 번진 얼룩: 아이폰 사파리는 캔버스 흐림(filter)이 없어서 번짐 색으로 만듦
-function blob(c, x, y, rx, ry, col, bl, rot = 0) {
+export function blob(c, x, y, rx, ry, col, bl, rot = 0) {
   const X = rx + bl * 1.5, Y = ry + bl * 1.5, g = c.createRadialGradient(0, 0, 0, 0, 0, 1), k = Math.max(0, 1 - (bl * 2.6) / Math.min(X, Y));
   const [, v, a] = col.match(/^rgba\((.*),([^,]*)\)$/), at = (q) => `rgba(${v},${a * q})`; g.addColorStop(0, col); g.addColorStop(k, col); g.addColorStop(k + (1 - k) * 0.35, at(0.72)); g.addColorStop(k + (1 - k) * 0.7, at(0.22)); g.addColorStop(1, at(0));
   c.save(); c.translate(x, y); c.rotate(rot); c.scale(X, Y); c.fillStyle = g; c.beginPath(); c.arc(0, 0, 1, 0, TAU); c.fill(); c.restore();
@@ -139,8 +139,11 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   const strand = (v, lo = 0.7, up = 0.9, a = 0.8) => tone(v, lo + R() * up, a), light = (v) => v[0] + v[1] + v[2] > 420;
   // 뒷머리 (긴 머리)
   const longHair = fem || L.hat === 'feather' || (st === 'euro' && L.hat !== 'knight' && h(29) < 0.45);
-  if (longHair) { path(() => { c.moveTo(X(-34), 70); c.bezierCurveTo(X(-54), 100, X(-50), 150, X(-46), fem ? 196 : 172); c.lineTo(X(46), fem ? 196 : 172); c.bezierCurveTo(X(50), 150, X(54), 100, X(34), 70); }, tone(hair0, 0.75), 1.2); for (const s of [-1, 1]) for (let i = 0; i < 26 * few; i++) { const t = R(); br(c, [[X(s * (32 + t * 8)), 84], [X(s * (38 + t * 12)), 120], [X(s * (34 + t * 13)), (fem ? 194 : 170) - R() * 8]], 1.4, 0.4, strand(hair0, 0.6, 1.1), 0.4); } }
-  // 어깨와 옷
+  if (longHair && cut) { // 말을 달릴 때는 뒤로 날리게
+    path(() => { c.moveTo(X(-22), 62); c.bezierCurveTo(X(-46), 74, X(-52), 104, X(-66), 126); c.bezierCurveTo(X(-76), 142, X(-88), 150, X(-98), 154); c.bezierCurveTo(X(-86), 160, X(-78), 160, X(-70), 158); c.bezierCurveTo(X(-74), 168, X(-80), 174, X(-88), 178); c.bezierCurveTo(X(-64), 178, X(-42), 166, X(-24), 146); c.lineTo(X(-10), 90); }, tone(hair0, 0.78), 1.4);
+    for (let i = 0; i < 46 * few; i++) { const t = R(), q = R(); br(c, [[X(-26 - t * 8), 78 + t * 10], [X(-38 - t * 13), 108 + q * 22], [X(-58 - t * 10), 134 + q * 20], [X(-78 - t * 12), 154 + q * 16]], 1.7, 0.3, strand(hair0, 0.55, 1.35), 0.6); }
+  } else if (longHair) { path(() => { c.moveTo(X(-34), 70); c.bezierCurveTo(X(-54), 100, X(-50), 150, X(-46), fem ? 196 : 172); c.lineTo(X(46), fem ? 196 : 172); c.bezierCurveTo(X(50), 150, X(54), 100, X(34), 70); }, tone(hair0, 0.75), 1.2); for (const s of [-1, 1]) for (let i = 0; i < 26 * few; i++) { const t = R(); br(c, [[X(s * (32 + t * 8)), 84], [X(s * (38 + t * 12)), 120], [X(s * (34 + t * 13)), (fem ? 194 : 170) - R() * 8]], 1.4, 0.4, strand(hair0, 0.6, 1.1), 0.4); } }
+  if (!cut) { // 어깨와 옷
   const sg = c.createLinearGradient(20, 170, 220, 230); sg.addColorStop(0, tone(robe, 1.3)); sg.addColorStop(0.6, tone(robe, 0.85)); sg.addColorStop(1, tone(robe, 0.45));
   c.beginPath(); c.moveTo(96, 166); c.bezierCurveTo(80, 182, 34, 184, 14, 214); c.lineTo(6, 250); c.lineTo(234, 250); c.lineTo(226, 214); c.bezierCurveTo(206, 184, 160, 182, 144, 166); c.closePath(); c.fillStyle = sg; c.fill(); c.save(); c.clip();
   if (metal && (L.hat === 'knight' || L.hat === 'spike')) { // 사슬 갑옷
@@ -161,6 +164,7 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   } else if (metal) { path(() => { c.moveTo(X(-34), 140); c.quadraticCurveTo(X(-40), 176, 78, 188); c.quadraticCurveTo(120, 206, 162, 188); c.quadraticCurveTo(X(40), 176, X(34), 140); c.quadraticCurveTo(120, 190, X(-34), 140); }, '#5d5b57'); }
   else if (st === 'euro') { path(() => { c.moveTo(92, 170); c.quadraticCurveTo(120, 188, 148, 170); c.lineTo(158, 180); c.quadraticCurveTo(120, 206, 82, 180); }, '#dcd2bc', 1.2); br(c, [[82, 181], [120, 201], [158, 181]], 2, 2, gold, 0); }
   else { br(c, [[90, 176], [120, 196], [150, 176]], 4, 4, gold2, 0); br(c, [[90, 175], [120, 194], [150, 175]], 2, 2, '#f0d08a', 0); if (st !== 'mideast') for (let i = 0; i < 9; i++) { const t = i / 8, u = 1 - t; c.beginPath(); c.arc(92 * u + 148 * t, 180 + Math.sin(t * Math.PI) * 14, 3, 0, TAU); c.fillStyle = i % 2 ? '#a8261c' : st === 'americas' ? '#3b9a8c' : '#e0b45a'; c.fill(); out(0.8); } }
+  }
   // 귀·얼굴
   if (!longHair) for (const s of [-1, 1]) { c.beginPath(); c.ellipse(X(s * 37), 119, 6, 13, s * 0.12, 0, TAU); c.fillStyle = tone(sk, s < 0 ? 0.95 : 0.68); c.fill(); br(c, [[X(s * 39), 108], [X(s * 43), 117], [X(s * 38), 131]], 1, 1.2, INK(0.7)); }
   const jx = 29 + jaw, cy = 168 + (h(30) - 0.5) * 5;
@@ -289,13 +293,17 @@ export const portraitCanvas = (g, ring = '#fff', px = 128) => face(g, ring, px) 
 // 화면 그림(<img>)용 이름표. 실제 그림은 gl/paint.js가 portraitImage로 받아 감
 export function portraitURL(g, ring = '#fff', big = false) { const s = `face:${g.name}|${g.pool || ''}|${ring || '#fff'}|${big ? 360 : 128}`; if (!who.has(s)) who.set(s, { g: { name: g.name, id: g.id, pool: g.pool, war: g.war, intel: g.intel }, ring: ring || '#fff', px: big ? 360 : 128 }); return s; }
 export const portraitImage = (s) => { const j = who.get(s); return j ? face(j.g, j.ring, j.px) : null; };
-// 일기토에 쓰는 큰 그림: 액자 없이 사람만, 나라 색 빛을 두르고 아래는 스르르 사라짐
-export function cutout(g, ring = '#ddd', px = 800) {
-  const mk = () => { const v = document.createElement('canvas'); v.width = v.height = px; return v; }, F = mk(), S = mk(), out = mk(), f = F.getContext('2d'), q = S.getContext('2d'), c = out.getContext('2d'), k = px / 248;
-  drawPortrait(f, px / 2, px / 2, px / 2, g, ring, true); // 화폭 240칸이 그림 248칸 가운데에
-  q.drawImage(F, 0, 0); q.globalCompositeOperation = 'source-in'; const [r0, g0, b0] = rgbOf(ring), w = (v) => Math.round(v + (255 - v) * 0.42); q.fillStyle = `rgb(${w(r0)},${w(g0)},${w(b0)})`; q.fillRect(0, 0, px, px);
-  c.shadowColor = 'rgba(0,0,0,.85)'; c.shadowBlur = 9 * k; c.shadowOffsetY = 2 * k; c.drawImage(S, 0, 0); c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
-  for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; c.drawImage(S, Math.cos(a) * 1.7 * k, Math.sin(a) * 1.7 * k); } c.drawImage(F, 0, 0);
-  c.globalCompositeOperation = 'destination-out'; const fd = c.createLinearGradient(0, 190 * k, 0, 238 * k); fd.addColorStop(0, 'rgba(0,0,0,0)'); fd.addColorStop(0.5, 'rgba(0,0,0,.5)'); fd.addColorStop(1, 'rgba(0,0,0,1)'); c.fillStyle = fd; c.fillRect(0, 190 * k, px, px);
-  F.width = S.width = 0; return out;
+// 말 탄 장수의 머리: 얼굴만 그린 다음 둥근 통에 감은 것처럼 돌려 비스듬히 앞(오른쪽)을 보게 함. 화폭 248칸 = px
+export function headCut(g, px = 420) {
+  const P = Math.round(px * 1.25), F = document.createElement('canvas'); F.width = F.height = P; const f = F.getContext('2d', { willReadFrequently: true }); drawPortrait(f, P / 2, P / 2, P / 2, g, '#fff', true);
+  const A = f.getImageData(0, 0, P, P).data, out = document.createElement('canvas'); out.width = out.height = px; const c = out.getContext('2d'), D = c.createImageData(px, px), B = D.data, u = 248 / px, R = 45, K0 = 0.33;
+  for (let j = 0; j < px; j++) {
+    const y = 10 + (j + 0.5) * u, t = Math.max(0, Math.min(1, (y - 30) / 54)), k = K0 * t * t * (3 - 2 * t), sy = Math.min(P - 2, Math.max(0, (j + 0.5) * P / px - 0.5)), y0 = sy | 0, fy = sy - y0;
+    for (let i = 0; i < px; i++) {
+      const v = (-4 + (i + 0.5) * u - 120) / R, w = v > -1 && v < 1 && k > 0.01 ? (1 - Math.sqrt(Math.max(0, 1 - 4 * k * (v - k)))) / (2 * k) : v, sx = Math.min(P - 2, Math.max(0, (w * R + 124) / u * P / px - 0.5)), x0 = sx | 0, fx = sx - x0, o = (y0 * P + x0) * 4, a = (1 - fx) * (1 - fy), b = fx * (1 - fy), d = (1 - fx) * fy, e = fx * fy, q = (j * px + i) * 4;
+      const a0 = A[o + 3] * a, a1 = A[o + 7] * b, a2 = A[o + P * 4 + 3] * d, a3 = A[o + P * 4 + 7] * e, al = a0 + a1 + a2 + a3; if (al < 1) continue;
+      for (let z = 0; z < 3; z++) B[q + z] = (A[o + z] * a0 + A[o + 4 + z] * a1 + A[o + P * 4 + z] * a2 + A[o + P * 4 + 4 + z] * a3) / al; B[q + 3] = al;
+    }
+  }
+  c.putImageData(D, 0, 0); F.width = 0; return out;
 }

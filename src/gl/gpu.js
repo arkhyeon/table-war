@@ -108,9 +108,10 @@ export class Gpu {
   }
   fxOn() { // 효과 붓으로 바꿈. 못 만들었으면 false
     this.fxMake(); const gl = this.gl, X = this.fx; if (X.bad) return false;
-    if (!X.u) { if (!gl.getProgramParameter(X.p, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.error(gl.getShaderInfoLog(X.f) || gl.getProgramInfoLog(X.p)); X.bad = true; return false; } X.u = {}; for (const k of ['res', 'dpr', 'time', 'sheet']) X.u[k] = gl.getUniformLocation(X.p, k); }
-    gl.useProgram(X.p); gl.uniform2f(X.u.res, this.vw, this.vh); gl.uniform1f(X.u.dpr, this.dpr); gl.uniform1f(X.u.time, this.now); gl.uniform1i(X.u.sheet, 6); return true;
+    if (!X.u) { if (!gl.getProgramParameter(X.p, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.error(gl.getShaderInfoLog(X.f) || gl.getProgramInfoLog(X.p)); X.bad = true; return false; } X.u = {}; for (const k of ['res', 'dpr', 'time', 'sheet', 'line']) X.u[k] = gl.getUniformLocation(X.p, k); }
+    gl.useProgram(X.p); gl.uniform2f(X.u.res, this.vw, this.vh); gl.uniform1f(X.u.dpr, this.dpr); gl.uniform1f(X.u.time, this.now); gl.uniform1i(X.u.sheet, 6); const l = this.line; gl.uniform4f(X.u.line, l ? l[0] : 0, l ? l[1] : 0, l ? l[2] : 0, l ? 1 : 0); return true;
   }
+  half(l) { this.flush(); this.line = l || null; } // 이제부터 효과 붓은 선 [방향 x, y, 거리]의 앞쪽만 그림 (null이면 다 그림)
   // 따로 굽는 큰 그림판(일기토의 두 장수와 무기): key가 바뀌면 다시 구움
   sheet(key, w, h, draw) {
     if (this.sheetKey === key) return; const gl = this.gl; this.sheetKey = key;
@@ -175,7 +176,7 @@ export class Gpu {
   }
   begin(w, h, dpr, t) {
     const gl = this.gl, W = Math.round(w * dpr), H = Math.round(h * dpr); if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; }
-    gl.viewport(0, 0, W, H); gl.uniform2f(this.u.res, w, h); gl.uniform1f(this.u.dpr, dpr); gl.uniform1f(this.u.time, t); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); this.n = 0; this.calls = 0; this.total = 0; this.redo = false; this.dpr = dpr; this.vw = w; this.vh = h; this.now = t; this.alt = false;
+    gl.viewport(0, 0, W, H); gl.uniform2f(this.u.res, w, h); gl.uniform1f(this.u.dpr, dpr); gl.uniform1f(this.u.time, t); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); this.n = 0; this.calls = 0; this.total = 0; this.redo = false; this.dpr = dpr; this.vw = w; this.vh = h; this.now = t; this.alt = false; this.line = null;
   }
   // 하나 더하기. M: 행렬, C: 잘림 [x0,y0,x1,y1,둥글기] 또는 null
   add(M, x, y, w, h, mode, col, al, o, C, gray) {

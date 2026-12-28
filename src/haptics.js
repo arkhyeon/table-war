@@ -7,5 +7,5 @@ export const buzz = (pattern) => {
   try { navigator.vibrate(pattern); } catch { /* 진동 못 해도 그만 */ }
 };
 // 쓰는 곳: 성을 얻음(짧게 두 번) · 잃음(길게 두 번) · 적이 내 성을 노림(한 번)
-// 타격: 스침 · 맞음 · 회심 · 마지막 일격
-export const BUZZ = { gain: [60, 50, 60], lose: [220, 90, 220], threat: [120], tick: [14], hit: [28], crit: [46, 34, 70], ko: [30, 60, 150] };
+// 타격: 스침 · 맞음 · 회심 · 마지막 일격 · 다그닥(달려드는 말)
+export const BUZZ = { gain: [60, 50, 60], lose: [220, 90, 220], threat: [120], tick: [14], hit: [28], crit: [46, 34, 70], ko: [30, 60, 150], hoof: [8, 60, 8, 76, 10] };

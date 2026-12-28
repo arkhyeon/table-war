@@ -2603,7 +2603,7 @@ ${what}
               </div>
             ) : null;
           })()}
-          {duel && <DuelView d={duel} game={game} pid={pid} onSkip={(rest) => { if (rest) { skipDuel.current?.(rest); return; } setDuel(null); skipDuel.current?.(); }} />}
+          {duel && <DuelView d={duel} game={game} grid={grid} pid={pid} onSkip={(rest) => { if (rest) { skipDuel.current?.(rest); return; } setDuel(null); skipDuel.current?.(); }} />}
           {cutin && (() => {
             const [gname, tname] = cutin.text.split(' 「');
             const gg = Object.values(game.generals).find((x) => x.name === gname);
