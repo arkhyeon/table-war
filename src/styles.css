@@ -76,6 +76,7 @@ h1, h2, h3, h4 { margin: 0 0 8px; }
 .nation-item { width: 100%; text-align: left; margin-bottom: 4px; display: flex; justify-content: space-between; }
 .nation-item.sel { border-color: var(--accent); background: #3a3426; }
 .nation-item { gap: 8px; align-items: baseline; } .nation-item > small { flex: 0 0 auto; white-space: nowrap; } .nation-item > span { min-width: 0; }
+.ni-ruler { display: block; white-space: nowrap; line-height: 1.4; }
 
 /* 게임 화면 */
 .game { display: grid; grid-template-rows: auto 1fr; height: 100%; }
@@ -708,6 +709,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .start-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--panel); backdrop-filter: none; -webkit-backdrop-filter: none; }
   .start-bar .start-sel { grid-column: 1 / -1; flex: none; margin: 0 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
   .start-bar { grid-template-columns: auto minmax(0, 1fr); }
+  .setup.at-new { padding-bottom: 0; } .start-bar { margin: 14px -24px 0; padding: 10px 24px; border-width: 1px 0 0; border-radius: 16px 16px 0 0; } /* 화면 맨 아래에 꼭 붙임 (막대 밑으로 목록이 비쳐 보이던 것) */
+  .setup-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; } .setup-opts > .so-diff { grid-column: 1 / -1; }
   .start-bar button.primary { grid-column: 2; grid-row: 2; padding: 12px; font-size: 16px; white-space: nowrap; }
   .start-bar button:not(.primary) { grid-column: 1; grid-row: 2; font-size: 12.5px; padding: 8px 10px; white-space: nowrap; min-width: 0; }
 }
@@ -751,7 +754,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 }
 /* ── 성 작업 버튼 + 작업 창 ── */
 .act-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
-.act-tile { grid-column: span 2; } .act-grid.five .act-tile.half { grid-column: span 3; }
+.act-tile { grid-column: span 3; } .act-grid.fog .act-tile { grid-column: span 2; } .act-grid.fog .act-tile.half { grid-column: span 3; }
 .act-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 9px; border-radius: 12px; background: var(--panel2, #1f2329); border: 1px solid var(--line); text-align: left; min-width: 0; font-size: 13px; font-weight: 700; }
 .act-tile span { white-space: nowrap; }
 .act-tile small { font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -888,7 +891,7 @@ button { touch-action: manipulation; }
   .h14 .h14-top { padding: 3px 3px 3px 8px; }
   .h14-top .tb-stats .pill { font-size: 12.5px; padding: 4px 5px; } .h14-top .tb-stats .pill small { font-size: 11.5px; } .h14-top .tb-stats { gap: 2px; mask-image: none; -webkit-mask-image: none; }
   /* 나라가 커져 금·병량 자릿수가 늘면 칸을 조금 좁힘 (성 수가 화면 밖으로 잘리지 않게) */
-  .h14-top .tb-stats.tight .pill { padding: 4px 3px; font-size: 12px; gap: 2px; } .h14-top .tb-stats.tight .pill small { font-size: 11px; } .h14-top .tb-stats.tight2 .tb-wic { display: none; }
+  .h14-top .tb-stats.tight .pill { padding: 4px 3px; font-size: 12px; gap: 2px; } .h14-top .tb-stats.tight .pill small { font-size: 11px; } .h14-top .tb-stats.tight2 .tb-wic { display: none; } .h14-top .tb-stats.tight3 .pill small { display: none; }
   .h14-top .tb-nation { max-width: 56px; }
   .h14-top .tb-more { width: 38px; height: 38px; font-size: 20px; }
   .h14-top.more-open .tb-btns { display: grid; grid-template-columns: 1fr 1fr; width: min(340px, calc(100vw - 12px)); gap: 6px; padding: 8px; }
@@ -918,6 +921,7 @@ button { touch-action: manipulation; }
 @media (pointer: coarse) and (max-height: 500px) {
   .map-ctrl .zoom-btn { display: none; }
   .end-turn-box .lbl-long { display: none; } .end-turn-box button { white-space: nowrap; }
+  .tb-year, .tb-wtx, .tb-total, .tb-units, .tb-stats .lbl-long { display: none; } .stat-tiles b { font-size: 13.5px; } .qa { font-size: 12.5px; letter-spacing: -0.03em; padding: 7px 8px; }
 }
 @media (max-width: 760px) { .install-card { padding-right: 48px; } .install-card .install-x { top: 0; right: 0; min-width: 44px; min-height: 40px; } }
 @media (max-width: 760px) { .cutin { padding: 8px 14px; max-width: calc(100% - 16px); width: max-content; } .cutin b { font-size: 19px; white-space: nowrap; } }
@@ -1230,4 +1234,4 @@ body:has(.cp-bg) .rg-hud .rg-card, body:has(.cp-bg) .h14-todo { display: none; }
 .dip-note { margin-top: 6px; font-size: 13px; line-height: 1.5; color: #ffb29e; }
 /* 난세: 결전 앞당기기 */
 .rg-early { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; border: 1px solid #ffcf5a77; background: #ffcf5a14; } .rg-early span { display: flex; flex-direction: column; gap: 3px; } .rg-early b { font-size: 15px; color: #ffdf9a; } .rg-early small { font-size: 13px; line-height: 1.5; } .rg-early button { min-height: 44px; }
-@media (max-width: 374px) { .unit-hint .uh-lb { display: none; } }
+@media (max-width: 374px) { .unit-hint .uh-lb { display: none; } .setup-opts { font-size: 13px; gap: 0 4px; } .nation-item { padding-left: 10px; padding-right: 10px; gap: 4px; } .nation-item > small { font-size: 11.5px; } }

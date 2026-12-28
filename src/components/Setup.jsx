@@ -138,7 +138,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   const li = last && describe(last.d, true), medals = Object.keys(achieved).length;
 
   return (
-    <div className={'setup' + (view === 'home' ? ' at-home' : '')}>
+    <div className={'setup' + (view === 'home' ? ' at-home' : view === 'new' ? ' at-new' : '')}>
       {starting && (
         <div className="boot-loading">
           <div className="spinner" />
@@ -224,7 +224,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
           <button onClick={() => setSeed(randomSeed())}>🎲 랜덤</button>
             </>
           )}
-          <span style={{ marginLeft: 12 }} title="지역을 얼마나 잘게 나눌지. 잘게 할수록 지역·나라 영토가 많아지고 한 판이 길어집니다.">🧩 지역 크기</span>
+          <span style={{ marginLeft: scn.procedural ? 12 : 0 }} title="지역을 얼마나 잘게 나눌지. 잘게 할수록 지역·나라 영토가 많아지고 한 판이 길어집니다.">🧩 지역 크기</span>
           <select value={detail} onChange={(e) => setDetail(e.target.value)}>
             {Object.entries(MAP_DETAIL).map(([k, v]) => (
               <option key={k} value={k}>
@@ -264,7 +264,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
               <input type="checkbox" checked={vibe} onChange={(e) => { setPref('vibe', e.target.checked); setVibe(e.target.checked); }} /> 📳 진동
             </label>
           )}
-          <label title="쉬움: 내 수입·처음 병력이 늘고 18순 동안 먼저 쳐들어오지 않으며 적이 약함 · 어려움: 적의 수입·처음 병력 +20%">
+          <label className="so-diff" title="쉬움: 내 수입·처음 병력이 늘고 18순 동안 먼저 쳐들어오지 않으며 적이 약함 · 어려움: 적의 수입·처음 병력 +20%">
             🎚️ 난이도{' '}
             <select value={rules.difficulty} onChange={(e) => setRules({ ...rules0, difficulty: e.target.value })}>
               <option value="easy">쉬움</option>
@@ -307,7 +307,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
                   <span>
                     <span className="chip" style={{ background: n.color }} />
                     <EditableName value={nameOf(n)} onSave={(t) => setNames({ ...names, [n.id]: t })} />
-                    {ruler && ruler.name !== nameOf(n) && <small className="muted"> {ruler.name}</small>}
+                    {ruler && ruler.name !== nameOf(n) && <small className="muted ni-ruler">{ruler.name}</small>}
                   </span>
                   <small className="muted" title="실제 게임(육각 지도)에서 이 나라가 갖고 시작하는 성 수 (관문 제외)">
                     {CIVS[n.civ]?.name} · {castlesOf(n.id) === null ? '성 …' : `🏯 ${castlesOf(n.id)}성`}

@@ -1762,6 +1762,8 @@ export function endTurn14(s, grid) {
 export const draftCost = (c, s) => (s && hasPolicy(s, c.owner, 'conscript') ? 9 : 10) * (1 + (s ? rm(s, c.owner, 'draft') : 0));
 export const draftLeft14 = (s, c) => Math.max(0, Math.floor(((c.pop || 0) - 1) * 1000 / 1000) * 1000);
 export const draftMax14 = (s, c) => Math.max(0, Math.min(Math.floor(s.nations[c.owner].gold / draftCost(c, s) / 1000) * 1000, draftLeft14(s, c)));
+// 징병 창에 처음 놓이는 수와 할 일이 권하는 수: 금의 절반까지, 성에 들어갈 자리만큼 (예전엔 늘 최대라 한 번 누르면 금이 바닥났음)
+export const draftSoft = (s, c) => Math.max(0, Math.floor(Math.min(draftMax14(s, c), roomOf(c, s), Math.max(1000, (s.nations[c.owner].gold * 0.5) / draftCost(c, s))) / 1000) * 1000);
 // 지난번처럼 징병: 직접 징병한 성과 인원을 순마다 묶어 기억해 두고, 다음에 한 번에 되풀이
 export function noteDraft(s, castleId, amt) {
   const n = s.nations[s.playerId];

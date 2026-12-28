@@ -19,7 +19,7 @@ export function ensureTraits(s) {
 }
 import { fmtTroops, fmtGold } from './format.js';
 import { POOLS, randomStats, fairTarget, gradeScore } from './generals.js';
-import { EXTRA, FREE_NAMES, RULERS } from './hex14roster.js';
+import { EXTRA, FREE_NAMES, RULERS, homesOf, fitsNation } from './hex14roster.js';
 import { log, districtTiles, landShare, enemy } from './hex14.js';
 import { hasPolicy, policyKeep } from './hex14policy.js';
 import { bl, topOf, foodMake, marketGold } from './hex14build.js';
@@ -74,8 +74,8 @@ export function initGov(s, rng) {
     const list = [...(POOLS[pool] || []), ...(EXTRA[pool] || [])].filter((d) => !used.has(d.name));
     for (const d of list) {
       // 도시 하나당 받은 장수가 가장 적은 나라에게 (자리가 남은 나라만)
-      const open = members.filter((x) => x.got < x.room);
-      if (!open.length) break;
+      const room = members.filter((x) => x.got < x.room), open = room.filter((x) => fitsNation(s, d.name, x.n.id));
+      if (!room.length) break; if (!open.length) continue;
       const m = open.reduce((a, b) => (b.got / b.mine.length < a.got / a.mine.length ? b : a));
       used.add(d.name);
       const id = `x_${m.n.id}_${m.k}`;
@@ -86,7 +86,7 @@ export function initGov(s, rng) {
     }
   }
   // 재야 장수: 각 나라 출신 인재 몇 명을 아무 도시에나
-  const pool = [...new Set(s.nations.flatMap((n) => n.pools || []))].flatMap((k) => [...(POOLS[k] || []), ...(EXTRA[k] || [])]).concat(POOLS.tk_free || [], EXTRA.tk_free || []).filter((x) => !used.has(x.name));
+  const pool = [...new Set(s.nations.flatMap((n) => n.pools || []))].flatMap((k) => [...(POOLS[k] || []), ...(EXTRA[k] || [])]).concat(POOLS.tk_free || [], EXTRA.tk_free || []).filter((x) => !used.has(x.name) && !homesOf(s, x.name).length);
   const cities = s.castles.filter((c) => c.kind !== 'pass');
   for (let i = 0; i < Math.min(pool.length, Math.round(cities.length / 3)); i++) {
     const d = pool.splice(Math.floor(rng() * pool.length), 1)[0];
@@ -642,7 +642,7 @@ function people(s, rng) {
   // 인재 우대를 펼친 나라에는 소문을 듣고 재야가 찾아옴
   const seek = s.nations.filter((n) => n.alive && !n.horde && hasPolicy(s, n.id, 'talent') && rng() < 0.12).map((n) => cities.filter((c) => c.owner === n.id)).filter((l) => l.length);
   for (const near of [...(rng() < 0.25 ? [cities] : []), ...seek]) {
-    const pool = [...new Set(s.nations.flatMap((n) => n.pools || []))].flatMap((k) => [...(POOLS[k] || []), ...(EXTRA[k] || [])]).concat(POOLS.tk_free || [], EXTRA.tk_free || []).filter((x) => !used.has(x.name));
+    const pool = [...new Set(s.nations.flatMap((n) => n.pools || []))].flatMap((k) => [...(POOLS[k] || []), ...(EXTRA[k] || [])]).concat(POOLS.tk_free || [], EXTRA.tk_free || []).filter((x) => !used.has(x.name) && !homesOf(s, x.name).length);
     if (pool.length) {
       const c = rng.pick(near), who = rng.pick(pool); used.add(who.name);
       addFree(s, who, c, `f${s.turn}_${Math.floor(rng() * 1e6)}`, rng.shuffle ? rng : undefined);

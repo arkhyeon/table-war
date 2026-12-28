@@ -108,7 +108,7 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
   );
   return (
     <CModal open={open} title={<>⚔️ {castle.name} 출진</>} onClose={onClose} foot={foot}>
-      <div className="so-head"><span>함께 나갈 장수 <b className="hl">{ids.length}</b>/3명</span><button className="xs" title="맡은 일이 없는 장수 가운데 무력·통솔이 높은 3명 (성을 지킬 병력은 남김)" onClick={() => { const g = best(3); setTop(g); pick(g); }}>강한 {Math.min(3, gens.length)}명</button></div>
+      <div className="so-head"><span>함께 나갈 장수 <b className="hl">{ids.length}</b>/3명</span>{gens.length > 1 && <button className="xs" title="맡은 일이 없는 장수 가운데 무력·통솔이 높은 3명 (성을 지킬 병력은 남김)" onClick={() => { const g = best(3); setTop(g); pick(g); }}>강한 {Math.min(3, gens.length)}명</button>}</div>
       {[...gens].sort((a, b) => top.includes(b.id) - top.includes(a.id)).map((g) => (
         <label key={g.id} className={'pick-row' + (ids.includes(g.id) ? ' on' : '')}>
           <input type="checkbox" checked={ids.includes(g.id)} onChange={(e) => {

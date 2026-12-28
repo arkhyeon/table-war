@@ -254,20 +254,20 @@ export class MapGL {
   // ── 작은 그림·글자: 한 그림판에 모아 담음 ──
   spot(key, w, h, paint) {
     let e = this.atl.get(key); if (e) return e; w = Math.min(500, Math.ceil(w)); h = Math.min(500, Math.ceil(h));
-    if (this.ax + w + 1 > B) { this.ax = 0; this.ay += this.ah + 1; this.ah = 0; } if (this.ay + h + 1 > B) { this.flush(); this.clearAtlas(); }
+    if (this.ax + w + 2 > B) { this.ax = 0; this.ay += this.ah + 2; this.ah = 0; } if (this.ay + h + 2 > B) { this.flush(); this.clearAtlas(); }
     sx.setTransform(1, 0, 0, 1, 0, 0); sx.clearRect(0, 0, w + 1, h + 1); paint(sx, w, h); const gl = this.gl; gl.activeTexture(gl.TEXTURE0); gl.texSubImage2D(gl.TEXTURE_2D, 0, this.ax, this.ay, gl.RGBA, gl.UNSIGNED_BYTE, sx.getImageData(0, 0, w + 1, h + 1));
-    e = { u0: this.ax / B, v0: this.ay / B, u1: (this.ax + w) / B, v1: (this.ay + h) / B, w, h }; this.ax += w + 1; this.ah = Math.max(this.ah, h); this.atl.set(key, e); return e;
+    e = { u0: this.ax / B, v0: this.ay / B, u1: (this.ax + w) / B, v1: (this.ay + h) / B, w, h }; this.ax += w + 2; this.ah = Math.max(this.ah, h); this.atl.set(key, e); return e;
   }
   // 붓질 함수를 그림판에 바로 그림 (성·관문): 화면에 나올 크기 그대로라 확대해도 또렷함. paint는 0~U 자리에 그림
   drawSprite(key, U, paint, x, y, w) {
     const q = Math.max(8, Math.min(480, Math.ceil(2 ** (Math.ceil(Math.log2(w * this.m[0]) * 4) / 4)))), id = `g${key}|${q}`; let e = this.atl.get(id);
-    if (!e) { if (this.ax + q + 1 > B) { this.ax = 0; this.ay += this.ah + 1; this.ah = 0; } if (this.ay + q + 1 > B) { this.flush(); this.clearAtlas(); } const X = this.ax, Y = this.ay, k = q / U; this.into({ t: this.at }, [[X, Y, q, q]], (px, py, a, b, S) => { this.m = [k, 0, 0, -k, X - px, S - Y + py]; this.exact = true; this.globalAlpha = 1; this.dash = []; this.lineCap = 'butt'; paint(this, U); this.exact = false; }); e = { u0: X / B, v0: Y / B, u1: (X + q) / B, v1: (Y + q) / B }; this.ax += q + 1; this.ah = Math.max(this.ah, q); this.atl.set(id, e); }
+    if (!e) { if (this.ax + q + 2 > B) { this.ax = 0; this.ay += this.ah + 2; this.ah = 0; } if (this.ay + q + 2 > B) { this.flush(); this.clearAtlas(); } const X = this.ax, Y = this.ay, k = q / U; this.into({ t: this.at }, [[X, Y, q, q]], (px, py, a, b, S) => { this.m = [k, 0, 0, -k, X - px, S - Y + py]; this.exact = true; this.globalAlpha = 1; this.dash = []; this.lineCap = 'butt'; paint(this, U); this.exact = false; }); e = { u0: X / B, v0: Y / B, u1: (X + q) / B, v1: (Y + q) / B }; this.ax += q + 2; this.ah = Math.max(this.ah, q); this.atl.set(id, e); }
     { const i = 0.75 / B, d = (0.75 / q) * w; this.quad(x + d, y + d, w - d * 2, w - d * 2, e.u0 + i, e.v0 + i, e.u1 - i, e.v1 - i, [255, 255, 255, 1], this.globalAlpha, 1); } // 가장자리 한 점은 빼고: 판에서 옆 그림이 새어 나와 실선이 보였음
   }
   drawImage(img, x, y, w, h) { // 성·얼굴: 화면에 나올 크기로 줄여 담아 또렷하게
     const px = w * this.m[0], q = Math.max(8, Math.min(img.width * 1.5, 480, Math.ceil(2 ** (Math.ceil(Math.log2(px) * 4) / 4)))); let id = this.srcId.get(img); if (!id) this.srcId.set(img, (id = ++this.ids));
     const e = this.spot(`i${id}|${Math.round(q)}`, q, (q * h) / w, (c, W, H) => { c.imageSmoothingQuality = 'high'; let s = img, sw = img.width, sh = img.height; if (sw > W * 2.2) { const t = document.createElement('canvas'); t.width = W * 2; t.height = H * 2; const tc = t.getContext('2d'); tc.imageSmoothingQuality = 'high'; tc.drawImage(img, 0, 0, W * 2, H * 2); s = t; sw = W * 2; sh = H * 2; } c.drawImage(s, 0, 0, sw, sh, 0, 0, W, H); });
-    this.quad(x, y, w, h, e.u0, e.v0, e.u1, e.v1, [255, 255, 255, 1], this.globalAlpha, 1);
+    { const i = 0.5 / B; this.quad(x, y, w, h, e.u0 + i, e.v0 + i, e.u1 - i, e.v1 - i, [255, 255, 255, 1], this.globalAlpha, 1); }
   }
   measureText(t) { return { width: textWidth(this.font, t) }; }
   fillText(t, x, y) { this.text(t, x, y, 0); }
@@ -280,7 +280,7 @@ export class MapGL {
     for (const g of G) {
       const a = adv(f, g), ic = iconOf(g), lit = ic && Math.max(c[0], c[1], c[2]) > 95; if (g !== ' ' && !(ic && lw)) {
         const put = (LW, cc) => { const e = this.spot(`${f.k}|${S}|${LW}|${g}`, Math.ceil(a * S) + pad * 2 + 2, H, (cx) => { if (ic) { const z = Math.round(S * ICON_W * 0.94); drawIcon(cx, ic, pad, Math.max(0, up - S * 0.36 - z / 2), z, LW); return; } cx.font = `${f.w} ${S}px ${f.fam}`; cx.textBaseline = 'alphabetic'; cx.textAlign = 'left'; if (LW) { cx.lineJoin = 'round'; cx.lineWidth = LW; cx.strokeStyle = '#fff'; cx.strokeText(g, pad, up); } else { cx.fillStyle = '#fff'; cx.fillText(g, pad, up); } });
-          this.quad(x - pad * r, y - up * r, e.w * r, e.h * r, e.u0, e.v0, e.u1, e.v1, cc, this.globalAlpha, 1); };
+          const i = 1 / B; this.quad(x - (pad - 1) * r, y - (up - 1) * r, (e.w - 2) * r, (e.h - 2) * r, e.u0 + i, e.v0 + i, e.u1 - i, e.v1 - i, cc, this.globalAlpha, 1); }; // 둘레 한 점(빈칸)은 빼고: 옆 그림이 새어 이름표 위에 가는 선이 보였음
         if (lit) put(3.5, [26, 17, 9, c[3] * 0.9]); // 땅 위에서도 또렷하게 어두운 테두리
         put(ic ? 0 : LW, ic ? iconTint(c) : c);
       }

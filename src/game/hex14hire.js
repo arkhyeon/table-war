@@ -1,6 +1,6 @@
 // ───────── 새로 찾아오는 인재: 카드(빈객·삼고초려)와 사건이 함께 씀 ─────────
 import { POOLS } from './generals.js';
-import { EXTRA } from './hex14roster.js';
+import { EXTRA, fitsNation } from './hex14roster.js';
 
 const NAMES = ['백운', '조휘', '서린', '곽진', '윤회', '장헌', '유경', '한서', '석륜', '문태', '노엄', '진무', '하송', '위강', '방욱', '채연', '마균', '두원', '소하진', '황보연', '사마운', '공손학', '제갈현', '하후경', '맹달수', '전위청', '고정', '여산', '강무', '신평'];
 const MILT = ['맹장', '돌격', '기마', '공성', '무쌍', '신속', '천기', '보좌'], CIVT = ['책략', '화공', '의술', '수성', '매복', '정치', '인덕', '건축'];
@@ -8,7 +8,7 @@ const any = (rng, L) => L[Math.floor(rng() * L.length)];
 
 // 이름: 그 나라 문화권에서 아직 안 나온 사람 → 이 판에 있는 다른 문화권 → 지어낸 이름
 export function freshName(s, nid, rng) {
-  const used = new Set(Object.values(s.generals).map((g) => g.name)), of = (ks) => ks.flatMap((k) => [...(POOLS[k] || []), ...(EXTRA[k] || [])]).filter((d) => !used.has(d.name));
+  const used = new Set(Object.values(s.generals).map((g) => g.name)), of = (ks) => ks.flatMap((k) => [...(POOLS[k] || []), ...(EXTRA[k] || [])]).filter((d) => !used.has(d.name) && fitsNation(s, d.name, nid));
   const own = s.nations[nid].pools || [], tk = own.some((k) => k.startsWith('tk'));
   const L = [own, tk ? ['tk_free'] : [], [...new Set(s.nations.flatMap((n) => n.pools || []))]].map(of).find((l) => l.length);
   if (L) { const d = any(rng, L); return { name: d.name, pool: d.pool }; }
