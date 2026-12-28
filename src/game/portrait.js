@@ -226,7 +226,7 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   function drawHat() {
     const H = L.hat;
     if (H === 'helmet' || H === 'pheasant') {
-      if (H === 'pheasant') for (const s of [-1, 1]) { const pt = [[120 + s * 12, 48], [120 + s * 34, 24], [120 + s * 62, 26], [120 + s * 80, 66]]; br(c, pt, 3, 6, '#7a3a18', 0.3); br(c, pt, 1, 2, '#e0a64c', 0.3); }
+      if (H === 'pheasant' && !cut) for (const s of [-1, 1]) { const pt = [[120 + s * 12, 48], [120 + s * 34, 24], [120 + s * 62, 26], [120 + s * 80, 66]]; br(c, pt, 3, 6, '#7a3a18', 0.3); br(c, pt, 1, 2, '#e0a64c', 0.3); }
       else { br(c, [[120, 38], [122, 30], [132, 26]], 3, 1, gold2); for (let i = 0; i < 40 * few; i++) br(c, [[122, 32], [136 + R() * 8, 25 + R() * 8], [146 + R() * 16, 38 + R() * 22]], 1.7, 0.3, `rgba(${(150 + R() * 60) | 0},34,26,.75)`, 0.4); }
       for (const s of [-1, 1]) { path(() => { c.moveTo(X(s * 36), 84); c.quadraticCurveTo(X(s * 50), 108, X(s * 52), 140); c.lineTo(X(s * 39), 150); c.quadraticCurveTo(X(s * 42), 118, X(s * 34), 94); }, tone(hc, s < 0 ? 0.95 : 0.5)); for (let k = 0; k < 4; k++) br(c, [[X(s * (37 + k * 1.2)), 100 + k * 12], [X(s * (46 + k * 1.7)), 98 + k * 12]], 1, 1, gold2, 0); }
       path(() => { c.moveTo(X(-41), 90); c.bezierCurveTo(X(-42), 52, X(-18), 36, 120, 34); c.bezierCurveTo(X(18), 36, X(42), 52, X(41), 90); c.quadraticCurveTo(120, 76, X(-41), 90); }, cloth(hc, 1.6, 0.45));

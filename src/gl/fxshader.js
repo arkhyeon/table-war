@@ -2,7 +2,7 @@
 export const FX_FS = `#version 300 es
 precision highp float;
 in vec2 p; in vec2 sc; flat in vec4 vrect; flat in vec4 vuv; flat in vec4 vrad; flat in vec4 vprm; flat in vec4 vclip; flat in vec4 vcol; flat in vec4 vcol2; flat in vec4 vtrs;
-uniform sampler2D sheet; uniform float dpr; uniform float time; uniform vec4 line; out vec4 o; // line: 화면을 가르는 선(방향 xy·거리·켬). 그 한쪽만 그림
+uniform sampler2D sheet,back; uniform float dpr; uniform float time; uniform vec4 line; out vec4 o; // line: 화면을 가르는 선(방향 xy·거리·켬). 그 한쪽만 그림
 float hash(vec2 v){ vec3 k=fract(vec3(v.xyx)*.1031); k+=dot(k,k.yzx+33.33); return fract((k.x+k.y)*k.z); }
 float nz(vec2 v){ vec2 i=floor(v),f=fract(v); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
 const float T=6.2831853;
@@ -37,24 +37,30 @@ void main(){
     float s=clamp(.5+d/px,0.,1.),lt=smoothstep(.0,.9,-q.y*.6-q.x*.4+.4); vec3 k=mix(vcol.rgb,vcol2.rgb,lt); k=mix(k*.35,k,smoothstep(.4,min(1.8,min(h.x,h.y)*.16),d)); c=vec4(k*s,s)*al;
   } else if(m<26.5){ // 날 끝 반짝임(네 갈래)
     float g=pow(max(0.,1.-abs(q.x)),2.6)*exp(-abs(q.y)*24.)+pow(max(0.,1.-abs(q.y)),2.6)*exp(-abs(q.x)*24.)+pow(max(0.,1.-r),5.)*.9; c=vec4(mix(vcol.rgb,vec3(1.),min(1.,g*.8))*g,0.)*al;
-  } else if(m>30.5){ // 펄럭이는 천·꼬리·갈기: 구운 그림(+x로 흐름)을 물결치게. rad 물결 크기·물결 수·때·처짐, tex 네모를 키운 배율, sf 주름 그늘, bw 물들임
-    float t=clamp(q.x*.5+.5,0.,1.),w=t*(.35+.65*t),th=vrad.y*t-vrad.z,y=q.y*tx-vrad.x*w*sin(th)-vrad.w*t*t; vec4 s=texture(sheet,mix(vuv.xy,vuv.zw,vec2(t,clamp(y*.5+.5,0.,1.))))*step(abs(y),1.)*step(abs(q.x),1.);
-    s.rgb*=1.+sf*.34*w*cos(th+.5); s.rgb=min(mix(s.rgb,vcol.rgb*s.a,bw),vec3(s.a)); if(vcol2.a>0.) s.rgb+=vcol2.rgb*vcol2.a*s.a; c=s*al;
-  } else if(m>29.5){ // 일기토 들판. uv 지평선(가운데서 px)·흐른 거리·하얗게(+)/검게(-)·빠르기, rad 지평선 빛 rgb·어둡게, col 하늘, col2 땅, bw 말이 달리는 줄까지(px), tex 산 높이(px), sf 씨앗+땅 종류(0 풀 .25 모래 .5 눈 .75 물가)
-    float y=p.y-vuv.x,L=bw,sd=floor(sf),kd=fract(sf); vec3 b;
+  } else if(m>30.5){ // 작은 판에 그려 둔 바탕을 화면 가득 늘려 깖
+    c=texture(back,vec2(q.x*.5+.5,.5-q.y*.5))*al;
+  } else if(m>29.5){ // 일기토 들판: 낮게 걸린 해를 등진 산 능선과 먼지 낀 땅. uv 지평선(가운데서 px)·흐른 거리·번쩍(+)/핏빛(-)·빠르기, rad 지평선 빛 rgb·어둡게, col 하늘 꼭대기, col2 땅·해 세기, bw 지평선에서 말이 달리는 줄까지(px), tex 산 높이(px), sf 씨앗+땅 종류(0 풀 .25 모래 .5 눈 .75 물가)
+    float y=p.y-vuv.x,L=bw,sd=floor(sf),kd=fract(sf),su=vcol2.a; vec3 G=vrad.rgb,S=vcol.rgb,b; vec2 sv=vec2(p.x,y+L*.66); float sr=length(sv),R=L*.44,ds=smoothstep(R+1.5*px,R-1.5*px,sr);
     if(y<0.){
-      float u=min(-y/(L*3.6),1.); b=mix(vrad.rgb,vcol.rgb,pow(u,.62)); b=mix(b,vcol.rgb*.62,smoothstep(.55,1.6,-y/(L*3.6))); vec2 z=vec2((p.x+vuv.y*.03)*.0046+sd,y*.0165); float n=nz(z)*.55+nz(z*2.3)*.3+nz(z*5.1)*.15;
-      { float cd=smoothstep(.50,.74,n),li=smoothstep(.02,-.10,nz(z+vec2(.05,.13))*.55+nz(z*2.3+vec2(.12,.3))*.3-n*.86); b=mix(b,mix(mix(vcol.rgb,vrad.rgb,.55)*.92,vrad.rgb*1.06+.06,clamp(li+.35,0.,1.)),cd*(.45+.4*u)); } b+=vec3(1.,.74,.40)*exp(-length(vec2((p.x-tx*.9)*.62,y+tx*.55))/(tx*1.05))*.52;
-      float x1=(p.x+vuv.y*.07)*.0066+sd*3.,h1=tx*(.30+.75*nz(vec2(x1,2.))+.28*nz(vec2(x1*3.1,5.))+.09*nz(vec2(x1*9.,8.))),x2=(p.x+vuv.y*.13)*.010+sd*7.,h2=tx*(.10+.52*nz(vec2(x2,3.))+.16*nz(vec2(x2*3.7,6.))+.07*nz(vec2(x2*13.,9.)));
-      vec3 M1=mix(vcol.rgb,vrad.rgb,.45)*.74,M2=mix(vcol2.rgb,vcol.rgb,.45)*.62; b=mix(b,mix(M1,vrad.rgb*.92,smoothstep(h1,0.,-y)*.55),clamp(.5+(h1+y)/px*.7,0.,1.)); b=mix(b,mix(M2,vrad.rgb*.80,smoothstep(h2,0.,-y)*.38),clamp(.5+(h2+y)/px*.7,0.,1.));
+      float u=clamp(-y/(L*4.4),0.,1.); vec3 mi=mix(G,S,.5)*vec3(1.,.88,.84); b=mix(G,mi,smoothstep(0.,.32,u)); b=mix(b,S,smoothstep(.14,.80,u)); b*=1.-.30*smoothstep(.6,1.,u);
+      b+=G*su*(.50*exp(-sr/(L*.95))+.26*exp(-sr/(L*2.8))); b=mix(b,mix(vec3(1.,.90,.70),vec3(1.,.97,.88),smoothstep(L*.25,-L*.4,sv.y)),ds*su*mix(.62,1.,smoothstep(0.,-L*.7,y)));
+      vec2 z=vec2((p.x+vuv.y*.03)*.0026+sd,y*.019); float n=nz(z)*.5+nz(z*vec2(2.3,2.6)+3.)*.3+nz(z*vec2(5.1,5.8)+7.)*.2,cd=smoothstep(.47,.74,n)*smoothstep(.03,.16,u)*smoothstep(1.15,.55,u),li=exp(-sr/(L*2.4))*su;
+      b=mix(b,mix(S*.74,G*1.08,clamp(li*1.25+.10,0.,1.)),cd*.58); b+=G*li*.30*smoothstep(.10,.0,abs(n-.50))*smoothstep(.05,.2,u);
+      float x1=(p.x+vuv.y*.05)*.0042+sd*3.,x2=(p.x+vuv.y*.10)*.0068+sd*7.,x3=(p.x+vuv.y*.18)*.013+sd*11.;
+      float h1=tx*(.26+.95*pow(1.-abs(nz(vec2(x1,2.))*2.-1.),1.5)*nz(vec2(x1*.6,9.))+.16*nz(vec2(x1*4.3,5.))+.06*nz(vec2(x1*13.,8.))),h2=tx*(.10+.56*pow(1.-abs(nz(vec2(x2,3.))*2.-1.),1.3)+.12*nz(vec2(x2*4.1,6.))+.05*nz(vec2(x2*15.,9.))),h3=tx*(.05+.17*nz(vec2(x3,4.))+.07*nz(vec2(x3*4.7,7.))+.035*nz(vec2(x3*17.,3.)));
+      vec3 hz=G*(.86+.16*su); b=mix(b,mix(mix(S,G,.50)*.80,hz,smoothstep(h1,0.,-y)*.66),clamp(.5+(h1+y)/px*.6,0.,1.)*.92); b=mix(b,mix(mix(S,G,.24)*.62,hz*.90,smoothstep(h2,0.,-y)*.58),clamp(.5+(h2+y)/px*.6,0.,1.)); b=mix(b,mix(S*.40+vcol2.rgb*.10,hz*.72,smoothstep(h3*1.1,0.,-y)*.55),clamp(.5+(h3+y)/px*.6,0.,1.));
+      b+=G*su*.34*exp(-sr/(L*1.15));
     } else {
-      float s=.20+.80*y/L; vec2 g=vec2(p.x/s+vuv.y,34./s); float f=min(1.,s*1.6),n=nz(vec2(g.x*.016+sd,g.y*.9))*.5+nz(vec2(g.x*.05,g.y*2.6))*.3*f+nz(vec2(g.x*.20,g.y*7.))*.2*f;
-      b=vcol2.rgb*(.58+.80*n); if(kd<.2) b=mix(b,b*vec3(1.22,1.08,.62),smoothstep(.45,.7,nz(vec2(g.x*.007,g.y*.5+3.)))*.7); { float w=nz(vec2(g.x*.013+5.,g.y*1.6))*.6+nz(vec2(g.x*.05,g.y*5.))*.4,pa=smoothstep(.62,.34,abs(y/L-1.06)*.9+(w-.5)*.75); vec3 di=mix(vcol2.rgb,vec3(.60,.46,.31),kd>.5&&kd<.7?.30:.66); b=mix(b,di*(.62+.74*n)*(.86+.3*w),pa*.86); } // 가운데는 말발굽에 다져진 흙길
-      
-      float st=smoothstep(.60,.90,nz(vec2(g.x*.0045+sd*2.,y*.42)))+.7*smoothstep(.66,.95,nz(vec2(g.x*.009,y*.95+7.))); b+=(b*.55+.07)*st*vuv.w*f; b-=b*.40*smoothstep(.62,.95,nz(vec2(g.x*.006+9.,y*.30)))*vuv.w*f;
-      b=mix(b,vrad.rgb*.86,exp(-y/(L*.20))*.62); if(kd>.7) b=mix(b,mix(vec3(.20,.40,.52),vrad.rgb,.35)*(.85+.3*nz(vec2(g.x*.06,y*.9+time*2.))),smoothstep(L*.44,L*.38,y+3.*nz(vec2(p.x*.02,time)))); b*=1.-.42*smoothstep(L*1.2,h.y*1.5,y);
+      float s=.15+.85*y/L; vec2 g=vec2(p.x/s+vuv.y,34./s); float f=min(1.,s*1.5),n=nz(vec2(g.x*.013+sd,g.y*.8))*.46+nz(vec2(g.x*.047,g.y*2.5))*.32*f+nz(vec2(g.x*.19,g.y*6.6))*.22*f;
+      float sn=step(.5,kd)*step(kd,.7),dr=0.; if(kd>.2&&kd<.7){ float d1=nz(vec2(g.x*.0052+sd,g.y*.24))*.72+nz(vec2(g.x*.019+4.,g.y*.80))*.28,e=d1-.5; dr=smoothstep(.0,.03,e)*exp(-max(e,0.)*20.)-smoothstep(.0,-.03,e)*exp(min(e,0.)*13.); n=mix(n,.5+(n-.5)*.34+dr*.20,mix(.6,1.,sn)); } // 눈밭·모래밭: 바람에 쌓인 두둑의 볕과 그늘
+      b=vcol2.rgb*(.36+.24*sn+.86*n); if(sn>.5) b=mix(b,mix(S,vcol2.rgb,.6)*.92,max(-dr,0.)*.50);
+      float w=nz(vec2(g.x*.012+5.,g.y*1.5))*.6+nz(vec2(g.x*.05,g.y*5.))*.4,pa=smoothstep(.66,.34,abs(y/L-1.05)*.9+(w-.5)*.8); if(sn>.5) b=mix(b,vec3(.40,.35,.31),pa*.62*smoothstep(.50,.74,nz(vec2(g.x*.034,g.y*1.0))*.62+nz(vec2(g.x*.11,g.y*3.6))*.38)); else b=mix(b,mix(vcol2.rgb,vec3(.46,.35,.25),.55)*(.46+.78*n),pa*.8); // 가운데는 말발굽에 다져진 흙길(눈밭이면 파헤쳐진 눈)
+      if(kd<.2) b*=1.-.30*smoothstep(.40,.72,nz(vec2(g.x*.10,g.y*4.2))*nz(vec2(g.x*.022,g.y*1.1))*1.9)*f;
+      float sh=exp(-abs(p.x)/(L*(.75+1.25*s)))*su; b+=G*sh*(.05+.40*smoothstep(.46,.80,n))*exp(-y/(L*1.9))*(kd>.5&&kd<.7?1.5:1.); // 해 아래로 번들거리는 땅
+      float st=smoothstep(.60,.90,nz(vec2(g.x*.0045+sd*2.,y*.42)))+.7*smoothstep(.66,.95,nz(vec2(g.x*.009,y*.95+7.))); b+=(b*.40+G*.05)*st*vuv.w*f; b-=b*.34*smoothstep(.62,.95,nz(vec2(g.x*.006+9.,y*.30)))*vuv.w*f;
+      b=mix(b,G*(.80+.14*su),exp(-y/(L*.24))*.80); if(kd>.7) b=mix(b,mix(S*.62,G,.30+.45*sh)*(.80+.42*nz(vec2(g.x*.06,y*.9+time*2.))),smoothstep(L*.46,L*.40,y+3.*nz(vec2(p.x*.02,time)))); b*=1.-mix(.66,.42,sn)*smoothstep(L*.9,L*3.6,y);
     }
-    b*=1.-.34*smoothstep(.62,1.35,r); b*=1.-vrad.w; b=mix(b,vec3(vuv.z>0.?1.:0.),abs(vuv.z)); b+=(hash(gl_FragCoord.xy)-.5)/170.; c=vec4(b,1.)*al;
+    b*=1.-.42*smoothstep(.55,1.30,r); b*=1.-vrad.w; if(vuv.z>0.) b=mix(b,vec3(1.,.94,.82),vuv.z); else b=mix(b,mix(vec3(.40,.035,.02),vec3(.07,.0,.0),smoothstep(.1,1.2,r))*(y<0.?1.:.55)+vec3(.50,.11,.03)*ds*step(y,0.),-vuv.z); b+=(hash(gl_FragCoord.xy)-.5)/150.; c=vec4(b,1.)*al;
   } else if(m>28.5){ // 돌덩이: 모난 면마다 밝기가 다름. uv 씨앗·돌아간 각(빛은 늘 왼쪽 위에서)
     const float N=6.; float A=a/T*N,k=floor(A),k1=k+1.,h0=hash(vec2(mod(k,N),vuv.x)),h1=hash(vec2(mod(k1,N),vuv.x)); vec2 P0=(.60+.38*h0)*vec2(cos(k/N*T),sin(k/N*T)),P1=(.60+.38*h1)*vec2(cos(k1/N*T),sin(k1/N*T)),E=P1-P0,M=normalize(P0+P1);
     float d=((q.y-P0.y)*-E.x+(q.x-P0.x)*E.y)/length(E)*-min(h.x,h.y),s=clamp(.5+d/px,0.,1.),ca=cos(vuv.y),sa=sin(vuv.y); vec2 W=vec2(M.x*ca-M.y*sa,M.x*sa+M.y*ca); float lt=clamp(.52-.55*W.y-.26*W.x+(hash(vec2(mod(k,N),vuv.x+9.))-.5)*.34,0.,1.); lt=mix(lt,.86,smoothstep(.46,.30,r)*.8);

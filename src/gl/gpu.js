@@ -2,6 +2,7 @@ import { iconOf, drawIcon, ICON_W } from './icons.js';
 // WebGL2 붓: 네모·글자·그림·빛을 한 번에 모아 그림 (화면 전체가 보통 그리기 명령 한두 번)
 import { fontStr } from './text.js';
 import { FX_FS } from './fxshader.js';
+import { BEND_VS, BEND_FS } from './bend.js';
 
 const VS = `#version 300 es
 precision highp float;
@@ -78,6 +79,8 @@ void main(){
   o=c*cv;
 }`;
 const F = 36, CAP = 6000; // 하나에 숫자 36개
+const MV = 9000, MI = 40000, MS = 10; // 휘는 그림: 꼭짓점·세모 번호 한도, 꼭짓점 하나에 숫자 10개(자리·그림 자리·밝기 …·색 둘)
+const pack = (c) => (c ? ((Math.max(0, Math.min(1, c[3] ?? 1)) * 255) << 24 | Math.max(0, Math.min(255, c[2])) << 16 | Math.max(0, Math.min(255, c[1])) << 8 | Math.max(0, Math.min(255, c[0]))) >>> 0 : 0);
 export class Gpu {
   constructor(cv) {
     this.cv = cv; this.buf = new Float32Array(F * CAP); this.n = 0; this.calls = 0;
@@ -99,7 +102,7 @@ export class Gpu {
     this.tex = []; this.page = [this.mk(0, 1, 1), this.mk(1, 1, 1), this.mk(2, 1, 1)]; this.img = this.mk(3, 1, 1); this.rampT = this.mk(4, 256, 128); this.rampN = 0;
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     this.gen = (this.gen || 0) + 1; /* 앞서 구운 글자 그림은 모두 버림 */ this.gpage = -1; this.full = false; this.resetImg();
-    this.fx = null; this.alt = false; this.sheetKey = null; const b = this.boot; setTimeout(() => { if (b === this.boot && !gl.isContextLost()) this.fxMake(); }, 1200); // 타격 효과 붓은 조금 뒤에 미리 만들어 둠 (첫 싸움에서 멈칫하지 않게)
+    this.fx = null; this.bd = null; this.mv = this.mi = 0; this.alt = false; this.sheetKey = null; const b = this.boot; setTimeout(() => { if (b === this.boot && !gl.isContextLost()) { this.fxMake(); this.bendMake(); } }, 1200); // 타격 효과 붓은 조금 뒤에 미리 만들어 둠 (첫 싸움에서 멈칫하지 않게)
   }
   // 두 번째 붓(효과 모드 16~). 만들라고만 해 두고 결과는 처음 쓸 때 확인 (기다리느라 화면이 멈추지 않게)
   fxMake() {
@@ -108,18 +111,49 @@ export class Gpu {
   }
   fxOn() { // 효과 붓으로 바꿈. 못 만들었으면 false
     this.fxMake(); const gl = this.gl, X = this.fx; if (X.bad) return false;
-    if (!X.u) { if (!gl.getProgramParameter(X.p, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.error(gl.getShaderInfoLog(X.f) || gl.getProgramInfoLog(X.p)); X.bad = true; return false; } X.u = {}; for (const k of ['res', 'dpr', 'time', 'sheet', 'line']) X.u[k] = gl.getUniformLocation(X.p, k); }
-    gl.useProgram(X.p); gl.uniform2f(X.u.res, this.vw, this.vh); gl.uniform1f(X.u.dpr, this.dpr); gl.uniform1f(X.u.time, this.now); gl.uniform1i(X.u.sheet, 6); const l = this.line; gl.uniform4f(X.u.line, l ? l[0] : 0, l ? l[1] : 0, l ? l[2] : 0, l ? 1 : 0); return true;
+    if (!X.u) { if (!gl.getProgramParameter(X.p, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.error(gl.getShaderInfoLog(X.f) || gl.getProgramInfoLog(X.p)); X.bad = true; return false; } X.u = {}; for (const k of ['res', 'dpr', 'time', 'sheet', 'line', 'back']) X.u[k] = gl.getUniformLocation(X.p, k); }
+    gl.useProgram(X.p); gl.uniform2f(X.u.res, this.vw, this.vh); gl.uniform1f(X.u.dpr, this.dpr); gl.uniform1f(X.u.time, this.now); gl.uniform1i(X.u.sheet, 6); gl.uniform1i(X.u.back, 8); const l = this.line; gl.uniform4f(X.u.line, l ? l[0] : 0, l ? l[1] : 0, l ? l[2] : 0, l ? 1 : 0); return true;
+  }
+  // 세 번째 붓: 휘는 그림(bend.js)
+  bendMake() {
+    if (this.bd) return; const gl = this.gl, sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; }, v = sh(gl.VERTEX_SHADER, BEND_VS), f = sh(gl.FRAGMENT_SHADER, BEND_FS), p = gl.createProgram(); gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p);
+    const X = (this.bd = { p, v, f, u: null, bad: false, vao: gl.createVertexArray(), vb: gl.createBuffer(), ib: gl.createBuffer() }); if (!this.mf) { const b = new ArrayBuffer(MV * MS * 4); this.mf = new Float32Array(b); this.mu = new Uint32Array(b); this.mx = new Uint16Array(MI); }
+    gl.bindVertexArray(X.vao); gl.bindBuffer(gl.ARRAY_BUFFER, X.vb); gl.bufferData(gl.ARRAY_BUFFER, MV * MS * 4, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, X.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, MI * 2, gl.DYNAMIC_DRAW);
+    [[4, gl.FLOAT, 0], [4, gl.FLOAT, 16], [4, gl.UNSIGNED_BYTE, 32], [4, gl.UNSIGNED_BYTE, 36]].forEach(([n, t, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, t, t !== gl.FLOAT, MS * 4, o); });
+    gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.vb);
+  }
+  lit(o) { this.flush(); this.li = o; } // 이제부터 휘는 그림이 받는 빛 {sun:[x,y,z,테두리 폭], sunc:[r,g,b,세기], sky:[r,g,b], gnd:[r,g,b], flash:[x,y,반지름,세기], cast:[r,g,b] 땅에 누운 그림자}
+  mesh(M, V, n, I, al, tint, add) {
+    if (this.n) this.flush(); this.bendMake(); if (this.mv + n > MV || this.mi + I.length > MI) this.flushM(); const f = this.mf, u = this.mu, t = pack(tint), d = pack(add), B = this.mv; let j = B * MS, k = 0;
+    for (let i = 0; i < n; i++) { const x = V[k], y = V[k + 1]; f[j] = M[0] * x + M[2] * y + M[4]; f[j + 1] = M[1] * x + M[3] * y + M[5]; f[j + 2] = V[k + 2]; f[j + 3] = V[k + 3]; f[j + 4] = V[k + 4]; f[j + 5] = V[k + 5]; f[j + 6] = V[k + 6] * al; f[j + 7] = V[k + 7]; u[j + 8] = t; u[j + 9] = d; j += MS; k += 8; }
+    const X = this.mx; let q = this.mi; for (let i = 0; i < I.length; i++) X[q++] = I[i] + B; this.mi = q; this.mv += n;
+  }
+  flushM() {
+    const n = this.mi, v = this.mv; this.mi = this.mv = 0; if (!n) return; const gl = this.gl, X = this.bd, L = this.li; if (X.bad || !L) return;
+    if (!X.u) { if (!gl.getProgramParameter(X.p, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.error(gl.getShaderInfoLog(X.f) || gl.getProgramInfoLog(X.p)); X.bad = true; return; } X.u = {}; for (const k of ['res', 'dpr', 'sheet', 'bump', 'line', 'sun', 'sunc', 'skyc', 'gndc', 'flash', 'fall']) X.u[k] = gl.getUniformLocation(X.p, k); }
+    const U = X.u, c = (a, k = 1) => [a[0] / 255 * k, a[1] / 255 * k, a[2] / 255 * k], l = this.line, F = L.flash; gl.useProgram(X.p); gl.uniform2f(U.res, this.vw, this.vh); gl.uniform1f(U.dpr, this.dpr); gl.uniform1i(U.sheet, 6); gl.uniform1i(U.bump, 7); gl.uniform4f(U.line, l ? l[0] : 0, l ? l[1] : 0, l ? l[2] : 0, l ? 1 : 0);
+    gl.uniform4f(U.sun, ...L.sun); gl.uniform4f(U.sunc, ...c(L.sunc), L.sunc[3] ?? 1); gl.uniform3f(U.skyc, ...c(L.sky)); gl.uniform3f(U.gndc, ...c(L.gnd)); gl.uniform4f(U.flash, ...(F || [0, 0, 1, 0])); gl.uniform4f(U.fall, ...(L.cast ? c(L.cast) : [0, 0, 0]), L.cast ? 1 : 0);
+    gl.bindVertexArray(X.vao); gl.bindBuffer(gl.ARRAY_BUFFER, X.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.mf.subarray(0, v * MS)); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, this.mx.subarray(0, n)); if (L.cast) gl.blendEquation(gl.MIN);
+    gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, 0); if (L.cast) gl.blendEquation(gl.FUNC_ADD); this.calls++; this.total += v / 4; gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.vb); gl.useProgram(this.pr);
+  }
+  lens(w, h, dpr) { this.flush(); const gl = this.gl; gl.useProgram(this.pr); gl.uniform2f(this.u.res, w, h); gl.uniform1f(this.u.dpr, dpr); this.vw = w; this.vh = h; this.dpr = dpr; } // 같은 화면을 더 큰 칸으로 (큰 화면에서 글씨까지 통째로 키울 때)
+  // 넓고 먼 바탕(일기토 들판)은 작은 판에 먼저 그린 뒤 늘려 깖. 칠할 화소가 1/k²로 줆. 먼 데가 조금 흐릿해 앞사람이 돋보이기도 함
+  back(k, al, fn) {
+    if (k < 1.2) { fn(al); return; } this.flush(); const gl = this.gl, W = Math.max(2, Math.round(this.vw * this.dpr / k)), H = Math.max(2, Math.round(this.vh * this.dpr / k)), d = this.dpr; let B = this.bk;
+    if (!B || B.boot !== this.boot) B = this.bk = { boot: this.boot, t: gl.createTexture(), f: gl.createFramebuffer(), W: 0, H: 0 }; const fit = B.W !== W || B.H !== H; gl.bindFramebuffer(gl.FRAMEBUFFER, B.f);
+    if (fit) { this.slot(8, B.t, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, B.t, 0); B.W = W; B.H = H; } gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, null); // 그리는 동안에는 읽는 자리에서 떼어 둠
+    gl.viewport(0, 0, W, H); gl.clear(gl.COLOR_BUFFER_BIT); this.dpr = d / k; fn(1); this.half(null); this.dpr = d; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.cv.width, this.cv.height); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, B.t);
+    this.add([1, 0, 0, 1, 0, 0], 0, 0, this.vw, this.vh, 31, [255, 255, 255, 1], al, {}, null, 0);
   }
   half(l) { this.flush(); this.line = l || null; } // 이제부터 효과 붓은 선 [방향 x, y, 거리]의 앞쪽만 그림 (null이면 다 그림)
-  // 따로 굽는 큰 그림판(일기토의 두 장수와 무기): key가 바뀌면 다시 구움
-  sheet(key, w, h, draw) {
-    if (this.sheetKey === key) return; const gl = this.gl; this.sheetKey = key;
-    gl.activeTexture(gl.TEXTURE6); if (!this.sheetT || this.sheetB !== this.boot) { this.sheetT = gl.createTexture(); this.sheetB = this.boot; } gl.bindTexture(gl.TEXTURE_2D, this.sheetT);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    if (!key) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); return; }
-    const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); c.width = 0;
+  // 따로 구운 큰 그림판(일기토의 두 장수와 무기)과 그 높낮이 그림(면이 바라보는 쪽·윤)을 올림. key가 null이면 비움
+  slot(unit, t, mip) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); }
+  sheet(key, cv) {
+    if (this.sheetKey === key) return; const gl = this.gl; this.sheetKey = key; if (this.sheetB !== this.boot) { this.sheetT = gl.createTexture(); this.bumpT = gl.createTexture(); this.sheetB = this.boot; }
+    if (!key) { for (const [u, t] of [[6, this.sheetT], [7, this.bumpT]]) { this.slot(u, t, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); } if (this.bk) { gl.deleteFramebuffer(this.bk.f); gl.deleteTexture(this.bk.t); this.bk = null; } return; }
+    this.slot(6, this.sheetT, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
   }
+  bump(data, w, h) { const gl = this.gl; this.slot(7, this.bumpT, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); gl.generateMipmap(gl.TEXTURE_2D); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); }
   mk(unit, w, h) { const gl = this.gl, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return { t, unit, x: 0, y: 0, rh: 0, ok: w > 1 }; }
   grow(p) { if (!p.ok) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + p.unit); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.big, this.big, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); p.ok = true; } p.x = p.y = p.rh = 0; }
   spot(p, w, h) { if (p.x + w > this.big) { p.x = 0; p.y += p.rh; p.rh = 0; } if (p.y + h > this.big) return null; const r = [p.x, p.y]; p.x += w; p.rh = Math.max(p.rh, h); return r; }
@@ -176,11 +210,11 @@ export class Gpu {
   }
   begin(w, h, dpr, t) {
     const gl = this.gl, W = Math.round(w * dpr), H = Math.round(h * dpr); if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; }
-    gl.viewport(0, 0, W, H); gl.uniform2f(this.u.res, w, h); gl.uniform1f(this.u.dpr, dpr); gl.uniform1f(this.u.time, t); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); this.n = 0; this.calls = 0; this.total = 0; this.redo = false; this.dpr = dpr; this.vw = w; this.vh = h; this.now = t; this.alt = false; this.line = null;
+    gl.viewport(0, 0, W, H); gl.uniform2f(this.u.res, w, h); gl.uniform1f(this.u.dpr, dpr); gl.uniform1f(this.u.time, t); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); this.n = 0; this.calls = 0; this.total = 0; this.redo = false; this.dpr = dpr; this.vw = w; this.vh = h; this.now = t; this.alt = false; this.line = null; this.mv = this.mi = 0;
   }
   // 하나 더하기. M: 행렬, C: 잘림 [x0,y0,x1,y1,둥글기] 또는 null
   add(M, x, y, w, h, mode, col, al, o, C, gray) {
-    const X = mode > 15; if (X !== this.alt) { this.flush(); this.alt = X; } else if (this.n >= CAP) { this.flush(); this.alt = X; }
+    if (this.mi) this.flushM(); const X = mode > 15; if (X !== this.alt) { this.flush(); this.alt = X; } else if (this.n >= CAP) { this.flush(); this.alt = X; }
     const b = this.buf; let i = this.n++ * F; const c2 = o.col2;
     b[i++] = M[0]; b[i++] = M[1]; b[i++] = M[2]; b[i++] = M[3]; b[i++] = M[4]; b[i++] = M[5]; b[i++] = gray || 0; b[i++] = C ? C[4] : 0;
     b[i++] = x; b[i++] = y; b[i++] = w; b[i++] = h; const uv = o.uv; if (uv) { b[i++] = uv[0]; b[i++] = uv[1]; b[i++] = uv[2]; b[i++] = uv[3]; } else { b[i++] = 0; b[i++] = 0; b[i++] = 0; b[i++] = 0; }
@@ -191,7 +225,7 @@ export class Gpu {
     if (c2) { b[i++] = c2[0] / 255; b[i++] = c2[1] / 255; b[i++] = c2[2] / 255; b[i] = c2[3] * (mode === 9 || mode === 10 || mode === 12 || X ? 1 : al); } else { b[i++] = 0; b[i++] = 0; b[i++] = 0; b[i] = 0; }
   }
   flush() {
-    const X = this.alt; this.alt = false; if (!this.n) return; const gl = this.gl; if (X && !this.fxOn()) { this.n = 0; return; }
+    if (this.mi) this.flushM(); const X = this.alt; this.alt = false; if (!this.n) return; const gl = this.gl; if (X && !this.fxOn()) { this.n = 0; return; }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.buf.subarray(0, this.n * F)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n); this.total += this.n; this.n = 0; this.calls++; if (X) gl.useProgram(this.pr); // 끝나면 늘 원래 붓으로
   }
   hole(M, w, h, C) { this.flush(); const gl = this.gl; gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); this.add(M, 0, 0, w, h, 0, [0, 0, 0, 1], 1, {}, C, 0); this.flush(); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }

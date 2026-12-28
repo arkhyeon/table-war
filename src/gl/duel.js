@@ -36,7 +36,7 @@ export function duelPlan(d, pid) {
 
 // 시각표에 맞춘 소리와 진동: [언제(ms), 소리, 크기·좌우, 진동 이름]
 export function duelCues(P, won) {
-  const o = [[0, 'swing'], [175, 'duel', null, 'hit']], KF = P.ko + P.blows.at(-1).F;
+  const o = [[0, 'swing'], [230, 'duel', null, 'hit']], KF = P.ko + P.blows.at(-1).F;
   for (const b of P.blows) {
     if (b.slow) o.push([b.at - b.D - b.slow * 0.75, 'glint']);
     o.push([b.at - b.D - 20, 'duelSwing'], [b.at, b.ko ? 'duelKo' : b.crit ? 'duelCrit' : 'duelHit', { g: b.ko || b.crit ? 1 : 0.75 + b.dmg / 100 }, b.ko ? 'ko' : b.crit ? 'crit' : b.dmg >= 18 ? 'hit' : 'tick']);
@@ -49,77 +49,90 @@ export function duelCues(P, won) {
   return o.sort((a, b) => a[0] - b[0]);
 }
 
-// ── 자리 ── u: 들판 한 칸(말 등 높이의 1/100)이 몇 px인가, cy: 말 등이 놓이는 화면 높이, zo·zi: 멀리·부딪힐 때 배율, hz: 땅끝까지(들판 칸), slope: 달려오는 길의 기울기
-function layout(W, H) {
-  const P = H > W * 1.05, sat = view.sat || 0, sab = view.sab || 0, sal = view.sal || 0, sar = view.sar || 0, L = { P };
+// ── 자리 ── u: 들판 한 칸(말 등 높이의 1/100)이 몇 px인가, cy: 말 등이 놓이는 화면 높이, zo·zi: 멀리·부딪힐 때 배율, hz: 땅끝까지(들판 칸), slope: 달려오는 길의 기울기, top·bot: 위아래 검은 띠
+function layout(W, H, k) {
+  const P = H > W * 1.05, sat = (view.sat || 0) / k, sab = (view.sab || 0) / k, sal = (view.sal || 0) / k, sar = (view.sar || 0) / k, L = { P, fx: 24, sal, sar, sab };
   if (P) {
-    L.u = Math.min(W * 0.0042, H * 0.0021); L.ui = Math.min(W * 0.0046, H * 0.0021); L.cy = H * 0.505; L.fy = -88; L.zo = 0.52; L.zi = 0.90; L.ze = 0.90; L.ex = 32; L.ew = 26; L.el = 112; L.ep = 62; L.hz = 104; L.slope = 0.30; L.ge = H * 0.645; L.pw = Math.min(W * 0.62, 330); L.plate = [[12 + sal, H - sab - 152], [W - L.pw - 12 - sar, sat + 12]]; L.msg = [W / 2, H - sab - 46]; L.txt = H * 0.755;
-    L.pane = [{ x: W * 0.39, y: H * 0.945 - sab * 0.6 }, { x: W * 0.61, y: H * 0.478 }]; L.card = [{ x: W - 14 - sar, y: H * 0.5 + 56, r: 1 }, { x: 14 + sal, y: sat + 12, r: 0 }];
+    L.top = sat + 76; L.bot = sab + 84; const M = (L.top + H - L.bot) / 2, h = H - L.top - L.bot;
+    L.u = Math.min(W * 0.0042, h * 0.0029); L.ui = Math.min(W * 0.0086, H * 0.0043); L.cy = M + h * 0.05; L.fy = -88; L.zo = 0.62; L.zi = 1.04; L.ze = 0.95; L.ex = 34; L.ew = 24; L.el = 84; L.ep = 66; L.hz = 70; L.slope = 0.12; L.ge = M + h * 0.21;
+    L.pw = Math.min(W - 36 - sal - sar, 420); L.plate = [[(W - L.pw) / 2, H - L.bot + 14], [(W - L.pw) / 2, sat + 12]]; L.msg = [W / 2, H - L.bot - 22]; L.txt = H - L.bot - 62;
+    L.pane = [{ x: W * 0.47, y: H * 0.775 - sab * 0.4 }, { x: W * 0.53, y: H * 0.27 + sat * 0.35 }]; L.card = [{ x: W - 20 - sar, y: H * 0.5 + 62, r: 1 }, { x: 20 + sal, y: sat + 40, r: 0 }];
   } else {
-    L.u = Math.min(H * 0.0036, W * 0.0026); L.ui = Math.min(W * 0.0022, H * 0.0044); L.cy = H * 0.60; L.fy = -88; L.zo = 0.62; L.zi = 0.87; L.ze = 0.78; L.ge = H * 0.665; L.ex = 30; L.ew = 20; L.el = 156; L.ep = 92; L.hz = 86; L.slope = 0.12; L.pw = Math.min(W * 0.34, 380); L.plate = [[14 + sal, sat + 10], [W - L.pw - 14 - sar, sat + 10]]; L.msg = [W / 2, H - sab - 34]; L.txt = H * 0.80;
-    L.pane = [{ x: W * 0.255, y: H * 0.925 }, { x: W * 0.745, y: H * 0.925 }]; L.card = [{ x: 18 + sal, y: sat + 14, r: 0 }, { x: W - 18 - sar, y: sat + 14, r: 1 }];
+    L.top = sat + 50; L.bot = sab + 36; const M = (L.top + H - L.bot) / 2, h = H - L.top - L.bot;
+    L.u = Math.min(h * 0.0047, W * 0.0026); L.ui = Math.min(W * 0.0036, H * 0.0084); L.cy = M + h * 0.045; L.fy = -88; L.zo = 0.74; L.zi = 1.0; L.ze = 0.86; L.ge = M + h * 0.36; L.ex = 30; L.ew = 20; L.el = 132; L.ep = 84; L.hz = 64; L.slope = 0.06;
+    L.pw = Math.min(W * 0.40, 460); L.plate = [[16 + sal, sat + 9], [W - L.pw - 16 - sar, sat + 9]]; L.msg = [W / 2, H - sab - 13]; L.txt = H - L.bot - 44;
+    L.pane = [{ x: W * 0.245, y: H * 0.56 }, { x: W * 0.755, y: H * 0.56 }]; L.card = [{ x: 24 + sal, y: H - sab - 58, r: 0 }, { x: W - 24 - sar, y: H - sab - 58, r: 1 }];
   }
   const dx = P ? W : -W * 0.14, dy = P ? -H * 0.10 : H, l = Math.hypot(dx, dy); L.cut = { x: W / 2, y: H / 2, n: [dy / l, -dx / l] }; return L; // 가르는 선에 수직인 방향 (내 쪽 → 상대 쪽)
 }
-const OUT = (c, w = 2) => [[w, 0], [-w, 0], [0, w], [0, -w], [w * 0.7, w * 0.7], [-w * 0.7, w * 0.7], [w * 0.7, -w * 0.7], [-w * 0.7, -w * 0.7], [0, w * 2]].map(([x, y]) => ({ x, y, blur: 0, col: c }));
-const DARK = OUT([24, 8, 4, 1]), DARK3 = OUT([24, 8, 4, 1], 3), THIN = OUT([10, 6, 4, 0.95], 1);
+// 글씨: 뼈빛 명조에 옅은 그늘만
+const BONE = [238, 229, 210, 1], DIM = [176, 160, 132, 1], BLOOD = [206, 58, 40, 1], BRASS = [178, 146, 92, 1], NIGHT = [7, 5, 5, 1], SOFT = [{ x: 0, y: 1, blur: 2, col: [0, 0, 0, 0.9] }, { x: 0, y: 2, blur: 12, col: [0, 0, 0, 0.8] }], SOFT2 = [{ x: 0, y: 2, blur: 4, col: [0, 0, 0, 0.9] }, { x: 0, y: 3, blur: 22, col: [0, 0, 0, 0.85] }];
 // 긴 글을 폭에 맞춰 낱말 단위로 나눔
 const wrap = (s, fs, fw, w) => { const f = fontOf(fs, fw, false, false), o = []; let l = ''; for (const q of s.split(' ')) { const n = l ? `${l} ${q}` : q; if (l && textW(f, n) > w) { o.push(l); l = q; } else l = n; } if (l) o.push(l); return o; };
-
 // 긴 이름은 두 줄로
 const two = (s) => { const w = s.split(' ').filter(Boolean); if ([...s].length <= 5 || w.length < 2) return [s]; let o = null, m = 99; for (let i = 1; i < w.length; i++) { const p = [w.slice(0, i).join(' '), w.slice(i).join(' ')], l = Math.max(p[0].length, p[1].length); if (l < m) { m = l; o = p; } } return o; };
+const box = (g, x, y, w, h, col, al) => g.add(ID, x, y, w, h, 0, col, al, {}, null, 0);
+const SHUT = 240, OUT = 210; // 처음 어두워지는 데 · 끝에 어두워졌다가 지도로 밝아지는 데 걸리는 시간(ms)
 // S: { plan, who:[내 쪽(왼쪽 아래), 상대(오른쪽 위)] {name, sub, hex, gen, wp}, t0, id, msg:[합마다], end:[큰 글, 작은 글], won }
-export function drawDuel(g, S, W, H, al, now) {
-  const L = layout(W, H), PL = S.plan; if (!S.F || S.W !== W || S.H !== H || S.boot !== g.boot) { g.flush(); bakeField(g, S, L, view.dpr); S.W = W; S.H = H; S.boot = g.boot; if (S.t0 == null) { S.t0 = performance.now() + 16; S.onStart?.(); } }
-  const t = Math.max(0, now - S.t0); if (t > PL.total) return; const RM = view.reduce, still = RM || !pref('shake', true), q = gfx().q, blows = PL.blows, slot = (side) => side ^ PL.me;
-  const kt = t - PL.ko, KF = blows.at(-1).F, tie = !PL.d.winner, loser = tie ? -1 : slot(PL.d.winner === PL.d.a ? 1 : 0), winner = tie ? -1 : 1 - loser, intro = t < PL.T1, N = L.cut.n;
-  const E = PL.total - 260, wipe = t > E ? (() => { const q0 = (x, y) => x * N[0] + y * N[1], c = [q0(0, 0), q0(W, 0), q0(0, H), q0(W, H)], a = Math.min(...c), b = Math.max(...c); return mix(a, b, io((t - E) / 260)); })() : null; // 끝: 선 하나가 화면을 쓸고 지나가며 지도로 돌아감
-  if (wipe != null) g.half([N[0], N[1], wipe]);
-  const X = { q, RM, still, blows, slot, kt, KF, tie, winner, loser }, V = intro ? drawIntro(g, S, L, W, H, t, al, X) : drawField(g, S, L, W, H, t, al, X), { shx, shy } = V, blk = V.blk ? 1 : 0;
-  if (wipe != null) { g.half(null); const M = at(N[0] * wipe + (W / 2 - N[0] * (W / 2 * N[0] + H / 2 * N[1])), N[1] * wipe + (H / 2 - N[1] * (W / 2 * N[0] + H / 2 * N[1])), Math.atan2(N[0], -N[1])), l = (W + H) * 1.2; g.add(M, -l / 2, -16, l, 32, 12, [255, 176, 70, 1], al * 0.8, { col2: [0, 0, 0, 0.2], sf: 3 }, null, 0); g.add(M, -l / 2, -3, l, 6, 12, [255, 246, 220, 1], al, { col2: [0, 0, 0, 0.9], sf: 0.5 }, null, 0); al *= cl(1 - (t - E) / 170); }
-  const hp = [0, 1].map((i) => { let v = 100, w = 100, h = 0, f0 = blows.filter((b) => slot(b.v) === i); if (f0.length) v = w = f0[0].hp0; for (const b of f0) { const u = t - b.at; if (u >= 0) { v = b.hp1; w = mix(b.hp0, b.hp1, io((u - b.F - 200) / 380)); h = u; } } return { v, w, h, f0 }; }), st = t - PL.show;
+export function drawDuel(g, S, W, H, al, now) { // 태블릿·PC처럼 큰 화면에서는 글씨까지 함께 키움
+  const k = cl(H > W * 1.05 ? Math.min(W / 400, H / 790) : Math.min(W / 880, H / 420), 1, 1.9); if (k < 1.03) { scene(g, S, W, H, al, now, 1); return; }
+  g.lens(W / k, H / k, view.dpr * k); scene(g, S, W / k, H / k, al, now, k); g.lens(W, H, view.dpr);
+}
+function scene(g, S, W, H, al, now, zoom) {
+  const L = layout(W, H, zoom), PL = S.plan;
+  if (!S.F || S.W !== W || S.H !== H || S.boot !== g.boot) { bakeField(g, S, L, view.dpr * zoom, gfx().q); S.W = W; S.H = H; S.boot = g.boot; S.ready = 0; if (S.tb == null) S.tb = now; }
+  // 막이 내리는 동안 그림을 조금씩 굽고, 다 구워지면 막 뒤에서 한 번 그려 본 뒤(붓과 그림판이 처음 쓰일 때 멈칫하는 것을 숨김) 시작
+  const u = now - S.tb; if (!S.ready && (u > 30 || S.t0 != null)) { g.flush(); if (S.bake(S.t0 != null ? 1e9 : u < SHUT ? 7 : u < 520 ? 12 : 22)) S.ready = 1; if (S.t0 == null) { title(g, S, W, H, al, u, 1); return; } }
+  const warm = S.t0 == null && u >= SHUT && S.ready === 1; if (S.t0 == null && !warm) { if (S.ready === 2) { S.t0 = performance.now() + 16; S.onStart?.(); } else { title(g, S, W, H, al, u, 1); return; } }
+  const t = warm ? PL.T1 + 500 : Math.max(0, now - S.t0); if (t > PL.total) { if (g.sheetKey) { g.flush(); g.sheet(null); } return; } const RM = view.reduce, still = RM || !pref('shake', true), q = gfx().q, blows = PL.blows, slot = (side) => side ^ PL.me;
+  const E = t - (PL.total - OUT * 2); if (E > OUT) { box(g, 0, 0, W, H, NIGHT, al * cl(2 - E / OUT)); return; } // 끝: 어두워졌다가 지도로
+  const kt = t - PL.ko, KF = blows.at(-1).F, tie = !PL.d.winner, loser = tie ? -1 : slot(PL.d.winner === PL.d.a ? 1 : 0), winner = tie ? -1 : 1 - loser, intro = t < PL.T1;
+  if (intro && t < 280) { box(g, 0, 0, W, H, NIGHT, al); title(g, S, W, H, al, 9e3, 1 - t / 170); }
+  const X0 = { q, RM, still, bk: g.dpr / Math.max([1.25, 1, 0.8][q], g.dpr / 2), blows, slot, kt, KF, tie, winner, loser }; if (warm) { S.ready = 2; if (PL.T1) drawIntro(g, S, L, W, H, 600, al, X0); drawField(g, S, L, W, H, t, al, X0); box(g, 0, 0, W, H, NIGHT, 1); title(g, S, W, H, al, u, 1); return; }
+  const V = intro ? drawIntro(g, S, L, W, H, t, al, X0) : drawField(g, S, L, W, H, t, al, X0), { shx, shy } = V, blk = V.blk ? 1 : 0;
+  const hp = [0, 1].map((i) => { let v = 100, w = 100, h = 0, d = 0; const f0 = blows.filter((b) => slot(b.v) === i); if (f0.length) v = w = f0[0].hp0; for (const b of f0) { const u = t - b.at; if (u >= 0) { v = b.hp1; w = mix(b.hp0, b.hp1, io((u - b.F - 240) / 420)); h = u; d = b.dmg; } } return { v, w, h, d }; }), st = t - PL.show;
+  // ── 위아래 검은 띠 ──
+  const bar = intro ? 0 : PL.quick ? 1 : out((t - PL.T1) / 320); if (bar > 0) { const a = L.top * bar, b = L.bot * bar; box(g, -4, -4, W + 8, a + 4, NIGHT, al); box(g, -4, H - b, W + 8, b + 4, NIGHT, al); box(g, 0, a - 0.5, W, 0.75, BRASS, al * 0.45); box(g, 0, H - b, W, 0.75, BRASS, al * 0.45); }
   // ── 소개: 이름 ──
   if (intro) for (const i of [1, 0]) {
-    const c = L.card[i], u = t - 430 - (1 - i) * 90, e = out(u / 260), a = al * cl(u / 120) * cl((PL.T1 - 60 - t) / 140), w = S.who[i]; if (a <= 0) continue; const N2 = w.lines || (w.lines = two(w.name)), nfs = Math.min(L.P ? 46 : 38, N2.length > 1 ? 32 : 99, (W * (L.P ? 0.42 : 0.24)) / Math.max(2, ...N2.map((s) => [...s].length))), nm = fontOf(nfs, 700, false, true), sb = fontOf(13, 700, false, false), nw = Math.max(...N2.map((s) => textW(nm, s))), sw = textW(sb, w.sub), bw = Math.max(nw, sw) + 56, dx = (1 - e) * (c.r ? 1 : -1) * W * 0.4, x0 = c.r ? c.x - bw + 30 : c.x - 30, lh = nfs * 1.08, yb = c.y + nfs * 0.86 + lh * (N2.length - 1), cc = S.rgb?.[w.hex] || ((S.rgb = S.rgb || {})[w.hex] = color(w.hex));
-    g.add(ID, x0 + dx, c.y - 6, bw, yb - c.y + nfs * 0.22 + 38, 13, [10, 6, 8, 1], 0.72 * a, { uv: [i * 9 + 3, 0, 0, 0] }, null, 0); g.add(ID, x0 + dx + 14, yb + nfs * 0.22, bw - 28, 3, 13, cc, a, { uv: [i * 5 + 2, 0, 0, 0] }, null, 0);
-    N2.forEach((s, k) => line(ID, s, (c.r ? c.x - textW(nm, s) : c.x) + dx, c.y + nfs * 0.86 + lh * k, nfs, 700, [255, 246, 226, 1], a, { ff: true, sh: DARK })); line(ID, w.sub, (c.r ? c.x - sw : c.x) + dx, yb + nfs * 0.22 + 20, 13, 700, [240, 220, 178, 1], a, { sh: [{ x: 0, y: 1, blur: 0, col: [0, 0, 0, 1] }] });
+    const c = L.card[i], u = t - 420 - (1 - i) * 130, e = out(u / 420), a = al * cl(u / 220) * cl((PL.T1 - 70 - t) / 160), w = S.who[i]; if (a <= 0) continue; const N2 = w.lines || (w.lines = two(w.name)), nfs = Math.min(L.P ? 42 : 36, N2.length > 1 ? 30 : 99, (W * (L.P ? 0.46 : 0.3)) / Math.max(2, ...N2.map((s) => [...s].length))), nm = fontOf(nfs, 700, false, true), sb = fontOf(12.5, 600, false, false), sp = N2[0].length < 4 ? nfs * 0.10 : 0, nw = Math.max(...N2.map((s) => textW(nm, s) + sp * ([...s].length - 1))), sw = textW(sb, w.sub), bw = Math.max(nw, sw), lh = nfs * 1.12, y0 = L.P ? c.y : c.y - lh * (N2.length - 1), x0 = c.r ? c.x - bw : c.x, dx = (1 - e) * (c.r ? 1 : -1) * 22;
+    g.add(at(x0 + bw / 2 + dx, y0 + lh * (N2.length - 1) * 0.5 + 4), -bw * 0.9 - 40, -lh * N2.length * 0.8 - 34, bw * 1.8 + 80, lh * N2.length * 1.6 + 68, 9, [0, 0, 0, 1], 0.62 * a, { col2: [0, 0, 0, 1], sf: 1.2 }, null, 0); // 글씨 뒤 옅은 그늘
+    N2.forEach((s, k) => line(ID, s, (c.r ? c.x - textW(nm, s) - sp * ([...s].length - 1) : c.x) + dx, y0 + lh * k, nfs, 700, BONE, a, { ff: true, sp, sh: SOFT2 })); const yb = y0 + lh * (N2.length - 1) + 12, cc = S.rgb?.[w.hex] || ((S.rgb = S.rgb || {})[w.hex] = color(w.hex)), lw = bw * io((u - 60) / 380); box(g, c.r ? c.x - lw + dx : c.x + dx, yb, lw, 1.5, [mix(cc[0], 178, 0.35), mix(cc[1], 146, 0.35), mix(cc[2], 92, 0.35), 1], a); line(ID, w.sub, (c.r ? c.x - sw : c.x) + dx, yb + 20, 12.5, 600, [214, 200, 172, 1], a, { sh: SOFT });
   }
-  // ── 숫자 ──
-  if (!intro && kt < KF + 700 && !blk) for (const b of blows) { const u = t - b.at; if (u < 0 || u > 900 || b.dmg <= 0) continue; const v = slot(b.v), big = b.crit || b.ko, fs = Math.round(Math.min(78, 25 + b.dmg * 1.05) * (L.P ? 1 : 0.95)), z = RM ? 1 : u < 60 ? mix(0.6, 1.75, u / 60) : mix(1.75, 1, out((u - 60) / 130)), a = al * cl((900 - u) / 220), R = V.A?.[v], p = b.ko && u > b.F ? [W * (v ? (L.P ? 0.74 : 0.66) : L.P ? 0.26 : 0.34), H * (L.P ? 0.27 : 0.36)] : R ? pt(V.K, R.x - R.s * (big ? 6 : 22), R.y - 214 * R.sc) : [W / 2, H / 2], hw = fs * (0.62 + 0.72 * z), x = cl(p[0], hw, W - hw), y = Math.max(p[1], L.plate[1][1] + (L.P ? 118 : 112)) - out(u / 900) * (L.P ? 22 : 10); line(at(x, y, v ? -0.10 : 0.08, z), `−${b.dmg}`, 0, fs * 0.36, fs, 900, v ? (big ? [255, 214, 70, 1] : [255, 240, 200, 1]) : big ? [255, 84, 60, 1] : [255, 160, 140, 1], a, { mid: true, ff: false, sh: big ? DARK3 : DARK }); }
-  // ── 큰 글씨: 일기토 · 회심의 일격 ──
-  const brush = (s, y, u, dur, col, o = {}) => { if (u < 0 || u > dur) return; const n = [...s].length, fs = Math.min(o.fs || 56, W * 0.84 / (n * 1.02)), bw = Math.min(W * 1.1, fs * (n + 2.4)), bh = fs * 1.75, i = out(u / 150), k = cl((dur - u) / 170), z = RM ? 1 : mix(1.9, 1, out((u - 40) / 130)), r = o.r ?? -0.07; g.add(at(W / 2 + shx, y + shy, r, i, 1), -bw / 2, -bh / 2, bw, bh, 13, col, 0.94 * k * al, { uv: [o.sd || 7, 0, 0, 0] }, null, 0); if (u > 40) line(at(W / 2 + shx, y + shy, r, z), s, 0, fs * 0.35, fs, 700, [255, 244, 214, 1], cl((u - 40) / 60) * k * al, { mid: true, ff: true, sp: fs * 0.06, sh: [{ x: 0, y: 3, blur: 0, col: [40, 6, 2, 0.95] }, { x: 0, y: 0, blur: 16, col: [255, 150, 50, 1] }] }); };
-  const my = H * (L.P ? 0.487 : 0.5); brush('일기토', PL.quick ? H * (L.P ? 0.30 : 0.36) : my, t - (PL.quick ? 60 : 250), PL.quick ? 520 : 900, [146, 24, 16, 1], { fs: 56, r: L.P ? -0.10 : -0.07 });
-  // 회심의 일격: 때린 쪽에 붙임 (내가 때리면 아래, 상대가 때리면 위). 두 장수와 이름표를 가리지 않는 자리
-  for (const b of blows) if (b.crit && !b.ko) brush('회심의 일격!', !L.P ? H * 0.84 : slot(b.by) ? Math.max(H * 0.185, L.plate[1][1] + 132) : Math.min(H * 0.75, L.plate[0][1] - 50), t - b.at - b.F * 0.6, 720, [120, 20, 12, 1], { fs: 46, sd: b.seed * 3 });
-  // 몇 합째인지
-  for (const m of PL.marks) { const u = t - m.at, end = (PL.marks[PL.marks.indexOf(m) + 1]?.at ?? PL.ko) - m.at; if (u < 0 || u > end) continue; const z = RM ? 1 : mix(1.5, 1, out(u / 160)), x = L.P ? 16 + (view.sal || 0) : W / 2, y = L.P ? L.plate[1][1] + 34 : (view.sat || 0) + 40, lb = m.last ? '마지막 합' : `제 ${m.n}합`, lw = 0; if (blk) continue; line(at(x + shx * 0.4, y + shy * 0.4, 0, z), lb, -lw, 0, L.P ? 20 : 24, 700, [255, 214, 120, 1], al * cl(u / 90) * cl((end - u) / 90), { ff: true, mid: !L.P, sh: THIN }); }
-  // ── 이름표와 체력 ──
-  const pk = blk || intro ? 0 : kt > KF + 240 ? cl(1 - (kt - KF - 240) / 200) : 1, tp = t - PL.T1; if (pk > 0) for (const i of [0, 1]) {
-    const e = out((tp - 60 - i * 60) / 260), wq = S.who[i], left = i === 0, h0 = hp[i], hu = h0.h, jo = hu > 0 && hu < 320 && !RM ? Math.sin(hu * 0.09) * 6 * (1 - hu / 320) : 0, x0 = L.plate[i][0] + (left ? -1 : 1) * (1 - e) * L.pw * 1.2 + jo, y0 = L.plate[i][1] + jo * 0.4, w = L.pw, a = al * pk * e; if (e <= 0) continue;
-    g.add(ID, x0 - 26, y0 - 8, w + 52, 92, 13, [8, 6, 8, 1], 0.62 * a, { uv: [i * 9 + 3, 0, 0, 0] }, null, 0);
-    const nfs = Math.min(29, (w - 8) / Math.max(4, [...wq.name].length) * 0.98), tx = left ? x0 + 4 : x0 + w - 4, nm = fontOf(nfs, 700, false, true), nw = textW(nm, wq.name), sb = fontOf(12, 700, false, false), sw = textW(sb, wq.sub), sf = Math.min(12, 12 * (w - 8) / Math.max(1, sw));
-    line(ID, wq.name, left ? tx : tx - nw, y0 + 27, nfs, 700, [255, 246, 226, 1], a, { ff: true, sh: THIN }); line(ID, wq.sub, left ? tx : tx - sw * sf / 12, y0 + 45, sf, 700, [236, 214, 170, 1], a, { sh: [{ x: 0, y: 1, blur: 0, col: [0, 0, 0, 1] }] });
-    const bh = 15, by = y0 + 53, fill = out((tp - 160) / 380), hv = cl(h0.v / 100) * fill, hw = cl(h0.w / 100) * fill, sk = left ? -0.32 : 0.32, M = [1, 0, sk, 1, x0 + (left ? 8 : 0), by], bw = w - 12, col = h0.v > 50 ? [96, 206, 112, 1] : h0.v > 25 ? [244, 190, 60, 1] : [232, 74, 58, 1], X = (k) => (left ? 0 : bw * (1 - k)), r2 = [2, 2, 2, 2];
-    g.add(M, -2, -2, bw + 4, bh + 4, 0, [16, 10, 8, 1], a, { r: r2, bw: 1.5, col2: [214, 172, 96, 1] }, null, 0); g.add(M, 0, 0, bw, bh, 0, [70, 16, 14, 1], a, { r: r2 }, null, 0);
-    if (hw > hv) g.add(M, X(hw), 0, bw * hw, bh, 0, hu < 260 ? WHITE : [255, 226, 150, 1], a, { r: r2 }, null, 0);
-    if (hv > 0) { g.add(M, X(hv), 0, bw * hv, bh, 0, col, a, { r: r2 }, null, hu > 0 && hu < 110 ? 1.8 : 0); g.add(M, X(hv), 1, bw * hv, bh * 0.42, 0, [255, 255, 255, 0.34], a, { r: r2 }, null, 0); g.add(M, X(hv), bh * 0.72, bw * hv, bh * 0.28, 0, [0, 0, 0, 0.22], a, { r: r2 }, null, 0); }
-    const num = String(Math.round(h0.v * fill)); line(ID, num, left ? x0 + w - 8 - textW(fontOf(17, 900, false, false), num) : x0 + 8, y0 + 46, 17, 900, h0.v > 25 ? [255, 250, 236, 1] : [255, 140, 120, 1], a, { sh: THIN });
+  // ── 깎인 체력: 맞은 사람 위에 작게 떠올랐다 스러짐 ──
+  if (!intro && kt < KF + 500 && !blk) for (const b of blows) { const u = t - b.at; if (u < 0 || u > 1000 || b.dmg <= 0 || blows.some((c) => c.crit && !c.ko && c.at > b.at && c.by === b.v && t > c.at)) continue; const v = slot(b.v), big = b.crit || b.ko, fs = Math.round(Math.min(46, 23 + b.dmg * 0.55)), z = RM ? 1 : mix(1.28, 1, out(u / 150)), a = al * cl(u / 50) * cl((1000 - u) / 420), R = V.A?.[v], p = b.ko && u > b.F ? [W * (v ? 0.72 : 0.28), (L.top + L.cy) / 2] : R ? pt(V.K, R.x - R.s * (L.P ? (big ? 8 : 16) : 62), R.y - (L.P ? 196 : 178) * R.sc) : [W / 2, H / 2], x = cl(p[0], fs * 1.5, W - fs * 1.5), y = Math.max(p[1], L.top + fs + 10) - out(u / 1000) * 16; line(at(x, y, 0, z), `−${b.dmg}`, 0, fs * 0.36, fs, 700, big ? [226, 76, 54, 1] : BONE, a, { mid: true, ff: true, sh: SOFT }); }
+  // ── 회심의 일격: 때린 쪽 하늘에 세로로 쓴 글씨 ──
+  for (const b of blows) if (b.crit && !b.ko) { const u = t - b.at - b.F * 0.5, dur = 940; if (u < 0 || u > dur) continue; const m = slot(b.by), fs = L.P ? 31 : 25, a = al * cl(u / 90) * cl((dur - u) / 260), x = m ? W - L.sar - (L.P ? 40 : 60) : L.sal + (L.P ? 40 : 60), y0 = L.top + (L.P ? 30 : 16), z = RM ? 1 : mix(1.10, 1, out(u / 320)); g.add(at(x, y0 + fs * 2.9, Math.PI / 2), -fs * 3.5, -fs * 0.86, fs * 7, fs * 1.72, 13, [10, 6, 6, 1], a * 0.66, { uv: [b.seed * 3 + 2, 0, 0, 0] }, null, 0); [...'회심의 일격'].forEach((c, k) => { if (c !== ' ') line(at(x, y0 + fs * (k * 1.04 - (k > 3 ? 0.55 : 0)) + fs * 0.6, 0, z), c, 0, fs * 0.36, fs, 700, k > 3 ? [226, 76, 54, 1] : BONE, a * cl((u - k * 26) / 90), { mid: true, ff: true, sh: SOFT }); }); }
+  // ── 몇 합째인지 ──
+  for (const m of PL.marks) { const u = t - m.at, end = Math.min(1500, (PL.marks[PL.marks.indexOf(m) + 1]?.at ?? PL.ko) - m.at); if (u < 0 || u > end || blk) continue; const lb = m.last ? '마지막 합' : `제 ${m.n}합`, a = al * cl(u / 200) * cl((end - u) / 240), fs = L.P ? 17 : 15, f = fontOf(fs, 700, false, true), w = textW(f, lb) + fs * 0.2 * ([...lb].length - 1), y = L.top + (L.P ? 32 : 24), l = 34 * out(u / 420); line(ID, lb, W / 2 + fs * 0.1, y, fs, 700, BONE, a, { mid: true, ff: true, sp: fs * 0.2, sh: SOFT }); for (const s of [-1, 1]) box(g, s < 0 ? W / 2 - w / 2 - 14 - l : W / 2 + w / 2 + 14, y - fs * 0.36, l, 1, BRASS, a * 0.9); }
+  // ── 이름표와 체력 (검은 띠 안) ──
+  const pk = intro ? 0 : kt > KF + 300 ? cl(1 - (kt - KF - 300) / 260) : 1, tp = t - PL.T1; if (pk > 0) for (const i of [0, 1]) {
+    const e = PL.quick ? 1 : out((tp - 160) / 320), wq = S.who[i], left = i === 0, h0 = hp[i], hu = h0.h, x0 = L.plate[i][0], y0 = L.plate[i][1], w = L.pw, a = al * pk * e; if (e <= 0) continue; const low = h0.v <= 25, num = String(Math.round(h0.v)), nf = fontOf(18, 700, false, true), cw = textW(nf, '100') + 12;
+    const nfs = Math.min(21, (w * 0.5) / Math.max(3, [...wq.name].length)), nm = fontOf(nfs, 700, false, true), nw = textW(nm, wq.name), sw = textW(fontOf(11.5, 600, false, false), wq.sub), sf = Math.min(11.5, 11.5 * (w - cw - nw - 12) / Math.max(1, sw)), up = L.P && left ? 1 : 0, ty = y0 + (up ? 32 : 19), by = y0 + (up ? 4 : L.P ? 34 : 28), nx = left ? x0 : x0 + w - nw;
+    line(ID, wq.name, nx, ty, nfs, 700, BONE, a, { ff: true }); line(ID, wq.sub, left ? nx + nw + 9 : nx - 9 - sw * sf / 11.5, ty - 1, sf, 600, DIM, a, {}); line(ID, num, left ? x0 + w - textW(nf, num) : x0, ty, 18, 700, low ? BLOOD : BONE, a, { ff: true });
+    const bh = 5, hv = cl(h0.v / 100), hw = cl(h0.w / 100), col = low ? [188, 46, 32, 1] : [203, 178, 126, 1], bx = (k) => (left ? x0 : x0 + w * (1 - k)); box(g, x0, by, w, bh, [50, 40, 35, 1], a); if (hw > hv) box(g, bx(hw), by, w * hw, bh, hu < 200 ? [250, 240, 224, 1] : [150, 40, 28, 1], a); if (hv > 0) { box(g, bx(hv), by, w * hv, bh, col, a); box(g, bx(hv), by, w * hv, 1.2, [255, 246, 222, 1], a * 0.38); }
+    for (const k of [0.25, 0.5, 0.75]) box(g, x0 + w * k, by, 1, bh, NIGHT, a * 0.7);
   }
-  // ── 한마디 ──
-  if (pk > 0) { const i = PL.marks.findLastIndex((m) => t >= m.at), m = PL.marks[i], b2 = blows.filter((b) => b.at >= m.at)[1] || blows.at(-1), s = S.msg[i], u = t - b2.at; if (s && u > 0 && (L.P || !b2.crit || b2.ko)) { const fs = Math.min(17, (W - 32) / Math.max(10, [...s].length * 0.92)); line(ID, s, L.msg[0], L.msg[1] + (1 - out(u / 160)) * 8, fs, 800, [255, 240, 214, 1], al * pk * cl(u / 120), { mid: true, sh: THIN }); } }
+  // ── 한마디: 영화 자막처럼 ──
+  if (pk > 0 && !blk) { const i = PL.marks.findLastIndex((m) => t >= m.at), m = PL.marks[i], b2 = blows.filter((b) => b.at >= m.at)[1] || blows.at(-1), s = S.msg[i], u = t - b2.at - 60; if (s && u > 0) { const fs = Math.min(L.P ? 16 : 14, (W - 40) / Math.max(10, [...s].length * 0.92)); line(ID, s, L.msg[0], L.msg[1], fs, 600, BONE, al * pk * cl(u / 200), { mid: true, ff: true, sh: SOFT }); } }
   // ── 승부 ──
   if (kt > KF + 420) {
-    const u = kt - KF - 420, a = al * cl(u / 200), y = L.txt, dark = S.won === false; g.add(ID, -20, y - 46, W + 40, 128, 13, dark ? [18, 16, 26, 1] : [60, 14, 8, 1], 0.78 * a, { uv: [21, 0, 0, 0] }, null, 0);
-    const fs = Math.min(36, (W - 40) / Math.max(5, [...S.end[0]].length)); line(ID, S.end[0], W / 2, y + 4 + (1 - out(u / 260)) * 14, fs, 700, dark ? [226, 214, 220, 1] : [255, 236, 190, 1], a, { mid: true, ff: true, sh: THIN });
-    wrap(S.end[1], 15, 700, W - 44).slice(0, 3).forEach((s, i) => line(ID, s, W / 2, y + 32 + i * 21, 15, 700, [240, 222, 190, 1], a * cl((u - 160) / 200), { mid: true, sh: [{ x: 0, y: 1, blur: 0, col: [0, 0, 0, 1] }] }));
+    const u = kt - KF - 560, a = al * cl(u / 380), y = L.txt, lost = S.won === false, tl = S.end[0], fs = Math.min(L.P ? 34 : 28, (W - 60) / Math.max(5, [...tl].length)), ls = wrap(S.end[1], 13.5, 600, Math.min(W - 48, 560)).slice(0, 3), y1 = y - (ls.length - 1) * (L.P ? 10 : 6);
+    g.add(at(W / 2, y1 + 6), -W * 0.86, -86, W * 1.72, 172, 9, [0, 0, 0, 1], 0.78 * a, { col2: [0, 0, 0, 1], sf: 1 }, null, 0); if (a > 0) line(at(W / 2, y1, 0, RM ? 1 : mix(1.05, 1, out(u / 900))), tl, 0, 0, fs, 700, lost ? [198, 188, 182, 1] : [240, 226, 194, 1], a, { mid: true, ff: true, sp: fs * 0.06, sh: SOFT2 });
+    ls.forEach((s, i) => line(ID, s, W / 2, y1 + 27 + i * 20, 13.5, 600, [212, 198, 172, 1], a * cl((u - 260) / 320), { mid: true, sh: SOFT }));
+    const k = cl((st + 80) / 80), k2 = al * cl((st + 80) / 50); if (st > -80) { // 도장
+      const tx = tie ? '무' : lost ? '패' : '승', sz = L.P ? 58 : 48, tw = textW(fontOf(fs, 700, false, true), tl) + fs * 0.06 * ([...tl].length - 1), X = L.P ? W / 2 : W / 2 - Math.max(tw, ...ls.map((s) => textW(fontOf(13.5, 600, false, false), s))) / 2 - sz * 0.85, Y = L.P ? y1 - fs - sz * 0.62 : y1 + 4, z = RM ? 1 : mix(1.9, 1, k * k), M = at(X, Y, -0.06, z), col = tie ? [84, 76, 68, 1] : lost ? [58, 54, 64, 1] : [150, 30, 22, 1]; g.add(M, -sz / 2, -sz / 2, sz, sz, 27, col, k2, { col2: [232, 206, 178, 1], uv: [3.3, 0, 0, 0] }, null, 0); line(M, tx, 0, sz * 0.24, sz * 0.64, 700, [238, 220, 194, 1], k2, { mid: true, ff: true });
+    }
   }
-  if (st > -90) { // 도장
-    const u = st + 90, k = cl(u / 90), z = RM ? 1 : mix(3.2, 1, k * k), a = al * cl(u / 50), tx = tie ? '무' : S.won === false ? '패' : '승', sz = Math.min(96, W * 0.24, H * 0.24), X = L.P ? W * (tie ? 0.5 : 0.82) : W * (tie ? 0.5 : 0.80), Y = L.P ? H * (tie ? 0.30 : 0.27) : H * (tie ? 0.30 : 0.36), col = tie ? [92, 84, 78, 1] : S.won === false ? [52, 50, 74, 1] : [178, 30, 22, 1], M = at(X + shx, Y + shy, -0.16, z);
-    if (u > 90 && u < 620 && !RM) { const w = (u - 90) / 530, q2 = sz * (0.9 + 1.0 * out(w)); g.add(at(X, Y, 0.3), -q2, -q2, q2 * 2, q2 * 2, 24, [120, 96, 76, 1], al * (1 - w) * 0.8, { bw: 0.34, col2: [230, 208, 170, 1], uv: [5, 0, 0, 0] }, null, 0); }
-    g.add(M, -sz / 2 + 3, -sz / 2 + 5, sz, sz, 3, [0, 0, 0, 0.6], a, { uv: [10, 0, 0, 3], r: [8, 8, 8, 8] }, null, 0); g.add(M, -sz / 2, -sz / 2, sz, sz, 27, col, a, { col2: [255, 232, 205, 1], uv: [3.3, 0, 0, 0] }, null, 0); line(M, tx, 0, sz * 0.24, sz * 0.66, 700, [255, 238, 214, 1], a, { mid: true, ff: true });
-  }
-  if (t > 500) line(ID, kt > KF ? '화면을 누르면 닫힙니다' : '화면을 누르면 결과로', W / 2, H - (view.sab || 0) - 16, 11, 600, [255, 255, 255, 1], al * 0.45, { mid: true });
+  if (t > PL.T1 + 500) line(ID, kt > KF ? '화면을 누르면 닫힙니다' : '화면을 누르면 결과로', W / 2, H - L.sab - (L.P ? 12 : 13), 10.5, 600, DIM, al * (L.P ? 0.62 : 0) * bar, { mid: true });
+  { const c = t - PL.T1, k = PL.T1 ? (c < 0 ? 1 + c / 120 : 1 - c / 260) : 1 - t / 240; if (k > 0) box(g, 0, 0, W, H, NIGHT, al * k); } // 장면이 바뀔 때 잠깐 어두워짐
+  if (E > 0) box(g, 0, 0, W, H, NIGHT, al * cl(E / OUT));
+}
+// 막: 어두워지며 '일기토' 석 자. u: 막이 내리기 시작한 뒤 흐른 시간, k: 글씨 진하기
+function title(g, S, W, H, al, u, k) {
+  if (u < 9e3) box(g, 0, 0, W, H, NIGHT, al * io(u / SHUT)); const a = al * io((u - 120) / 260) * cl(k), fs = Math.min(54, W * 0.13), sp = fs * 0.34, y = H * 0.5; if (a <= 0) return;
+  line(at(W / 2 + sp / 2, y, 0, 1 + Math.min(u, 2400) * 0.00002), '일기토', 0, fs * 0.36, fs, 700, BONE, a, { mid: true, ff: true, sp }); const l = W * 0.16 * io((u - 160) / 420); for (const s of [-1, 1]) box(g, W / 2 - l, y + s * fs * 0.92, l * 2, 1, BRASS, a * 0.8);
 }
 // 화면을 다 덮어 뒤가 안 보이는 동안 (paint.js가 뒤에 있는 것을 그리지 않게)
-export const duelShut = (S, now) => S?.t0 != null && now - S.t0 > 230 && now - S.t0 < S.plan.total - 270;
+export const duelShut = (S, now) => S?.tb != null && now - S.tb > SHUT + 20 && (S.t0 == null || now - S.t0 < S.plan.total - OUT - 20);
 export { weaponOf };

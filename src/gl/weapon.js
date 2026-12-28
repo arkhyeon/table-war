@@ -8,26 +8,26 @@ const hash = (s) => { let h = 7; for (const c of s) h = (Math.imul(h, 31) + c.ch
 export const weaponOf = (g) => { const n = String(g.name || '').replace(/^비장 /, ''); if (KNOWN[n]) return KNOWN[n]; const p = g.pool || String(g.id || '').split(':')[0], L = BY[p] || STOCK[stockOf(g)] || STOCK.east; return L[hash(n) % L.length]; };
 export const LONG = new Set(['glaive', 'snake', 'halberd', 'spear', 'trident', 'axe', 'mace']); // 긴 자루
 
-const INK = '#1a0f0a';
+const INK = 'rgba(16,10,8,.72)'; // 가는 어두운 가장자리
 export function drawWeapon(x, w, h, kind, dye = '#a8261c') {
   x.save(); x.scale(w / 1000, h / 200); x.lineJoin = 'round'; x.lineCap = 'round';
-  const steel = (y0, y1, dark = 0) => { const q = x.createLinearGradient(0, y0, 0, y1); q.addColorStop(0, dark ? '#aeb4bd' : '#eef2f7'); q.addColorStop(0.42, dark ? '#7f8690' : '#c9d2dc'); q.addColorStop(0.5, '#6d7683'); q.addColorStop(1, dark ? '#4a505a' : '#a4aebb'); return q; };
-  const gold = (y0, y1) => { const q = x.createLinearGradient(0, y0, 0, y1); q.addColorStop(0, '#fff0b8'); q.addColorStop(0.45, '#d9a441'); q.addColorStop(1, '#7a4c14'); return q; };
-  const shape = (f, fill, lw = 5) => { x.beginPath(); f(); x.closePath(); x.fillStyle = fill; x.fill(); if (lw) { x.strokeStyle = INK; x.lineWidth = lw; x.stroke(); } };
-  const bar = (a, b, t, fill, lw = 5) => shape(() => x.rect(a, 100 - t / 2, b - a, t), fill, lw);
-  const shaft = (a, b, col = ['#8c4a2c', '#5a2416', '#2c100a']) => { const q = x.createLinearGradient(0, 91, 0, 110); q.addColorStop(0, col[0]); q.addColorStop(0.5, col[1]); q.addColorStop(1, col[2]); bar(a, b, 18, q); for (const k of [0.02, 0.32, 0.36]) bar(a + (b - a) * k, a + (b - a) * k + 14, 24, gold(88, 112), 4); };
-  const cloth = (a, len, col = dye) => { for (let i = 0; i < 9; i++) { x.beginPath(); const y = 100 + (i - 4) * 5; x.moveTo(a, 100 + (i - 4) * 2.4); x.quadraticCurveTo(a - len * 0.4, y + 14, a - len * (0.75 + 0.25 * ((i * 37) % 10) / 10), y + 34 + (i % 3) * 7); x.strokeStyle = i % 2 ? col : INK; x.globalAlpha = i % 2 ? 1 : 0.55; x.lineWidth = i % 2 ? 8 : 10; x.stroke(); } x.globalAlpha = 1; };
-  const shine = (pts, a = 0.75, lw = 5) => { x.beginPath(); pts.forEach((p, i) => (i ? x.lineTo(...p) : x.moveTo(...p))); x.strokeStyle = `rgba(255,255,255,${a})`; x.lineWidth = lw; x.stroke(); };
+  const steel = (y0, y1, dark = 0) => { const q = x.createLinearGradient(0, y0, 0, y1); q.addColorStop(0, dark ? '#8b9098' : '#c6ccd3'); q.addColorStop(0.42, dark ? '#666c75' : '#9aa2ac'); q.addColorStop(0.5, '#555c67'); q.addColorStop(1, dark ? '#3b4049' : '#7c858f'); return q; };
+  const gold = (y0, y1) => { const q = x.createLinearGradient(0, y0, 0, y1); q.addColorStop(0, '#c9a765'); q.addColorStop(0.45, '#8f6a36'); q.addColorStop(1, '#4b311a'); return q; };
+  const shape = (f, fill, lw = 1.8) => { x.beginPath(); f(); x.closePath(); x.fillStyle = fill; x.fill(); if (lw) { x.strokeStyle = INK; x.lineWidth = lw; x.stroke(); } };
+  const bar = (a, b, t, fill, lw = 1.8) => shape(() => x.rect(a, 100 - t / 2, b - a, t), fill, lw);
+  const shaft = (a, b, col = ['#5e3e2b', '#3d261b', '#1c110c']) => { const q = x.createLinearGradient(0, 92, 0, 109); q.addColorStop(0, col[0]); q.addColorStop(0.5, col[1]); q.addColorStop(1, col[2]); bar(a, b, 16, q); for (const k of [0.02, 0.32, 0.36]) bar(a + (b - a) * k, a + (b - a) * k + 9, 21, gold(90, 110), 1); };
+  const cloth = (a, len, col = dye) => { for (let i = 0; i < 26; i++) { const r = ((i * 37) % 23) / 23, s = ((i * 53) % 29) / 29; x.beginPath(); x.moveTo(a, 100 + (r - 0.5) * 12); x.quadraticCurveTo(a - len * 0.4, 104 + (r - 0.5) * 34 + s * 6, a - len * (0.55 + 0.45 * s), 118 + (r - 0.5) * 52); x.strokeStyle = i % 3 ? col : INK; x.globalAlpha = 0.55 + s * 0.45; x.lineWidth = 2.6; x.stroke(); } x.globalAlpha = 1; };
+  const shine = (pts, a = 0.75, lw = 5) => { a *= 0.6; lw *= 0.6; x.beginPath(); pts.forEach((p, i) => (i ? x.lineTo(...p) : x.moveTo(...p))); x.strokeStyle = `rgba(255,255,255,${a})`; x.lineWidth = lw; x.stroke(); };
   const pommel = (a) => { shape(() => x.arc(a, 100, 15, 0, 7), gold(84, 116)); shape(() => x.arc(a, 100, 6, 0, 7), INK, 0); };
   if (kind === 'spear' || kind === 'trident') {
     shaft(20, 790); cloth(800, 120);
     if (kind === 'trident') { shape(() => { x.moveTo(806, 90); x.quadraticCurveTo(812, 40, 880, 34); x.lineTo(960, 40); x.quadraticCurveTo(880, 52, 846, 90); x.lineTo(985, 100); x.lineTo(846, 110); x.quadraticCurveTo(880, 148, 960, 160); x.lineTo(880, 166); x.quadraticCurveTo(812, 160, 806, 110); }, steel(34, 166)); }
-    else { shape(() => { x.moveTo(812, 88); x.quadraticCurveTo(860, 56, 900, 70); x.lineTo(992, 100); x.lineTo(900, 130); x.quadraticCurveTo(860, 144, 812, 112); }, steel(62, 138)); shine([[826, 88], [896, 78], [972, 98]]); }
-    bar(780, 818, 34, gold(82, 118));
+    else { shape(() => { x.moveTo(818, 92); x.quadraticCurveTo(846, 62, 880, 66); x.lineTo(992, 100); x.lineTo(880, 134); x.quadraticCurveTo(846, 138, 818, 108); }, steel(64, 136)); shine([[830, 92], [884, 80], [974, 99]]); }
+    bar(786, 820, 28, gold(86, 114));
   } else if (kind === 'glaive') { // 청룡언월도
     shaft(20, 660); cloth(676, 110);
     shape(() => { x.moveTo(690, 118); x.quadraticCurveTo(660, 60, 700, 40); x.quadraticCurveTo(716, 64, 742, 66); x.quadraticCurveTo(770, 36, 812, 44); x.lineTo(804, 66); x.quadraticCurveTo(900, 62, 992, 22); x.quadraticCurveTo(964, 128, 850, 156); x.quadraticCurveTo(752, 176, 690, 118); }, steel(26, 172)); 
-    x.beginPath(); x.moveTo(706, 124); x.quadraticCurveTo(780, 158, 860, 136); x.quadraticCurveTo(944, 112, 982, 34); x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 7; x.stroke(); shine([[740, 84], [800, 86], [900, 74]], 0.35, 4);
+    x.beginPath(); x.moveTo(706, 124); x.quadraticCurveTo(780, 158, 860, 136); x.quadraticCurveTo(944, 112, 982, 34); x.strokeStyle = 'rgba(236,240,244,.8)'; x.lineWidth = 3; x.stroke(); shine([[740, 84], [800, 86], [900, 74]], 0.35, 4);
     bar(652, 700, 40, gold(80, 120)); shape(() => x.arc(690, 100, 17, 0, 7), dye);
   } else if (kind === 'halberd') { // 방천화극
     shaft(20, 740); cloth(752, 120);
@@ -37,7 +37,7 @@ export function drawWeapon(x, w, h, kind, dye = '#a8261c') {
     shaft(20, 660); cloth(672, 110); const top = [], bot = []; for (let i = 0; i <= 30; i++) { const t = i / 30, X = 690 + t * 262, y = 100 + Math.sin(t * Math.PI * 4) * 17, k = 21 - t * 4; top.push([X, y - k]); bot.push([X, y + k]); }
     shape(() => { top.forEach((p, i) => (i ? x.lineTo(...p) : x.moveTo(...p))); x.lineTo(996, 74); x.lineTo(964, 100); x.lineTo(996, 126); bot.reverse().forEach((p) => x.lineTo(...p)); }, steel(66, 134)); shine(top.map(([a, b]) => [a, b + 14]), 0.8, 4); bar(652, 696, 38, gold(81, 119));
   } else if (kind === 'axe') {
-    shaft(20, 900); shape(() => { x.moveTo(790, 92); x.quadraticCurveTo(806, 40, 770, 8); x.quadraticCurveTo(880, -6, 948, 24); x.quadraticCurveTo(902, 50, 890, 92); }, steel(0, 96)); x.beginPath(); x.moveTo(778, 12); x.quadraticCurveTo(880, 0, 940, 26); x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = 8; x.stroke();
+    shaft(20, 900); shape(() => { x.moveTo(790, 92); x.quadraticCurveTo(806, 40, 770, 8); x.quadraticCurveTo(880, -6, 948, 24); x.quadraticCurveTo(902, 50, 890, 92); }, steel(0, 96)); x.beginPath(); x.moveTo(778, 12); x.quadraticCurveTo(880, 0, 940, 26); x.strokeStyle = 'rgba(236,240,244,.8)'; x.lineWidth = 3; x.stroke();
     shape(() => { x.moveTo(806, 108); x.lineTo(816, 158); x.lineTo(868, 158); x.lineTo(876, 108); }, steel(108, 160, 1)); bar(786, 896, 36, gold(82, 118)); cloth(790, 90); shape(() => { x.moveTo(896, 86); x.lineTo(984, 100); x.lineTo(896, 114); }, steel(86, 114));
   } else if (kind === 'mace') {
     shaft(20, 760); bar(748, 786, 40, gold(80, 120)); cloth(756, 90);
@@ -53,7 +53,7 @@ export function drawWeapon(x, w, h, kind, dye = '#a8261c') {
     const T = [], B = []; for (let i = 0; i <= 26; i++) { const t = i / 26, X = G0 + 30 + (tip - G0 - 90) * t; T.push([X, mid(t) - wd(t)]); B.push([X, mid(t) + wd(t)]); }
     const end = curve ? [tip, mid(1.06) - wd(1) * 0.9] : [tip, 100];
     shape(() => { T.forEach((p, i) => (i ? x.lineTo(...p) : x.moveTo(...p))); x.lineTo(...end); B.slice().reverse().forEach((p) => x.lineTo(...p)); }, steel(mid(0.5) - fat, mid(0.5) + fat));
-    if (curve) { x.beginPath(); B.forEach((p, i) => (i ? x.lineTo(p[0], p[1] - 5) : x.moveTo(p[0], p[1] - 5))); x.lineTo(end[0] - 8, end[1] + 4); x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = 7; x.stroke(); shine(T.map(([a, b]) => [a, b + 9]), 0.35, 4); } else { shine([[G0 + 40, 100], [tip - 40, 100]], 0.55, 5); shine(T.map(([a, b]) => [a, b + 6]), 0.7, 4); }
+    if (curve) { x.beginPath(); B.forEach((p, i) => (i ? x.lineTo(p[0], p[1] - 5) : x.moveTo(p[0], p[1] - 5))); x.lineTo(end[0] - 8, end[1] + 4); x.strokeStyle = 'rgba(236,240,244,.8)'; x.lineWidth = 3; x.stroke(); shine(T.map(([a, b]) => [a, b + 9]), 0.35, 4); } else { shine([[G0 + 40, 100], [tip - 40, 100]], 0.55, 5); shine(T.map(([a, b]) => [a, b + 6]), 0.7, 4); }
     const wrap = kind === 'long' ? ['#6b4a2b', '#3a2414', '#1c100a'] : kind === 'katana' ? ['#3a4a6b', '#1e2740', '#0c101c'] : ['#8c4a2c', '#5a2416', '#2c100a'], q = x.createLinearGradient(0, 84, 0, 116); wrap.forEach((v, i) => q.addColorStop(i / 2, v));
     bar(40, G0 + 6, 30, q); for (let a = 62; a < G0 - 10; a += 30) { x.beginPath(); x.moveTo(a, 86); x.lineTo(a + 20, 114); x.moveTo(a + 20, 86); x.lineTo(a, 114); x.strokeStyle = kind === 'katana' ? 'rgba(236,226,200,.8)' : 'rgba(214,164,84,.7)'; x.lineWidth = 5; x.stroke(); }
     if (kind === 'long') { bar(G0 - 2, G0 + 26, 130, gold(35, 165)); shape(() => x.arc(28, 100, 24, 0, 7), gold(76, 124)); } else if (kind === 'katana') { shape(() => x.ellipse(G0 + 14, 100, 13, 36, 0, 0, 7), gold(64, 136)); bar(20, 44, 32, gold(84, 116)); } else if (kind === 'sword') { shape(() => { x.moveTo(G0 - 8, 100); x.lineTo(G0 + 2, 58); x.lineTo(G0 + 32, 70); x.lineTo(G0 + 32, 130); x.lineTo(G0 + 2, 142); }, gold(58, 142)); pommel(28); cloth(26, 26); } else { shape(() => x.ellipse(G0 + 14, 100, 15, 40, 0, 0, 7), gold(60, 140)); pommel(26); cloth(30, 30); }
