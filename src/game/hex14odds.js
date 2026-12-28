@@ -36,7 +36,8 @@ export function siegeSim(s, grid, us, c, K, max = 45) {
   const wet = weatherAt(s, grid, c.tile) === 'rain', L = us.map((u) => { const gs = gensOf(s, u.gens); return { n: u.troops, a: (unitStats(s, u).atk / 100) * afloat(s, grid, u), w: (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: 1 - t14(gs, '노련'), from: u.from || 0 }; });
   const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
   while (day < max && T0 > 0) {
-    day++; const on = L.filter((x) => x.n > 300 && x.from < day), sum = on.reduce((a, x) => a + x.n, 0); if (!sum) { if (L.some((x) => x.n > 300)) continue; break; }
+    day++; if (day % 10 === 5) { if (K.fix) dur = Math.min(c.maxDur, Math.max(0, dur) + K.fix); if (K.grow) T0 += K.grow; } // 순이 바뀔 때마다 성벽을 고치고 병사를 새로 뽑음
+    const on = L.filter((x) => x.n > 300 && x.from < day), sum = on.reduce((a, x) => a + x.n, 0); if (!sum) { if (L.some((x) => x.n > 300)) continue; break; }
     for (const x of on) {
       const walled = dur > 0; dur -= (x.n * 0.004 * x.a * x.w) / iron; if (dur <= 0 && wallDay === null) wallDay = day;
       T0 -= (x.n * 0.012 * x.a * (walled ? 0.35 : 1.8)) / guardT; if (T0 <= 0) break;
@@ -46,18 +47,32 @@ export function siegeSim(s, grid, us, c, K, max = 45) {
   const left = L.reduce((a, x) => a + Math.max(0, x.n), 0);
   return { days: T0 <= 0 ? day : null, wallDay, left, loss: start - left, start, guard: Math.max(0, T0) };
 }
+// 나라가 지키는 성은 치는 동안에도 순마다 성벽을 고치고 병사를 채움. 천 명쯤으로 치면 실제로 걸린 날과 가장 가까움 (이것을 빼면 실제의 4분의 3쯤으로 짧게 나왔음). 빈 성은 그대로
+const mended = (s, c, K) => (!K || c.owner === null || isOutlaw(s, c.owner) ? K : { ...K, fix: c.maxDur * (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0.05), grow: 1000 });
+// 그 성을 치는 동안 옆의 적 성에서 우리를 덮치러 나올 만한 곳 (컴퓨터 나라가 정하는 셈 hex14ai.js 2)와 같이: 네 칸 안의 성은 우리 부대보다 두 배 넘게 세면 나옴). 아는 성만 셈.
+// 재 보니 이렇게 센 이웃을 두고 친 싸움은 열셋 가운데 둘만 이겼음. left: 싸우는 동안 남는 몫(끝날 무렵이 가장 약함) · need: 이만큼 데려가면 안 나옴
+export function ambush(s, grid, us, c, left = 1) {
+  const pid = us[0].nation, lo = Math.min(...us.map((u) => u.troops)) * left, F = ['easy', 'r1', 'r2'].includes(s.opts?.difficulty) ? (us.some((u) => u.siege) ? 0.9 : 1.3) : 2.2; let hit = null, need = 0;
+  for (const d of s.castles) {
+    if (d === c || d.owner === null || d.owner === pid || isOutlaw(s, d.owner) || grid.dist(d.tile, c.tile) > 4 * (grid.k || 1) + 1 || !enemy(s, pid, d.owner)) continue;
+    const K = knownGuard(s, grid, d, pid); if (!K || K.troops < lo * F + 2000 || (K.sure && !castleGens(s, d).length)) continue;
+    need = Math.max(need, (K.troops - 2000) / F / left); if (!hit || K.troops > hit.n) hit = { id: d.id, n: K.troops };
+  }
+  return hit && { ...hit, need: Math.ceil(need / 1000) * 1000 };
+}
 const gradeOf = (r) => (r.days === null ? 'no' : r.left >= r.start * 0.7 && r.days <= 16 ? 'good' : r.left >= r.start * 0.45 && r.days <= 26 ? 'fair' : 'hard');
 // 승산: 부대(들)로 이 성을 치면. 둘레의 적 부대가 구하러 올 수 있으면 near에 병력을 담아 줌
 export function siegeOdds(s, grid, us, c) {
-  const K = knownGuard(s, grid, c); if (!K || !us.length) return null;
-  const r = siegeSim(s, grid, us, c, K), sight = fogOn(s) ? sightOf(s, grid) : null;
+  const K = mended(s, c, knownGuard(s, grid, c)); if (!K || !us.length) return null;
+  const r = siegeSim(s, grid, us, c, K), hit = r.days === null || s.final?.cap === c.id ? null : ambush(s, grid, us, c, r.left / Math.max(1, r.start)), sight = fogOn(s) ? sightOf(s, grid) : null;
   if (r.days !== null) r.days = Math.max(1, r.days - (us[0].from || 0)); // 내가 닿은 날부터
   const near = c.owner === null ? 0 : s.units.filter((u) => u.nation === c.owner && !u.routed && (!sight || sight[u.tile]) && grid.dist(u.tile, c.tile) <= 3 * (grid.k || 1)).reduce((a, u) => a + u.troops, 0);
   let g = gradeOf(r); if (near > r.start * 0.6 && g !== 'no') g = g === 'good' ? 'fair' : 'hard'; // 구하러 올 적이 가까우면 한 단계 낮춤
-  return { ...r, g, near, sure: K.sure, turn: K.turn, need: g === 'good' ? 0 : needTroops(s, grid, us[0], c, K, us.slice(1)) };
+  if (hit && g !== 'no') g = 'hard'; // 옆의 센 적이 덮치러 나오면 성은 이겨도 부대를 잃음
+  const n1 = g === 'good' ? 0 : needTroops(s, grid, us[0], c, K, us.slice(1)); return { ...r, g, near, hit, sure: K.sure, turn: K.turn, need: n1 && hit ? Math.max(n1, hit.need) : n1 };
 }
 // 이 장수(들)로 「유리」해지려면 병사가 얼마나 (천 단위, 10만까지 — 그래도 안 되면 null)
-export function needTroops(s, grid, u, c, K = knownGuard(s, grid, c), pals = []) {
+export function needTroops(s, grid, u, c, K = mended(s, c, knownGuard(s, grid, c)), pals = []) {
   if (!K) return null; const ok = (n) => gradeOf(siegeSim(s, grid, [{ ...u, troops: n }, ...pals], c, K)) === 'good';
   let a = 1, b = 100; if (!ok(b * 1000)) return null;
   while (a < b) { const m = (a + b) >> 1; if (ok(m * 1000)) b = m; else a = m + 1; }

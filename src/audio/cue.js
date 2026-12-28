@@ -12,7 +12,7 @@ export function cueOf(a, b, pid, msg = '') {
   if ((b.traitOffers || []).length < (a.traitOffers || []).length) return /고르지 않|그대로/.test(msg) ? 'back' : 'shine';
   const A = new Map(a.units.filter((u) => u.nation === pid).map((u) => [u.id, u])), mine = b.units.filter((u) => u.nation === pid), fresh = mine.filter((u) => !A.has(u.id));
   const hostile = (u) => { const o = u.order; if (!o) return false; if (o.kind === 'castle') return b.castles[o.id]?.owner !== pid; if (o.kind === 'unit') return b.units.find((x) => x.id === o.id)?.nation !== pid; return o.kind === 'fort' && b.forts?.find((x) => x.id === o.id)?.owner !== pid; };
-  if (fresh.length) return fresh.some((u) => u.scout) ? 'ride' : a.castles.some((c, i) => c.owner === pid && b.castles[i]?.troops < c.troops) ? 'sortie' : 'march';
+  if (fresh.length) return fresh.some((u) => u.scout) ? 'ride' : a.castles.some((c, i) => c.owner === pid && (b.castles[i]?.troops < c.troops || b.castles[i]?.pop < c.pop)) ? 'sortie' : 'march';
   if (b.castles.length > a.castles.length || (b.forts?.length || 0) > (a.forts?.length || 0)) return 'build';
   if (b.castles.some((c, i) => c.owner === pid && c.build && c.build.type !== a.castles[i]?.build?.type)) return 'build';
   if (/헐었습니다/.test(msg)) return 'wall';

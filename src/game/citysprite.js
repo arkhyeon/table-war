@@ -1,77 +1,6 @@
-// ───────── 성·관문·야전 시설: 작은 3D 모형을 비스듬히 내려다본 그림 ─────────
-// 산·숲과 같은 쪽(왼쪽 위)에서 빛을 받고 오른쪽 아래로 그림자를 떨어뜨림. 나라 색은 깃발과 지붕 끝에.
-// 좌표: x 오른쪽 · y 앞쪽(보는 사람 쪽) · z 위. 한 그림은 160×160, 땅의 가운데는 (80, 92)
-const U = 160, OY = 92, CY = 0.58, CZ = 0.84, YAW = 0.62, cs = Math.cos(YAW), sn = Math.sin(YAW);
-const L = [-0.7, 0.14, 0.7], STONE = 15, TILE = 16, PLAIN = 19;
-const C = { wall: [206, 192, 164], dark: [168, 154, 130], plaster: [236, 226, 204], red: [158, 58, 42], tile: [84, 100, 120], gold: [214, 162, 48], wood: [134, 92, 52], earth: [176, 156, 118], thatch: [172, 140, 84], cloth: [232, 222, 198] };
-let SN = 0; // 지금 그리는 그림에 쌓인 눈 (0~1): 하늘을 보는 면일수록 하얗게
-const SNOWY = [0, 0.4, 0.68, 0.88], WHITE = [240, 245, 252];
-const rot = (x, y) => [x * cs - y * sn, x * sn + y * cs];
-const P = (p) => [U / 2 + p[0], OY + p[1] * CY - p[2] * CZ];
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-// 면 하나 (꼭짓점 넷, 바깥에서 볼 때 한 방향): 밝기는 산과 같이 볕은 따뜻하게·그늘은 차갑게. ao = 꼭짓점마다 곱할 어두움
-function face(g, q, col, mode = PLAIN, uv = null, ao = null, two = false) {
-  const a = sub(q[1], q[0]), b = sub(q[2], q[0]); let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; let l = Math.hypot(...n); if (l < 1e-6) { const c = sub(q[3], q[0]); n = [b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]]; l = Math.hypot(...n) || 1; }
-  const see = n[1] * CZ + n[2] * CY; if (see <= 0) { if (!two) return; n = n.map((v) => -v); }
-  if (SN && n[2] / l > 0.2) { const u = Math.min(1, (n[2] / l - 0.2) * 1.9) * SN; col = col.map((v, j) => v + (WHITE[j] - v) * u); }
-  const d = (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / l, k = 0.62 + 0.52 * d, hi = Math.max(0, k - 0.85) * 1.1, lo = Math.max(0, 0.85 - k) * 0.95;
-  const cc = q.map((_, i) => { const m = ao ? ao[i] : 1; return col.map((v, j) => Math.max(0, Math.min(255, (v + ([255, 244, 214][j] - v) * hi) * (1 - lo) * m + [30, 34, 60][j] * lo * 0.6))).concat(1); });
-  const p = q.map(P), t = uv || [[0, 0], [0, 0], [0, 0], [0, 0]]; g.room(6, 1);
-  for (const i of [0, 1, 2, 0, 2, 3]) g.v(p[i][0], p[i][1], t[i][0], t[i][1], cc[i], 1, mode, 0, 0);
-}
-// 상자: 가운데 (x, y), 반너비 a(제 x축)·b(제 y축), 바닥 z, 높이 h. 성의 각도(YAW)로 돌려 세움
-function box(g, x, y, z, a, b, h, col, mode = PLAIN, brick = 5, top = null, taper = 0) {
-  const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]], lo = c.map(([i, j]) => [...rot(x + i * a, y + j * b), z]), hi = c.map(([i, j]) => [...rot(x + i * (a - taper), y + j * (b - taper)), z + h]), W = [2 * a, 2 * b, 2 * a, 2 * b], g0 = z < 1 ? 0.7 : 0.86;
-  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4, w = W[i] / brick, v = h / (brick * 0.55); face(g, [lo[i], lo[j], hi[j], hi[i]], col, mode, [[0, v], [w, v], [w, 0], [0, 0]], [g0, g0, 1, 1]); }
-  face(g, hi, top || col.map((v) => v * 0.98));
-}
-// 기와지붕: 처마는 납작하게 퍼지고 귀는 들리며, 위로 갈수록 가파름. 용마루 길이 r(제 x축)
-function roof(g, x, y, z, a, b, h, col, r = 0, trim = null, mode = TILE) {
-  const ring = (s, zz, lift) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [...rot(x + i * (r + (a - r) * s), y + j * b * s), zz + lift]), R = [ring(1, z, h * 0.12), ring(0.58, z + h * 0.34, 0), ring(0.06, z + h, 0)];
-  // 처마 아래 그늘
-  const e = ring(0.97, z - h * 0.06, h * 0.1); for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; face(g, [e[i], e[j], R[0][j], R[0][i]], trim || [70, 50, 40]); }
-  const N = Math.max(3, Math.round(a / 1.7)), M = Math.max(3, Math.round(b / 1.7));
-  for (let k = 0; k < 2; k++) for (let i = 0; i < 4; i++) { const j = (i + 1) % 4, n = i % 2 ? M : N, s0 = k ? 0.58 : 1, s1 = k ? 0.06 : 0.58, mid = (s) => (n * (1 - s)) / 2; face(g, [R[k][i], R[k][j], R[k + 1][j], R[k + 1][i]], col, mode, [[mid(s0), k ? 2 : 4], [n - mid(s0), k ? 2 : 4], [n - mid(s1), k ? 0 : 2], [mid(s1), k ? 0 : 2]], k ? [0.94, 0.94, 1.06, 1.06] : [0.82, 0.82, 0.94, 0.94]); }
-  if (r > 0) box(g, x, y, z + h * 0.94, r + 0.8, 0.7, h * 0.14, col.map((v) => Math.min(255, v * 1.12 + 14)));
-}
-// 전각: 흰 벽 + 붉은 기둥 + 지붕을 층수만큼
-function hall(g, x, y, z, a, b, h, col, floors = 1, trim = null) {
-  let zz = z; for (let f = 0; f < floors; f++) {
-    const s = 1 - f * 0.24, A = a * s, B = b * s, wh = h * (f ? 0.62 : 0.78); box(g, x, y, zz, A * 0.78, B * 0.78, wh, C.plaster);
-    for (const t of [-0.76, -0.26, 0.26, 0.76]) { box(g, x + t * A, y + B * 0.79, zz, 0.7, 0.35, wh, C.red); box(g, x + A * 0.79, y + t * B, zz, 0.35, 0.7, wh, C.red); }
-    roof(g, x, y, zz + wh, A * 1.16, B * 1.16, h * (f === floors - 1 ? 0.85 : 0.6), col, Math.max(0, A - B * 0.7), trim); zz += wh + h * (f === floors - 1 ? 0.85 : 0.34);
-  } return zz;
-}
-// 깃발: 천이 물결치고 접힌 곳이 어두움 (늘 보는 사람 쪽을 봄)
-function flag(g, x, y, z, h, col) {
-  const [X, Y] = rot(x, y), b = P([X, Y, z]), t = P([X, Y, z + h]), w = h * 0.78, H = h * 0.44, n = 5; g.room(6, 1); const q = (x0, y0, x1, y1, c) => { g.v(x0, y0, 0, 0, c, 1, PLAIN, 0, 0); g.v(x1, y0, 0, 0, c, 1, PLAIN, 0, 0); g.v(x1, y1, 0, 0, c, 1, PLAIN, 0, 0); g.v(x0, y0, 0, 0, c, 1, PLAIN, 0, 0); g.v(x1, y1, 0, 0, c, 1, PLAIN, 0, 0); g.v(x0, y1, 0, 0, c, 1, PLAIN, 0, 0); };
-  q(b[0] - 0.6, t[1] - 1.4, b[0] + 0.6, b[1], [72, 50, 32, 1]);
-  const at = (i) => { const u = i / n, s = Math.sin(u * 5.2) * (0.3 + u), m = 0.92 + Math.cos(u * 5.2) * 0.26; return [b[0] + 0.5 + u * w, t[1] + s * H * 0.14, H * (1 - u * 0.12), col.map((v) => Math.min(255, v * m + (m > 1 ? 18 : 0))).concat(1)]; };
-  g.room(n * 6, 1); for (let i = 0; i < n; i++) { const A = at(i), B = at(i + 1); g.v(A[0], A[1], 0, 0, A[3], 1, PLAIN, 0, 0); g.v(B[0], B[1], 0, 0, B[3], 1, PLAIN, 0, 0); g.v(B[0], B[1] + B[2], 0, 0, B[3], 1, PLAIN, 0, 0); g.v(A[0], A[1], 0, 0, A[3], 1, PLAIN, 0, 0); g.v(B[0], B[1] + B[2], 0, 0, B[3], 1, PLAIN, 0, 0); g.v(A[0], A[1] + A[2], 0, 0, A[3], 1, PLAIN, 0, 0); }
-}
-// 땅에 떨어지는 그림자: [x, y, 반너비, 반깊이, 높이] 상자들의 그림자를 한 겹으로 (겹쳐도 더 짙어지지 않게)
-function shadows(g, list, al = 0.36) {
-  g.union(() => { for (const [x, y, a, b, h] of list) {
-    const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => rot(x + i * a, y + j * b)), pts = []; for (const [X, Y] of c) { pts.push([U / 2 + X, OY + Y * CY], [U / 2 + X + h * 0.72, OY + Y * CY + h * 0.2]); }
-    pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]); const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]), half = (l) => { const s = []; for (const p of l) { while (s.length > 1 && cr(s.at(-2), s.at(-1), p) <= 0) s.pop(); s.push(p); } s.pop(); return s; }, hull = [...half(pts), ...half([...pts].reverse())];
-    g.fillStyle = `rgba(22,22,40,${al})`; g.beginPath(); hull.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fill();
-  } });
-}
-// 뒤에서 앞으로 그림
-const play = (list) => list.map(([x, y, f, bias = 0]) => [rot(x, y)[1] + bias, f]).sort((a, b) => a[0] - b[0]).forEach((e) => e[1]());
-
-function wall(g, out, x0, y0, x1, y1, h, t, n) { // 성벽 한 줄을 토막 내서 (앞뒤 순서가 맞게) — 위에 여장(톱니)
-  const hz = y0 === y1; for (let i = 0; i < n; i++) { const u = (i + 0.5) / n, x = x0 + (x1 - x0) * u, y = y0 + (y1 - y0) * u, l = Math.hypot(x1 - x0, y1 - y0) / n / 2; out.push([x, y, () => {
-    box(g, x, y, 0, hz ? l + 0.05 : t, hz ? t : l + 0.05, h, C.wall, STONE, 5.2, [186, 172, 144]);
-    for (const s of [-0.5, 0.5]) for (const e of [-1, 1]) box(g, hz ? x + s * l : x + e * (t - 0.7), hz ? y + e * (t - 0.7) : y + s * l, h, hz ? l * 0.3 : 0.8, hz ? 0.8 : l * 0.3, 2.6, C.wall);
-  }]); }
-}
-function gate(g, x, y, a, b, h, col, big, trim) { // 앞벽(제 +y쪽)의 성문과 문루
-  box(g, x, y, 0, a, b, h, C.wall, STONE, 5.2); const f = y + b + 0.12, w = a * 0.42, H = h * 0.68, pt = [[-1, 0], [1, 0], [1, 0.6], [0.72, 0.87], [0, 1], [-0.72, 0.87], [-1, 0.6]].map(([i, k]) => P([...rot(x + i * w, f), k * H]));
-  g.fillStyle = '#2b1c12'; g.beginPath(); pt.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fill();
-  for (const s of [-0.86, -0.5, 0.5, 0.86]) box(g, x + s * a, y + b - 0.8, h, a * 0.1, 0.8, 2.4, C.wall);
-  hall(g, x, y, h, a * 0.95, b * 1.15, big ? 11 : 9.5, col, big ? 2 : 1, trim);
-}
+// ───────── 성·관문·야전 시설 그림: 중국식 성과 야전 시설은 여기, 다른 지역 성은 citystyle.js ─────────
+import { U, OY, STONE, TILE, PLAIN, C, SN, rot, P, face, box, roof, hall, flag, shadows, play, wall, gate, snowed } from './boxart.js';
+import { styledCity, styledPass } from './citystyle.js';
 
 function city(g, col, capital) {
   const A = capital ? 47 : 42, h = capital ? 14 : 12, t = 3, rc = capital ? C.gold : C.tile, trim = col.map((v) => v * 0.8), o = [], tw = capital ? 8 : 7;
@@ -129,7 +58,7 @@ function trap(g, col) { // 함정: 파 놓은 구덩이 속 말뚝, 위를 반�
 }
 const DRAW = { pass, camp, tower, fence, trap };
 // 지도 붓(WebGL)으로 바로 그림: 크기마다 한 번만 그려 두고 다시 씀. (x, y)는 그림의 왼쪽 위
-const snowed = (lv, fn) => { SN = SNOWY[lv] || 0; fn(); SN = 0; };
-export const drawCastle = (g, kind, capital, col, x, y, w, snow = 0) => { const far = kind !== 'pass' && w * g.m[0] < 118; return g.drawSprite(`${kind === 'pass' ? 'p' : capital ? 'k' : 'c'}${far ? 'f' : ''}${snow || ''}${col}`, U, (c) => snowed(snow, () => { const k = c.rgba(col).slice(0, 3); if (kind === 'pass') pass(c, k); else (far ? cityFar : city)(c, k, capital); }), x, y, w); };
+// st = 지역 모양 (citystyle.js, 없으면 중국식)
+export const drawCastle = (g, kind, capital, col, x, y, w, snow = 0, st = '') => { const P1 = kind === 'pass', far = !P1 && w * g.m[0] < 118; if (st === 'cn') st = ''; return g.drawSprite(`${P1 ? 'p' : capital ? 'k' : 'c'}${far ? 'f' : ''}${snow || ''}${st}${col}`, U, (c) => snowed(snow, () => { const k = c.rgba(col).slice(0, 3); if (st) (P1 ? styledPass(c, st, k) : styledCity(c, st, k, capital, far)); else if (P1) pass(c, k); else (far ? cityFar : city)(c, k, capital); }), x, y, w); };
 export const drawFort = (g, kind, col, x, y, w, snow = 0) => g.drawSprite(`f${kind}${snow || ''}${col}`, U, (c) => snowed(snow, () => (DRAW[kind] || fence)(c, c.rgba(col).slice(0, 3))), x, y, w);
 export const GROUND = OY / U; // 그림에서 땅 가운데의 높이 비율

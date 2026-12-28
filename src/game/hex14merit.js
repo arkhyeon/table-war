@@ -1,6 +1,6 @@
 // ───────── 공적: 싸워서 적 병사를 쓰러뜨리거나 내정을 맡으면 쌓이고, 일정 공적마다 특성을 하나 익히거나 올림 ─────────
 // 문턱마다 무작위 후보 3가지(새 특성·가진 특성 올리기 섞어서) 중 하나를 고름 — 매 판 다르게
-//   · 내 장수: 할 일 목록·✨ 표시에서 직접 고름. 특성이 3개로 차 있는데 새 특성을 고르면 무엇을 잊을지도 고름 (포켓몬 기술 배우기처럼)
+//   · 내 장수: 처음에는 알아서 익힘(pickFor: 그 장수에게 어울리고 등급이 많이 오르는 것). 「알아서 키우기」를 끄면(s.handGens) 할 일 목록에서 직접 고르고, 특성이 3개로 차 있으면 무엇을 잊을지도 고름
 //   · 컴퓨터 장수: 알아서 고름 (올리기 우선, 가득 차면 가장 낮은 것과 바꿈)
 // 후보는 지도에 맞게 뽑음: 사막·동토가 드문 지도에선 「풍토」가, 항구가 적으면 「수군·교역」이 잘 안 나옴
 import { T14 } from './hex14traits.js';
@@ -11,7 +11,7 @@ import { ROLES, jobGen } from './hex14gov.js';
 import { hasPolicy } from './hex14policy.js';
 import { bl } from './hex14build.js';
 import { rm } from './hex14mod.js';
-import { bondCredit } from './hex14items.js';
+import { bondCredit, tidyItems } from './hex14items.js';
 
 // 이만큼 공적이 쌓일 때마다 하나 (적 병사 1명 = 공적 1, 내정 담당 1순 = 약 600~1,400: 그 일에 쓰는 능력이 높을수록 빨라 한꺼번에 몰리지 않음)
 export const MERIT_STEPS = [15000, 50000, 150000, 400000, 1000000];
@@ -69,6 +69,8 @@ export function meritTurn(s) {
     if (g.status !== 'active' || !g.merit || g.boss) continue;
     while (nextMerit(g) !== null && g.merit >= nextMerit(g)) { g.meritLv = (g.meritLv || 0) + 1; grant(s, g); }
   }
+  if (!s.handGens && s.traitOffers?.length) answerAll(s); // 직접 고르던 때(옛 저장)에 밀린 것
+  tidyItems(s);
 }
 
 // 후보 3가지: 올리기(가진 특성 한 단계)와 새 특성을 섞어서
@@ -102,6 +104,7 @@ function grant(s, g) {
   g.traits = g.traits || [];
   const opts = meritOptions(s, g, rng);
   if (!opts.length) return;
+  if (!s.spectator && g.nation === s.playerId && !s.handGens) { learn(s, g, opts); return; }
   if (!s.spectator && g.nation === s.playerId) {
     s.traitOffers = [...(s.traitOffers || []), { gid: g.id, opts, lv: g.meritLv, turn: s.turn }];
     log(s, `✨ ${g.name}이(가) 공적 ${MERIT_STEPS[g.meritLv - 1] / 10000}만을 넘어 새 특성을 고를 수 있습니다 (할 일 목록)`, 'info', [g.nation]);
@@ -116,18 +119,24 @@ function autoPick(g, opts) {
   applyPick(g, pick, g.traits.length >= 3 && !pick[2] ? g.traits.reduce((a, b, i) => (b[1] < g.traits[a][1] ? i : a), 0) : null);
 }
 
-// 내 장수의 밀린 제안을 모두 알아서 (컴퓨터와 같은 기준. 가득 찼는데 더 나은 것이 없으면 그대로 둠)
+// 내 장수가 알아서 익힘: 등급이 오르는 값 × 그 장수·지도에 어울리는 정도가 가장 큰 것. 셋이 찼으면 가장 값싼 것을 잊는데, 그래도 손해면 그대로 둠
+export function pickFor(s, g, opts) {
+  const V = [0, 2, 4, 7], fit = (k) => (T14[k] ? traitFit(g, k) * (s.traitW?.[k] ?? 1) : 0), own = g.traits || [], cheap = own.length < 3 ? null : own.reduce((a, x, i) => (V[x[1]] * fit(x[0]) < V[own[a][1]] * fit(own[a][0]) ? i : a), 0);
+  let best = null, bv = 0.01;
+  for (const o of opts) {
+    const [k, t, up] = o, has = own.find(([x]) => x === k); if (up ? !has || has[1] >= t : has) continue; // 먼저 고른 것 때문에 이미 가진 특성·등급이 된 후보는 뺌
+    const v = up ? (V[t] - V[has[1]]) * fit(k) : V[t] * fit(k) - (cheap === null ? 0 : V[own[cheap][1]] * fit(own[cheap][0])); if (v > bv) { bv = v; best = o; }
+  }
+  return best && [best, best[2] ? null : cheap];
+}
+function learn(s, g, opts) {
+  g.traits = g.traits || []; const q = pickFor(s, g, opts); if (!q) return false; const old = q[1] === null ? null : g.traits[q[1]];
+  applyPick(g, q[0], q[1]); log(s, `✨ ${g.name}이(가) ${old ? `「${traitName(old)}」 대신 ` : ''}「${traitName(q[0])}」을(를) 익혔습니다`, 'info', [g.nation]); return true;
+}
+// 내 장수의 밀린 제안을 모두 알아서
 export function answerAll(s) {
   let n = 0;
-  for (const o of s.traitOffers || []) {
-    const g = s.generals[o.gid];
-    if (!g || g.status !== 'active' || g.nation !== s.playerId) continue;
-    g.traits = g.traits || [];
-    // 먼저 고른 것 때문에 이미 가진 특성·등급이 된 후보는 뺌
-    const opts = offerOpts(o).filter(([k, t, up]) => { const own = g.traits.find(([x]) => x === k); return up ? own && own[1] < t : !own; });
-    const low = Math.min(...g.traits.map((t) => t[1])), best = g.traits.length < 3 ? opts : opts.filter((x) => x[2] || x[1] > low);
-    if (best.length) { autoPick(g, best.slice().sort((a, b) => b[1] - a[1])); n++; }
-  }
+  for (const o of s.traitOffers || []) { const g = s.generals[o.gid]; if (g && g.status === 'active' && g.nation === s.playerId && learn(s, g, offerOpts(o))) n++; }
   s.traitOffers = [];
   return { ok: true, msg: n ? `장수들이 특성 ${n}개를 알아서 익혔습니다` : '더 나은 특성이 없어 그대로 두었습니다' };
 }

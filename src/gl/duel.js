@@ -53,14 +53,14 @@ export function duelCues(P, won) {
 function layout(W, H, k) {
   const P = H > W * 1.05, sat = (view.sat || 0) / k, sab = (view.sab || 0) / k, sal = (view.sal || 0) / k, sar = (view.sar || 0) / k, L = { P, fx: 24, sal, sar, sab };
   if (P) {
-    L.top = sat + 76; L.bot = sab + 84; const M = (L.top + H - L.bot) / 2, h = H - L.top - L.bot;
+    L.top = sat + 86; L.bot = sab + 36; const M = (L.top + H - L.bot) / 2, h = H - L.top - L.bot;
     L.u = Math.min(W * 0.0042, h * 0.0029); L.ui = Math.min(W * 0.0086, H * 0.0043); L.cy = M + h * 0.05; L.fy = -88; L.zo = 0.62; L.zi = 1.04; L.ze = 0.95; L.ex = 34; L.ew = 24; L.el = 84; L.ep = 66; L.hz = 70; L.slope = 0.12; L.ge = M + h * 0.21;
-    L.pw = Math.min(W - 36 - sal - sar, 420); L.plate = [[(W - L.pw) / 2, H - L.bot + 14], [(W - L.pw) / 2, sat + 12]]; L.msg = [W / 2, H - L.bot - 22]; L.txt = H - L.bot - 62;
+    L.vx = W / 2; L.vy = sat + 10; L.pw = Math.min((W - 32 - sal - sar) / 2, 215); L.msg = [W / 2, H - L.bot - 22]; L.txt = H - L.bot - 62;
     L.pane = [{ x: W * 0.47, y: H * 0.775 - sab * 0.4 }, { x: W * 0.53, y: H * 0.27 + sat * 0.35 }]; L.card = [{ x: W - 20 - sar, y: H * 0.5 + 62, r: 1 }, { x: 20 + sal, y: sat + 40, r: 0 }];
   } else {
     L.top = sat + 50; L.bot = sab + 36; const M = (L.top + H - L.bot) / 2, h = H - L.top - L.bot;
     L.u = Math.min(h * 0.0047, W * 0.0026); L.ui = Math.min(W * 0.0036, H * 0.0084); L.cy = M + h * 0.045; L.fy = -88; L.zo = 0.74; L.zi = 1.0; L.ze = 0.86; L.ge = M + h * 0.36; L.ex = 30; L.ew = 20; L.el = 132; L.ep = 84; L.hz = 64; L.slope = 0.06;
-    L.pw = Math.min(W * 0.40, 460); L.plate = [[16 + sal, sat + 9], [W - L.pw - 16 - sar, sat + 9]]; L.msg = [W / 2, H - sab - 13]; L.txt = H - L.bot - 44;
+    L.vx = (W + sal - sar) / 2; L.vy = sat + 7; L.pw = Math.min((W - 32 - sal - sar) / 2, 380); L.msg = [W / 2, H - sab - 13]; L.txt = H - L.bot - 44;
     L.pane = [{ x: W * 0.245, y: H * 0.56 }, { x: W * 0.755, y: H * 0.56 }]; L.card = [{ x: 24 + sal, y: H - sab - 58, r: 0 }, { x: W - 24 - sar, y: H - sab - 58, r: 1 }];
   }
   const dx = P ? W : -W * 0.14, dy = P ? -H * 0.10 : H, l = Math.hypot(dx, dy); L.cut = { x: W / 2, y: H / 2, n: [dy / l, -dx / l] }; return L; // 가르는 선에 수직인 방향 (내 쪽 → 상대 쪽)
@@ -105,13 +105,20 @@ function scene(g, S, W, H, al, now, zoom) {
   for (const b of blows) if (b.crit && !b.ko) { const u = t - b.at - b.F * 0.5, dur = 940; if (u < 0 || u > dur) continue; const m = slot(b.by), fs = L.P ? 31 : 25, a = al * cl(u / 90) * cl((dur - u) / 260), x = m ? W - L.sar - (L.P ? 40 : 60) : L.sal + (L.P ? 40 : 60), y0 = L.top + (L.P ? 30 : 16), z = RM ? 1 : mix(1.10, 1, out(u / 320)); g.add(at(x, y0 + fs * 2.9, Math.PI / 2), -fs * 3.5, -fs * 0.86, fs * 7, fs * 1.72, 13, [10, 6, 6, 1], a * 0.66, { uv: [b.seed * 3 + 2, 0, 0, 0] }, null, 0); [...'회심의 일격'].forEach((c, k) => { if (c !== ' ') line(at(x, y0 + fs * (k * 1.04 - (k > 3 ? 0.55 : 0)) + fs * 0.6, 0, z), c, 0, fs * 0.36, fs, 700, k > 3 ? [226, 76, 54, 1] : BONE, a * cl((u - k * 26) / 90), { mid: true, ff: true, sh: SOFT }); }); }
   // ── 몇 합째인지 ──
   for (const m of PL.marks) { const u = t - m.at, end = Math.min(1500, (PL.marks[PL.marks.indexOf(m) + 1]?.at ?? PL.ko) - m.at); if (u < 0 || u > end || blk) continue; const lb = m.last ? '마지막 합' : `제 ${m.n}합`, a = al * cl(u / 200) * cl((end - u) / 240), fs = L.P ? 17 : 15, f = fontOf(fs, 700, false, true), w = textW(f, lb) + fs * 0.2 * ([...lb].length - 1), y = L.top + (L.P ? 32 : 24), l = 34 * out(u / 420); line(ID, lb, W / 2 + fs * 0.1, y, fs, 700, BONE, a, { mid: true, ff: true, sp: fs * 0.2, sh: SOFT }); for (const s of [-1, 1]) box(g, s < 0 ? W / 2 - w / 2 - 14 - l : W / 2 + w / 2 + 14, y - fs * 0.36, l, 1, BRASS, a * 0.9); }
-  // ── 이름표와 체력 (검은 띠 안) ──
-  const pk = intro ? 0 : kt > KF + 300 ? cl(1 - (kt - KF - 300) / 260) : 1, tp = t - PL.T1; if (pk > 0) for (const i of [0, 1]) {
-    const e = PL.quick ? 1 : out((tp - 160) / 320), wq = S.who[i], left = i === 0, h0 = hp[i], hu = h0.h, x0 = L.plate[i][0], y0 = L.plate[i][1], w = L.pw, a = al * pk * e; if (e <= 0) continue; const low = h0.v <= 25, num = String(Math.round(h0.v)), nf = fontOf(18, 700, false, true), cw = textW(nf, '100') + 12;
-    const nfs = Math.min(21, (w * 0.5) / Math.max(3, [...wq.name].length)), nm = fontOf(nfs, 700, false, true), nw = textW(nm, wq.name), sw = textW(fontOf(11.5, 600, false, false), wq.sub), sf = Math.min(11.5, 11.5 * (w - cw - nw - 12) / Math.max(1, sw)), up = L.P && left ? 1 : 0, ty = y0 + (up ? 32 : 19), by = y0 + (up ? 4 : L.P ? 34 : 28), nx = left ? x0 : x0 + w - nw;
-    line(ID, wq.name, nx, ty, nfs, 700, BONE, a, { ff: true }); line(ID, wq.sub, left ? nx + nw + 9 : nx - 9 - sw * sf / 11.5, ty - 1, sf, 600, DIM, a, {}); line(ID, num, left ? x0 + w - textW(nf, num) : x0, ty, 18, 700, low ? BLOOD : BONE, a, { ff: true });
-    const bh = 5, hv = cl(h0.v / 100), hw = cl(h0.w / 100), col = low ? [188, 46, 32, 1] : [203, 178, 126, 1], bx = (k) => (left ? x0 : x0 + w * (1 - k)); box(g, x0, by, w, bh, [50, 40, 35, 1], a); if (hw > hv) box(g, bx(hw), by, w * hw, bh, hu < 200 ? [250, 240, 224, 1] : [150, 40, 28, 1], a); if (hv > 0) { box(g, bx(hv), by, w * hv, bh, col, a); box(g, bx(hv), by, w * hv, 1.2, [255, 246, 222, 1], a * 0.38); }
-    for (const k of [0.25, 0.5, 0.75]) box(g, x0 + w * k, by, 1, bh, NIGHT, a * 0.7);
+  // ── 이름표와 체력: 위쪽 검은 띠에 둘을 나란히 (왼쪽 우리, 오른쪽 상대). 막대는 가운데에서 맞대어 어느 쪽이 긴지, 숫자는 바로 옆에 붙여 누가 앞서는지 한눈에 ──
+  const pk = intro ? 0 : kt > KF + 300 ? cl(1 - (kt - KF - 300) / 260) : 1, tp = t - PL.T1; if (pk > 0) {
+    const e = PL.quick ? 1 : out((tp - 160) / 320), a = al * pk * e, X = L.vx, Y = L.vy, hw = L.pw, fsN = L.P ? 27 : 23, ty = Y + (L.P ? 24 : 20), by = Y + (L.P ? 34 : 27), bh = L.P ? 11 : 8, G2 = 3, nf = fontOf(fsN, 700, false, true), room = hw - textW(nf, '100') - 30, gap = Math.round(hp[0].v) - Math.round(hp[1].v);
+    for (const i of [0, 1]) {
+      const s = i ? 1 : -1, wq = S.who[i], h0 = hp[i], hu = h0.h, low = h0.v <= 25, num = String(Math.round(h0.v)), nw = textW(nf, num), nfs = Math.min(20, room / Math.max(3, [...wq.name].length) * 1.04), nm = fontOf(nfs, 700, false, true), mw = textW(nm, wq.name), hit = hu > 0 && hu < 320 && !RM ? 1 + 0.22 * (1 - hu / 320) : 1;
+      line(ID, wq.name, i ? X + hw - mw : X - hw, ty - (L.P ? 1 : 0), nfs, 700, BONE, a, { ff: true });
+      line(at(X + s * (13 + nw / 2), ty - fsN * 0.36, 0, hit), num, 0, fsN * 0.36, fsN, 700, low ? BLOOD : gap * -s < 0 ? [186, 172, 148, 1] : [250, 238, 212, 1], a, { mid: true, ff: true });
+      const W1 = hw - G2, hv = cl(h0.v / 100) * W1, hg = cl(h0.w / 100) * W1, bx = (l) => (i ? X + G2 : X - G2 - l), cc = S.rgb?.[wq.hex] || ((S.rgb = S.rgb || {})[wq.hex] = color(wq.hex)), col = low ? [196, 48, 32, 1] : [mix(cc[0], 214, 0.5), mix(cc[1], 190, 0.5), mix(cc[2], 140, 0.5), 1];
+      box(g, bx(W1), by, W1, bh, [46, 37, 32, 1], a); if (hg > hv) box(g, bx(hg), by, hg, bh, hu < 200 ? [250, 240, 224, 1] : [150, 40, 28, 1], a); if (hv > 0) { box(g, bx(hv), by, hv, bh, col, a); box(g, bx(hv), by, hv, 1.4, [255, 246, 222, 1], a * 0.42); }
+      for (const k of [0.25, 0.5, 0.75]) box(g, X + s * (G2 + W1 * k), by, 1, bh, NIGHT, a * 0.55);
+      const sw = textW(fontOf(11.5, 600, false, false), wq.sub), sr = L.P ? hw - 40 : room - mw - 10, sf = Math.min(11.5, 11.5 * sr / Math.max(1, sw)); if (sf > 6) line(ID, wq.sub, L.P ? (i ? X + hw - sw * sf / 11.5 : X - hw) : i ? X + hw - mw - 9 - sw * sf / 11.5 : X - hw + mw + 9, L.P ? by + bh + 16 : ty - 1, sf, 600, DIM, a, {});
+    }
+    g.add(at(X, ty - fsN * 0.36, Math.PI / 4), -3, -3, 6, 6, 0, BRASS, a, {}, null, 0); box(g, X - 0.75, by - 3, 1.5, bh + 6, BRASS, a);
+    if (L.P) line(ID, Math.abs(gap) < 6 ? '팽팽' : gap > 0 ? '앞섬' : '밀림', X, by + bh + 16, 11.5, 700, Math.abs(gap) < 6 ? DIM : gap > 0 ? [168, 200, 132, 1] : [224, 104, 80, 1], a, { mid: true });
   }
   // ── 한마디: 영화 자막처럼 ──
   if (pk > 0 && !blk) { const i = PL.marks.findLastIndex((m) => t >= m.at), m = PL.marks[i], b2 = blows.filter((b) => b.at >= m.at)[1] || blows.at(-1), s = S.msg[i], u = t - b2.at - 60; if (s && u > 0) { const fs = Math.min(L.P ? 16 : 14, (W - 40) / Math.max(10, [...s].length * 0.92)); line(ID, s, L.msg[0], L.msg[1], fs, 600, BONE, al * pk * cl(u / 200), { mid: true, ff: true, sh: SOFT }); } }

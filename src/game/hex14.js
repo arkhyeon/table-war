@@ -9,7 +9,9 @@ import { makeRng } from './rng.js';
 import { fmtTroops, fmtGold } from './format.js';
 import { fixJosa } from './josa.js';
 import { getScenario } from './scenarios.js';
-import { PLACES, placeExists, placeName } from './places.js';
+import { settle } from './cityplace.js';
+import { MAP_DETAIL } from './mapgen.js';
+import { PLACES, TOWNS, placeExists, placeName } from './places.js';
 import { initGov, govTurn, pactOf, addRel, goldOf, ensureTraits, liftEdict, powerOf, foodUse, foodIn } from './hex14gov.js';
 import { buildTurn, lv, bl, topOf, fortsDay, fortAt, fortSeen, campNear, springTrap, setPerks, buildAll } from './hex14build.js';
 import { hasPolicy } from './hex14policy.js';
@@ -237,8 +239,22 @@ const TK_CITIES = [
 
 // 이름을 붙일 때 가까운 후보 중 먼저 고르는 큰 고을 (작은 지명에 밀리지 않게)
 const MAJOR = new Set(['삿포로', '하코다테', '센다이', '에도', '교토', '오사카', '하카타', '한양', '평양', '개성', '경주', '북경', '남경', '서안', '낙양', '성도', '광주', '항주', '심양', '상트페테르부르크', '모스크바', '런던', '파리', '로마', '이스탄불', '카이로', '바그다드', '델리']);
+// 성 수 맞추기: 판마다 들쭉날쭉하지 않게(예전: 삼국지 233·광개토 263곳인데 전국칠웅 89·임진왜란 99곳) 땅 넓이로 [적어도, 많아도]를 정함
+// 지역사는 130~170곳, 세계 지도는 330~345곳 — 「지역 크기」를 바꾸면 모든 판이 같은 비율로 늘고 줄어듦. 일본처럼 칸이 적은 무대는 성끼리 너무 붙지 않는 만큼만
+const CITY_K = { coarse: 0.65, normal: 1, fine: 1.4, ultra: 1.8 };
+const isRogue = (base) => String(base.opts?.difficulty || '')[0] === 'r'; // 난세 도전은 따로 맞춘 균형이 있어 그대로 둠
+function cityGoal(world, grid, base) {
+  if (!world.geo || isRogue(base)) return [0, Infinity];
+  let n = 0;
+  for (let i = 0; i < grid.N; i++) if (grid.passable(i)) n++;
+  const g = MAP_DETAIL[world.detail]?.grid || 1, k = CITY_K[world.detail] || 1;
+  n /= g * g;
+  if (world.geo.whole) return [Math.round(330 * k), Math.round(345 * k)];
+  return [Math.round(Math.min(n / 22, Math.max(130, Math.min(160, n / 85))) * k), Math.round(Math.min(n / 20, 170) * k)];
+}
 // 도시 자리 고르기: 삼국지면 위 목록, 아니면 지역 4곳당 도시 1곳(큰 지역·실제 지명·수도 우선, 서로 떨어지게)
 function pickCities(world, grid, base, tileOwner = null) {
+  const [cityLo, cityHi] = cityGoal(world, grid, base);
   const near = (t0) => {
     if (t0 >= 0 && grid.passable(t0)) return t0;
     let best = -1, bd = Infinity;
@@ -267,6 +283,8 @@ function pickCities(world, grid, base, tileOwner = null) {
       if (t >= 0 && far(t, 2)) out.push({ name, tile: t, kind: 'city', pop: 20, norse: true });
     }
   }
+  const ownAt = (t) => (tileOwner ? tileOwner(t) : base.regions[grid.region[t]]?.owner ?? -1);
+  const latK = (t) => (world.geo?.whole ? Math.max(0.3, Math.min(1.15, Math.cos((grid.latAt(...grid.center(t)) * Math.PI) / 180) / Math.cos((35 * Math.PI) / 180))) : 1); // 세계 지도는 북쪽 칸일수록 실제로 좁음
   // 빈 땅 메우기: 성 사이 보통 간격보다 훨씬 먼 곳(나라 땅이든 빈 땅이든)에 성을 더 둠 — 어느 지역은 성이 빽빽하고 어느 곳은 텅 비지 않게
   let fillPts = null;
   const snapMajor = (onlyFrom = 0) => {
@@ -281,8 +299,8 @@ function pickCities(world, grid, base, tileOwner = null) {
       if (near && near[1] <= 6 && out.every((c) => c === near[0] || grid.dist(c.tile, pt) >= 3)) near[0].tile = pt;
     }
   };
-  const fillGaps = (mult, minGap = 0) => {
-    if (out.length < 3) return;
+  const fillGaps = (mult, minGap = 0, limit = Infinity) => {
+    if (out.length < 3 || out.length >= limit) return;
     const nn = out.map((c) => { let m = Infinity; for (const d of out) if (d !== c) m = Math.min(m, grid.dist(c.tile, d.tile)); return m; }).sort((a, b) => a - b);
     const gapN = Math.max(4, minGap, nn[Math.floor(nn.length / 2)] * mult);
     // 땅 덩어리 크기 (아주 작은 섬에는 안 둠)
@@ -292,7 +310,7 @@ function pickCities(world, grid, base, tileOwner = null) {
     // 칸 하나의 실제 길이 ∝ cos(위도). 주인 없는 땅(나라 땅 아님)은 조금 더 듬성듬성
     const whole = !!world.geo?.whole;
     const kOf = new Float32Array(grid.N).fill(1);
-    if (whole) for (let i = 0; i < grid.N; i++) { if (!grid.passable(i)) continue; const [x, y] = grid.center(i); const la = grid.latAt(x, y); const own = base.regions[grid.region[i]]?.owner; kOf[i] = Math.max(0.3, Math.min(1.15, Math.cos((la * Math.PI) / 180) / Math.cos((35 * Math.PI) / 180))) * (own === null || own === undefined || own < 0 ? 0.8 : 1); }
+    if (whole || cityHi < Infinity) for (let i = 0; i < grid.N; i++) if (grid.passable(i)) kOf[i] = latK(i) * (ownAt(i) < 0 ? (whole ? 0.62 : 0.8) : 1);
     const frozenT = new Uint8Array(grid.N); if (world.geo) for (let i = 0; i < grid.N; i++) if (grid.passable(i) && frozen(i) && (base.regions[grid.region[i]]?.owner ?? -1) < 0) frozenT[i] = 1;
     const dist = new Float32Array(grid.N).fill(Infinity);
     const spread = (src) => { const q = [src]; dist[src] = 0; for (let k = 0; k < q.length; k++) { const x = q[k], dx = dist[x] + kOf[x]; if (dx > gapN * 1.5) continue; for (const j of grid.nb[x]) if (grid.passable(j) && dx < dist[j]) { dist[j] = dx; q.push(j); } } };
@@ -312,7 +330,7 @@ function pickCities(world, grid, base, tileOwner = null) {
     }
     const edgePen = (i) => Math.max(0, gapN * 0.5 - edgeD[i]);
     const jit = (i) => -((((i * 2654435761) >>> 0) % 1000) / 1000) * gapN * 0.3; // 0 ~ −0.3칸: 순서만 흔들고 성 수는 늘리지 않음
-    for (let it = 0; it < 400; it++) {
+    for (let it = 0; it < 400 && out.length < limit; it++) {
       let bt = -1, bd = gapN * 0.9; // 흔들림(평균 −0.15칸)만큼 기준을 낮춰 성 수는 예전과 비슷하게
       for (let i = 0; i < grid.N; i++) {
         if (!grid.passable(i) || grid.terrain[i] === T.PEAK || frozenT[i]) continue;
@@ -323,15 +341,64 @@ function pickCities(world, grid, base, tileOwner = null) {
       }
       if (bt < 0) break;
       // 빈 곳 가까이에 실제 고을 자리가 있으면 그 자리에 세움 (예: 홋카이도 빈 곳 → 삿포로)
+      let nm = null;
       if (world.geo) {
-        if (!fillPts) fillPts = PLACES.filter((p) => !p.area).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { t: x >= 0 && y >= 0 && x <= world.W && y <= world.H ? pixelToCell(grid.size, grid.cols, grid.rows, x, y) : -1, major: MAJOR.has(p.name) }; }).filter((p) => p.t >= 0 && grid.passable(p.t) && grid.terrain[p.t] !== T.PEAK);
+        if (!fillPts) fillPts = [...PLACES, ...TOWNS].filter((p) => placeExists(p, getScenario(base.scenarioId)?.startYear ?? 1) && !p.area).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { t: x >= 0 && y >= 0 && x <= world.W && y <= world.H ? pixelToCell(grid.size, grid.cols, grid.rows, x, y) : -1, major: MAJOR.has(p.name), name: p.name }; }).filter((p) => p.t >= 0 && grid.passable(p.t) && grid.terrain[p.t] !== T.PEAK);
         let st = -1, sd = Math.max(2, gapN * 0.45);
-        for (const { t: pt, major } of fillPts) { const d = grid.dist(pt, bt) - (major ? 3 : 0); if (d < sd && dist[pt] >= gapN * 0.5 && !frozenT[pt] && !out.some((c) => c.tile === pt)) { sd = d; st = pt; } }
+        for (const { t: pt, major, name } of fillPts) { const d = grid.dist(pt, bt) - (major ? 3 : 0); if (d < sd && dist[pt] >= gapN * 0.5 && !frozenT[pt] && !out.some((c) => c.tile === pt || (cityHi < Infinity && c.name === name))) { sd = d; st = pt; nm = name; } }
         if (st >= 0) bt = st;
       }
-      out.push({ name: base.regions[grid.region[bt]]?.name || '', tile: bt, kind: 'city', fill: true });
+      out.push(nm && cityHi < Infinity ? { name: nm, tile: bt, kind: 'city', fill: true, real: true } : { name: base.regions[grid.region[bt]]?.name || '', tile: bt, kind: 'city', fill: true });
       spread(bt);
     }
+  };
+  // 나라마다 몇 곳씩 둘지: 빈 성은 넷에 하나꼴을 넘으면 더 늘리지 않고, 나라 성은 나라끼리의 비율을 그대로 두고 늘리거나 줄임 (땅이 넓거나 빽빽한 나라만 달라지지 않게)
+  const ownOf = (c) => c.capitalOf ?? ownAt(c.tile);
+  const quota = (T) => {
+    const have = new Map(); for (const c of out) { const o = ownOf(c); have.set(o, (have.get(o) || 0) + 1); }
+    const neu = have.get(-1) || 0, mine = out.length - neu, room = Math.round(T * 0.25), n0 = T < out.length ? Math.min(neu, Math.max(room, Math.round((neu * T) / out.length))) : Math.max(neu, room), k = (T - n0) / Math.max(1, mine);
+    const want = new Map([...have].map(([o, n]) => [o, o < 0 ? n0 : Math.max(Math.min(n, 2), Math.round(n * k))])); if (!neu) want.set(-1, n0);
+    return { have, want };
+  };
+  // 성이 많으면: 서로 가장 붙어 있는 성부터 덜어 냄 (수도·큰 고을은 두고, 메우느라 세운 성·방위 이름을 먼저)
+  const thinTo = (T) => {
+    if (out.length <= T) return;
+    const { have, want } = quota(T), own = new Map(out.map((c) => [c, ownOf(c)])), nn = new Map();
+    const seek = (c) => { let m = Infinity; for (const d of out) if (d !== c) { const x = grid.dist(c.tile, d.tile); if (x < m) m = x; } nn.set(c, m * latK(c.tile)); };
+    out.forEach(seek);
+    const worth = (c) => (MAJOR.has(c.name) || BIG.has(c.name) ? 6 : 0) - (c.fill ? 1 : 0) - (/ (동|남동|남|남서|서|북서|북|북동)부$/.test(c.name) ? 1 : 0);
+    while (out.length > T) {
+      let best = null, bs = Infinity;
+      for (const c of out) { const o = own.get(c); if (c.capitalOf !== undefined || c.norse || have.get(o) <= want.get(o)) continue; const s = nn.get(c) + worth(c); if (s < bs) { bs = s; best = c; } }
+      if (!best) break;
+      out.splice(out.indexOf(best), 1); have.set(own.get(best), have.get(own.get(best)) - 1); nn.delete(best);
+      for (const c of out) if (nn.get(c) >= grid.dist(c.tile, best.tile) * latK(c.tile) - 1e-6) seek(c);
+    }
+  };
+  // 성이 적으면: 아직 안 쓴 실제 고을 자리 가운데 다른 성과 가장 먼 곳부터, 고을이 없으면 그 나라의 빈 땅, 그래도 모자라면 아무 빈 땅
+  const topUp = (T) => {
+    if (out.length >= T || !world.geo) return;
+    const year = getScenario(base.scenarioId)?.startYear ?? 1, used = new Set(out.map((c) => c.name)), { have, want } = quota(T);
+    let land = 0; for (let i = 0; i < grid.N; i++) if (grid.passable(i)) land++;
+    const minD = Math.max(3, Math.sqrt(land / T) * 0.55), left = (o) => (want.get(o) || 0) - (have.get(o) || 0);
+    const cand = [...PLACES, ...TOWNS].filter((p) => !p.area && placeExists(p, year) && !used.has(placeName(p, year))).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { name: placeName(p, year), t: x >= 0 && y >= 0 && x <= world.W && y <= world.H ? pixelToCell(grid.size, grid.cols, grid.rows, x, y) : -1 }; })
+      .filter((p) => p.t >= 0 && grid.passable(p.t) && grid.terrain[p.t] !== T.PEAK).map((p) => ({ ...p, o: ownAt(p.t), k: latK(p.t), d: Infinity })).filter((p) => p.o >= 0 || !frozen(p.t));
+    for (const p of cand) for (const c of out) p.d = Math.min(p.d, grid.dist(p.t, c.tile));
+    const put = (c, o) => { out.push({ kind: 'city', fill: true, ...c }); have.set(o, (have.get(o) || 0) + 1); for (const p of cand) p.d = Math.min(p.d, grid.dist(p.t, c.tile)); };
+    while (out.length < T) {
+      let best = null, bs = 0;
+      for (const p of cand) if (p.d >= minD && p.d * p.k > bs && left(p.o) > 0) { bs = p.d * p.k; best = p; }
+      if (!best) break;
+      put({ name: best.name, tile: best.t, real: true }, best.o);
+    }
+    const lands = new Map(); for (let i = 0; i < grid.N; i++) { if (!grid.passable(i) || grid.terrain[i] === T.MOUNTAIN || grid.terrain[i] === T.PEAK) continue; const o = ownAt(i); if (o >= 0 && left(o) > 0) { if (!lands.has(o)) lands.set(o, []); lands.get(o).push(i); } }
+    for (const [o, tiles] of lands) while (left(o) > 0 && out.length < T) {
+      let bt = -1, bd = minD - 0.01;
+      for (let k = 0; k < tiles.length; k += 2) { const i = tiles[k]; let m = Infinity; for (const c of out) { const d = grid.dist(c.tile, i); if (d < m) m = d; if (m <= bd) break; } if (m > bd) { bd = m; bt = i; } }
+      if (bt < 0) break;
+      put({ name: base.regions[grid.region[bt]]?.name || '', tile: bt }, o);
+    }
+    for (let g = Math.sqrt(land / T) * 1.3; out.length < T && g >= minD; g *= 0.88) fillGaps(0, g, T);
   };
   if (/^threekingdoms/.test(base.scenarioId) && world.geo) {
     for (const [name, lon, lat, kind] of TK_CITIES) {
@@ -360,11 +427,13 @@ function pickCities(world, grid, base, tileOwner = null) {
   if (/^threekingdoms/.test(base.scenarioId) && world.geo) {
     const before = out.length;
     // 세계판: 중원 도시 간격으로 온 세상을 메우면 성이 너무 많아짐 → 땅 넓이로 최소 간격을 정함 (다른 세계판과 비슷한 성 수)
-    fillGaps(1.45, world.geo.whole ? Math.sqrt(grid.terrain.reduce((a, t, i) => a + (grid.passable(i) ? 1 : 0), 0) / 420) : 0);
-    const pts = PLACES.filter((p) => !p.area).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { name: p.name, t: pixelToCell(grid.size, grid.cols, grid.rows, x, y) }; }).filter((p) => p.t >= 0);
+    fillGaps(1.45, world.geo.whole ? Math.sqrt(grid.terrain.reduce((a, t, i) => a + (grid.passable(i) ? 1 : 0), 0) / 420) : 0, Math.round((cityLo + cityHi) / 2));
+    topUp(cityLo);
+    const pts = [...PLACES, ...TOWNS].filter((p) => placeExists(p, getScenario(base.scenarioId)?.startYear ?? 200) && !p.area).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { name: p.name, t: pixelToCell(grid.size, grid.cols, grid.rows, x, y) }; }).filter((p) => p.t >= 0);
     const used = new Set(out.map((c) => c.name));
     const D8 = ['동부', '남동부', '남부', '남서부', '서부', '북서부', '북부', '북동부'];
     for (const c of out.slice(before)) {
+      if (c.real) { c.pop = 30; used.add(c.name); continue; }
       let nm = null;
       const near = pts.slice().sort((a, b) => grid.dist(a.t, c.tile) - grid.dist(b.t, c.tile)).slice(0, 12);
       // 1) 아직 안 쓴 실제 지명이 가까이(약 5칸 안) 있으면 그 이름 그대로
@@ -387,11 +456,11 @@ function pickCities(world, grid, base, tileOwner = null) {
   // 그 밖(삼국지가 아닌 판): 나라마다 자기 땅 지역 4곳당 1곳(최소 2곳), 남은 빈 땅도 4곳당 1곳 — 큰 지역부터, 서로 떨어지게
   if (!/^threekingdoms/.test(base.scenarioId) || !world.geo) {
     const land = world.regions.filter((r) => !r.sea && grid.castleTile[r.id] >= 0);
-    const gap = Math.max(3, Math.round(Math.sqrt(grid.region.filter((r) => r >= 0).length / Math.max(1, land.length / 4)) * 0.75));
+    // 칸이 촘촘한 좁은 무대(한반도·일본 등, 한 칸 20km 이하)와 랜덤 대륙은 성을 더 많이 둠 (난세 도전의 작은 대륙은 그대로)
+    const per = kmOf(getScenario(base.scenarioId)) <= 20 ? 2.5 : world.geo || isRogue(base) ? 4 : 3;
+    const gap = Math.max(3, Math.round(Math.sqrt(grid.region.filter((r) => r >= 0).length / Math.max(1, land.length / (world.geo ? 4 : per))) * 0.75));
     const groups = new Map();
     for (const r of land) { const o = base.regions[r.id].owner ?? -1; if (!groups.has(o)) groups.set(o, []); groups.get(o).push(r); }
-    // 칸이 촘촘한 좁은 무대(한반도·일본 등, 한 칸 20km 이하)는 성을 더 많이 둠
-    const per = kmOf(getScenario(base.scenarioId)) <= 20 ? 2.5 : 4;
     // 넓이 기준도 함께: 변방의 큰 나라(지역 하나하나가 넓음)도 땅 넓이만큼 성을 가짐 (중원만 성이 빽빽하지 않게)
     const tilesOfRegs = (regs) => regs.reduce((a, r) => a + (grid.tilesOf[r.id]?.length || 0), 0);
     const ownedGroups = [...groups].filter(([o]) => o !== -1);
@@ -400,7 +469,7 @@ function pickCities(world, grid, base, tileOwner = null) {
     const tpc = allTiles / Math.max(1, allWant); // 성 하나당 평균 칸 수
     for (const [o, regs] of groups) {
       const byArea = Math.round((tilesOfRegs(regs) / tpc) ** 0.8 * 1.2); // 아주 넓은 나라(시베리아 등)는 덜 늘림
-      const want = o === -1 ? Math.round(regs.length / per) : Math.max(2, Math.round(regs.length / per), byArea);
+      const want = o === -1 ? Math.round((regs.length / per) * (cityHi === Infinity ? 1 : world.geo.whole ? 0.55 : 0.75)) : Math.max(per === 3 ? 3 : 2, Math.round(regs.length / per), byArea); // 주인 없는 땅은 나라 땅보다 듬성듬성
       let have = out.filter((c) => (base.regions[grid.region[c.tile]]?.owner ?? -1) === o).length;
       const order = regs.slice().sort((a, b) => (base.regions[b.id].pop || 0) - (base.regions[a.id].pop || 0));
       for (const g of [gap, Math.max(2, Math.round(gap / 2)), 2]) for (const r of order) {
@@ -442,7 +511,7 @@ function pickCities(world, grid, base, tileOwner = null) {
     if (world.geo) {
       const year = getScenario(base.scenarioId)?.startYear ?? 1;
       const used = new Set(out.filter((c) => c.capitalOf !== undefined).map((c) => c.name));
-      const pts = PLACES.filter((p) => placeExists(p, year) && !p.area).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { name: placeName(p, year), t: pixelToCell(grid.size, grid.cols, grid.rows, x, y), ok: x >= 0 && y >= 0 && x <= world.W && y <= world.H }; }).filter((p) => p.ok && p.t >= 0);
+      const pts = [...PLACES, ...TOWNS].filter((p) => placeExists(p, year) && !p.area).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { name: placeName(p, year), t: pixelToCell(grid.size, grid.cols, grid.rows, x, y), ok: x >= 0 && y >= 0 && x <= world.W && y <= world.H }; }).filter((p) => p.ok && p.t >= 0);
       // 찾는 거리는 km로: 가까운 곳 100km, 나라 성은 170km·빈 땅 성은 130km까지 (더 멀면 엉뚱한 고을 이름이 붙음)
       const km = kmOf(getScenario(base.scenarioId));
       const R = Math.max(2, Math.round(100 / km)), Rown = Math.max(R, Math.round(170 / km)), Rfree = Math.max(R, Math.round(130 / km));
@@ -466,9 +535,11 @@ function pickCities(world, grid, base, tileOwner = null) {
       }
       // 이름 없는 빈 땅 성을 뺀 다음에 빈 곳 메우기 (먼저 메우면 나중에 빠진 자리가 다시 텅 빔) — 새 성은 가까운 실제 지명으로
       const nBefore = out.length;
-      fillGaps(world.geo.whole ? 1.45 : 1.3);
-      snapMajor(nBefore);
-      for (const c of out.slice(nBefore)) {
+      fillGaps(world.geo.whole ? 1.45 : 1.3, 0, cityHi);
+      snapMajor(Math.min(nBefore, out.length));
+      thinTo(cityHi); topUp(cityLo);
+      for (const c of out) if (c.real) { used.add(c.name); done.add(c); }
+      for (const c of out.filter((x) => x.fill && !x.real)) {
         let best = null, bd = Infinity;
         for (const p of free) { if (used.has(p.name)) continue; const d = grid.dist(c.tile, p.t) - (MAJOR.has(p.name) ? 2.5 : 0); if (d <= Rfree * 1.5 && d < bd) { bd = d; best = p; } }
         if (best) { c.name = best.name; used.add(best.name); done.add(c); }
@@ -646,6 +717,7 @@ export function createHex14(world, base) {
     const c = t >= 0 ? mine.reduce((a, b) => (grid.dist(b.tile, t) < grid.dist(a.tile, t) ? b : a)) : mine[0];
     generals[g.id] = { id: g.id, pool: !g.pool || g.pool === 'ruler' || g.pool.startsWith('tk') ? base.nations[g.nation]?.pools?.[0] || g.pool : g.pool, name: g.name, war: g.war, lead: g.lead, intel: g.intel, pol: g.pol, traits: g.traits || [], nation: g.nation, castle: c.id, unit: null, status: 'active', ruler: base.nations[g.nation]?.ruler === g.id || undefined };
   }
+  settle(world, grid, castles, base.nations); // 지어낸 지도: 성마다 어느 사람들의 성인지 (모양을 고를 때 씀)
   const nations = base.nations.map((n) => ({ id: n.id, name: n.name, color: n.color, alive: n.alive && castles.some((c) => c.owner === n.id), isPlayer: n.isPlayer, gold: n.gold, horde: !!n.horde, pools: n.pools || [] }));
   const st = {
     mode: 'hex14', version: 14, mapV: world.mapV, scenarioId: base.scenarioId, seed: base.seed, opts: base.opts, playerId: base.playerId, spectator: base.spectator,
