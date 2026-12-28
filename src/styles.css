@@ -710,7 +710,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .start-bar .start-sel { grid-column: 1 / -1; flex: none; margin: 0 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
   .start-bar { grid-template-columns: auto minmax(0, 1fr); }
   .setup.at-new { padding-bottom: 0; } .start-bar { margin: 14px -24px 0; padding: 10px 24px; border-width: 1px 0 0; border-radius: 16px 16px 0 0; } /* 화면 맨 아래에 꼭 붙임 (막대 밑으로 목록이 비쳐 보이던 것) */
-  .setup-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; } .setup-opts > .so-diff { grid-column: 1 / -1; }
+  .setup-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; } .setup-opts > label { min-height: 38px; } .setup-opts > .so-diff { grid-column: 1 / -1; }
   .start-bar button.primary { grid-column: 2; grid-row: 2; padding: 12px; font-size: 16px; white-space: nowrap; }
   .start-bar button:not(.primary) { grid-column: 1; grid-row: 2; font-size: 12.5px; padding: 8px 10px; white-space: nowrap; min-width: 0; }
 }
