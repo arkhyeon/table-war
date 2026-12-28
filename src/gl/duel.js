@@ -53,7 +53,7 @@ export function duelCues(P, won) {
 function layout(W, H) {
   const P = H > W * 1.05, sat = view.sat || 0, sab = view.sab || 0, sal = view.sal || 0, sar = view.sar || 0, L = { P };
   if (P) {
-    L.u = Math.min(W * 0.0042, H * 0.0021); L.ui = Math.min(W * 0.0046, H * 0.0021); L.cy = H * 0.505; L.fy = -88; L.zo = 0.52; L.zi = 0.90; L.ze = 0.90; L.ex = 26; L.ew = 26; L.el = 122; L.ep = 66; L.hz = 104; L.slope = 0.30; L.ge = H * 0.645; L.pw = Math.min(W * 0.62, 330); L.plate = [[12 + sal, H - sab - 152], [W - L.pw - 12 - sar, sat + 12]]; L.msg = [W / 2, H - sab - 46]; L.txt = H * 0.755;
+    L.u = Math.min(W * 0.0042, H * 0.0021); L.ui = Math.min(W * 0.0046, H * 0.0021); L.cy = H * 0.505; L.fy = -88; L.zo = 0.52; L.zi = 0.90; L.ze = 0.90; L.ex = 32; L.ew = 26; L.el = 112; L.ep = 62; L.hz = 104; L.slope = 0.30; L.ge = H * 0.645; L.pw = Math.min(W * 0.62, 330); L.plate = [[12 + sal, H - sab - 152], [W - L.pw - 12 - sar, sat + 12]]; L.msg = [W / 2, H - sab - 46]; L.txt = H * 0.755;
     L.pane = [{ x: W * 0.39, y: H * 0.945 - sab * 0.6 }, { x: W * 0.61, y: H * 0.478 }]; L.card = [{ x: W - 14 - sar, y: H * 0.5 + 56, r: 1 }, { x: 14 + sal, y: sat + 12, r: 0 }];
   } else {
     L.u = Math.min(H * 0.0036, W * 0.0026); L.ui = Math.min(W * 0.0022, H * 0.0044); L.cy = H * 0.60; L.fy = -88; L.zo = 0.62; L.zi = 0.87; L.ze = 0.78; L.ge = H * 0.665; L.ex = 30; L.ew = 20; L.el = 156; L.ep = 92; L.hz = 86; L.slope = 0.12; L.pw = Math.min(W * 0.34, 380); L.plate = [[14 + sal, sat + 10], [W - L.pw - 14 - sar, sat + 10]]; L.msg = [W / 2, H - sab - 34]; L.txt = H * 0.80;

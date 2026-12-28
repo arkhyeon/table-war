@@ -139,7 +139,7 @@ export function drawField(g, S, L, W, H, t, al, o) {
     const i = R.i, lost = tie || i === loser, k = Math.max(0, kf), hold = kt < KF; R.x = -R.s * NEAR; R.y = i ? -7 : 9; if (hold) { R.Q = gallop(0.86 + i * 0.1); R.plant = false; continue; }
     if (lost) { const run2 = k < 200 ? 0.5 * (k / 200) * k * 0.5 : k * 0.62 - 74; R.x += R.s * run2 * 0.95; R.y += R.s < 0 ? -k * 0.012 : k * 0.012; R.Q = k < 260 ? blendPose(rear(k), gallop(k / STEP), io((k - 60) / 200)) : gallop(k / STEP); R.fall = k; R.bare = true; }
     else { // 이긴 쪽: 지나치며 고삐를 당겨 말을 세우고, 앞발을 들며 무기를 치켜듦
-      const e = out(k / 620); R.x = -R.s * mix(NEAR, L.ew, e); const up = io((k - 480) / 260) * (1 - io((k - 1500) / 420)), sk = io((k - 120) / 240); R.Q = blendPose(blendPose(blendPose(gallop(0.86 + k / STEP), brace(), sk), stand(t), io((k - 1500) / 420)), rear(t), up); R.plant = sk > 0.5; const w = io((k - 420) / 280), m = R.man, long = S.parts[i].wp.long; m.lean = mix(m.lean, 2 - 10 * up, w); m.hd = mix(m.hd, -4, w); m.grip = g2(m.grip, [13, -55], w); m.wa = ang(m.wa, long ? -72 : -64, w); m.cape = 0.12 + 0.2 * w; }
+      const e = out(k / 620); R.x = -R.s * mix(NEAR, L.ew, e); const up = io((k - 480) / 260) * (1 - io((k - 1500) / 420)), sk = io((k - 120) / 240); R.Q = blendPose(blendPose(blendPose(gallop(0.86 + k / STEP), brace(), sk), stand(t), io((k - 1500) / 420)), rear(t), up); R.plant = sk > 0.5; const w = io((k - 420) / 280), m = R.man, long = S.parts[i].wp.long; m.lean = mix(m.lean, 2 - 10 * up, w); m.hd = mix(m.hd, -4, w); m.grip = g2(m.grip, [21, -45], w); m.wa = ang(m.wa, long ? -70 : -62, w); m.cape = 0.12 + 0.2 * w; }
   }
   const ord = [...A].sort((a, b) => a.y - b.y), tint = blk ? { f: 1, col: INK } : {};
   // 발굽 먼지
