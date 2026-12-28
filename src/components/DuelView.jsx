@@ -25,7 +25,7 @@ export default function DuelView({ d, game, grid, pid, onSkip }) {
       return { name, sub: `${nat?.name || ''} · 무력 ${g.war}${tr}`, hex: nat?.color || '#c8b48a', nat: nat?.name, gen: g, wp: weaponOf(g) };
     });
     const mine = d.an === pid || d.bn === pid, won = !d.winner || !mine ? null : (d.winner === d.a ? d.an : d.bn) === pid;
-    const msg = d.rounds.map((a, i) => { const b = i ? d.rounds[i - 1] : [100, 100], x = b[0] - a[0], y = b[1] - a[1], lead = x > y ? d.b : d.a; return fixJosa(Math.max(x, y) >= 30 ? `회심의 일격! ${lead}의 큰 한 방!` : x === y ? '팽팽하게 맞섭니다!' : `${lead}이(가) 몰아붙입니다!`); });
+    const msg = d.rounds.map((a, i) => { const b = i ? d.rounds[i - 1] : [100, 100], x = b[0] - a[0], y = b[1] - a[1], lead = x > y ? d.b : d.a; if (i === d.rounds.length - 1) return d.winner ? `${d.winner}의 마지막 일격!` : '둘 다 말에서 떨어집니다!'; return fixJosa(Math.max(x, y) >= 30 ? `회심의 일격! ${lead}의 큰 한 방!` : x === y ? '팽팽하게 맞섭니다!' : `${lead}이(가) 몰아붙입니다!`); });
     return { id: ++count, plan, who, won, msg, place: placeOf(game, grid, d.tile), end: d.winner ? [`${d.winner}의 승리!`, fixJosa((d.fate || '').trim())] : ['무승부', '둘 다 말에서 떨어져 물러났습니다'], t0: null };
   }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
