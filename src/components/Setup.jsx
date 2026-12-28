@@ -260,8 +260,8 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
             </label>
           ))}
           {canVibrate() && (
-            <label title="성을 얻거나 잃을 때, 적이 내 성을 노릴 때 폰이 진동 (이 기기에 저장, 게임 중 ⋯ 메뉴의 📳로도 바꿈)">
-              <input type="checkbox" checked={vibe} onChange={(e) => { setPref('vibe', e.target.checked); setVibe(e.target.checked); }} /> 📳 진동 알림
+            <label title="내 부대가 부딪힐 때, 성을 얻거나 잃을 때, 적이 내 성을 노릴 때 폰이 진동 (이 기기에 저장, 게임 중 ⋯ 메뉴의 📳로도 바꿈)">
+              <input type="checkbox" checked={vibe} onChange={(e) => { setPref('vibe', e.target.checked); setVibe(e.target.checked); }} /> 📳 진동
             </label>
           )}
           <label title="쉬움: 내 수입·처음 병력이 늘고 18순 동안 먼저 쳐들어오지 않으며 적이 약함 · 어려움: 적의 수입·처음 병력 +20%">

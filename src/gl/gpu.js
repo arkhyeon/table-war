@@ -1,6 +1,7 @@
 import { iconOf, drawIcon, ICON_W } from './icons.js';
 // WebGL2 붓: 네모·글자·그림·빛을 한 번에 모아 그림 (화면 전체가 보통 그리기 명령 한두 번)
 import { fontStr } from './text.js';
+import { FX_FS } from './fxshader.js';
 
 const VS = `#version 300 es
 precision highp float;
@@ -98,6 +99,25 @@ export class Gpu {
     this.tex = []; this.page = [this.mk(0, 1, 1), this.mk(1, 1, 1), this.mk(2, 1, 1)]; this.img = this.mk(3, 1, 1); this.rampT = this.mk(4, 256, 128); this.rampN = 0;
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     this.gen = (this.gen || 0) + 1; /* 앞서 구운 글자 그림은 모두 버림 */ this.gpage = -1; this.full = false; this.resetImg();
+    this.fx = null; this.alt = false; this.sheetKey = null; const b = this.boot; setTimeout(() => { if (b === this.boot && !gl.isContextLost()) this.fxMake(); }, 1200); // 타격 효과 붓은 조금 뒤에 미리 만들어 둠 (첫 싸움에서 멈칫하지 않게)
+  }
+  // 두 번째 붓(효과 모드 16~). 만들라고만 해 두고 결과는 처음 쓸 때 확인 (기다리느라 화면이 멈추지 않게)
+  fxMake() {
+    if (this.fx) return; const gl = this.gl, sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); return x; }, v = sh(gl.VERTEX_SHADER, VS), f = sh(gl.FRAGMENT_SHADER, FX_FS), p = gl.createProgram();
+    gl.attachShader(p, v); gl.attachShader(p, f); gl.linkProgram(p); this.fx = { p, v, f, u: null, bad: false };
+  }
+  fxOn() { // 효과 붓으로 바꿈. 못 만들었으면 false
+    this.fxMake(); const gl = this.gl, X = this.fx; if (X.bad) return false;
+    if (!X.u) { if (!gl.getProgramParameter(X.p, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.error(gl.getShaderInfoLog(X.f) || gl.getProgramInfoLog(X.p)); X.bad = true; return false; } X.u = {}; for (const k of ['res', 'dpr', 'time', 'sheet']) X.u[k] = gl.getUniformLocation(X.p, k); }
+    gl.useProgram(X.p); gl.uniform2f(X.u.res, this.vw, this.vh); gl.uniform1f(X.u.dpr, this.dpr); gl.uniform1f(X.u.time, this.now); gl.uniform1i(X.u.sheet, 6); return true;
+  }
+  // 따로 굽는 큰 그림판(일기토의 두 장수와 무기): key가 바뀌면 다시 구움
+  sheet(key, w, h, draw) {
+    if (this.sheetKey === key) return; const gl = this.gl; this.sheetKey = key;
+    gl.activeTexture(gl.TEXTURE6); if (!this.sheetT || this.sheetB !== this.boot) { this.sheetT = gl.createTexture(); this.sheetB = this.boot; } gl.bindTexture(gl.TEXTURE_2D, this.sheetT);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    if (!key) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); return; }
+    const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); c.width = 0;
   }
   mk(unit, w, h) { const gl = this.gl, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return { t, unit, x: 0, y: 0, rh: 0, ok: w > 1 }; }
   grow(p) { if (!p.ok) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + p.unit); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.big, this.big, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); p.ok = true; } p.x = p.y = p.rh = 0; }
@@ -155,11 +175,11 @@ export class Gpu {
   }
   begin(w, h, dpr, t) {
     const gl = this.gl, W = Math.round(w * dpr), H = Math.round(h * dpr); if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; }
-    gl.viewport(0, 0, W, H); gl.uniform2f(this.u.res, w, h); gl.uniform1f(this.u.dpr, dpr); gl.uniform1f(this.u.time, t); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); this.n = 0; this.calls = 0; this.total = 0; this.redo = false; this.dpr = dpr;
+    gl.viewport(0, 0, W, H); gl.uniform2f(this.u.res, w, h); gl.uniform1f(this.u.dpr, dpr); gl.uniform1f(this.u.time, t); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); this.n = 0; this.calls = 0; this.total = 0; this.redo = false; this.dpr = dpr; this.vw = w; this.vh = h; this.now = t; this.alt = false;
   }
   // 하나 더하기. M: 행렬, C: 잘림 [x0,y0,x1,y1,둥글기] 또는 null
   add(M, x, y, w, h, mode, col, al, o, C, gray) {
-    if (this.n >= CAP) this.flush();
+    const X = mode > 15; if (X !== this.alt) { this.flush(); this.alt = X; } else if (this.n >= CAP) { this.flush(); this.alt = X; }
     const b = this.buf; let i = this.n++ * F; const c2 = o.col2;
     b[i++] = M[0]; b[i++] = M[1]; b[i++] = M[2]; b[i++] = M[3]; b[i++] = M[4]; b[i++] = M[5]; b[i++] = gray || 0; b[i++] = C ? C[4] : 0;
     b[i++] = x; b[i++] = y; b[i++] = w; b[i++] = h; const uv = o.uv; if (uv) { b[i++] = uv[0]; b[i++] = uv[1]; b[i++] = uv[2]; b[i++] = uv[3]; } else { b[i++] = 0; b[i++] = 0; b[i++] = 0; b[i++] = 0; }
@@ -167,8 +187,11 @@ export class Gpu {
     b[i++] = mode; b[i++] = o.bw || 0; b[i++] = o.tex || 0; b[i++] = o.sf || 0;
     if (C) { b[i++] = C[0]; b[i++] = C[1]; b[i++] = C[2]; b[i++] = C[3]; } else { b[i++] = -1e6; b[i++] = -1e6; b[i++] = 1e6; b[i++] = 1e6; }
     b[i++] = col[0] / 255; b[i++] = col[1] / 255; b[i++] = col[2] / 255; b[i++] = col[3] * al;
-    if (c2) { b[i++] = c2[0] / 255; b[i++] = c2[1] / 255; b[i++] = c2[2] / 255; b[i] = c2[3] * (mode === 9 || mode === 10 || mode === 12 ? 1 : al); } else { b[i++] = 0; b[i++] = 0; b[i++] = 0; b[i] = 0; }
+    if (c2) { b[i++] = c2[0] / 255; b[i++] = c2[1] / 255; b[i++] = c2[2] / 255; b[i] = c2[3] * (mode === 9 || mode === 10 || mode === 12 || X ? 1 : al); } else { b[i++] = 0; b[i++] = 0; b[i++] = 0; b[i] = 0; }
   }
-  flush() { if (!this.n) return; const gl = this.gl; gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.buf.subarray(0, this.n * F)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n); this.total += this.n; this.n = 0; this.calls++; }
+  flush() {
+    const X = this.alt; this.alt = false; if (!this.n) return; const gl = this.gl; if (X && !this.fxOn()) { this.n = 0; return; }
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.buf.subarray(0, this.n * F)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n); this.total += this.n; this.n = 0; this.calls++; if (X) gl.useProgram(this.pr); // 끝나면 늘 원래 붓으로
+  }
   hole(M, w, h, C) { this.flush(); const gl = this.gl; gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); this.add(M, 0, 0, w, h, 0, [0, 0, 0, 1], 1, {}, C, 0); this.flush(); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
 }

@@ -208,7 +208,7 @@ export function maybeDuel(s, u, t, rng) {
   const flee = Math.round(lu.troops * ((winA ? da0 : db0) ? 0.25 : 0.08));
   lu.troops -= flee;
   const big = Math.abs(ha - hb) > 45;
-  let fate = ` 적 병사 ${flee}명이 달아났습니다.`;
+  let fate = ` ${Lo.name}의 병사 ${flee.toLocaleString()}명이 달아났습니다.`;
   if (W.war < 100 && rng() < 0.3) { W.war += 1; fate += ` ${W.name} 무력 +1!`; }
   if (s.nations[Lo.nation]?.outlaw && big && rng() < 0.25) {
     // 도적 두목은 사로잡지 않고 베어 버림

@@ -1336,7 +1336,7 @@ export function stepDay(s, grid) {
     meritCreditCastle(cg, sback);
     if (!s.spectator && (u.nation === s.playerId || c.owner === s.playerId)) { (s.btl ||= []).push({ turn: s.turn, day: s.day, siege: true, a: u.id, an: u.nation, al: leader(s, u)?.name, c: c.id, dn: c.owner, cn: c.name, walled, wall: Math.round(wall), dmg: Math.round(kill), back: Math.round(sback), ratio: a.atk / 100, guard: guardT, engine: !!u.siege }); if (s.btl.length > 120) s.btl.splice(0, s.btl.length - 120); }
     u.morale -= walled ? 0.5 : 0;
-    s.fx.push({ type: 'clash', a: u.tile, b: c.tile }, { type: 'hit', tile: c.tile, amt: Math.round(kill), wall: walled });
+    s.fx.push({ type: 'clash', a: u.tile, b: c.tile }, { type: 'hit', tile: c.tile, amt: Math.round(kill), wall: walled, chip: Math.round(wall) });
     if (c.troops <= 0) capture(s, grid, c, taker(s, sieges, c, u));
   }
   // 물러간 나라의 깎은 몫은 날마다 옅어짐
@@ -1374,6 +1374,7 @@ export function stepDay(s, grid) {
     if (u.troops > 1000 && home && !u.routed) {
       u.routed = true; u.morale = 15; u.autoRet = false; u.queue = [];
       if (order(s, grid, u, 'castle', home.id).ok) {
+        s.fx.push({ type: 'flee', tile: u.tile, id: u.id, nation: u.nation });
         log(s, `🏳️ ${whose(s, u)}${gensOf(s, u.gens)[0]?.name} 부대가 패주해 ${home.name}(으)로 물러납니다.`, 'battle', [u.nation]);
         // 도적에게 패주하면 버리고 간 병사 일부가 도적에 들어감
         const ob = s.units.filter((x) => x.outlaw && !x.dead && grid.dist(x.tile, u.tile) <= 2).sort((a, b) => grid.dist(a.tile, u.tile) - grid.dist(b.tile, u.tile))[0];
@@ -1385,6 +1386,7 @@ export function stepDay(s, grid) {
     u.dead = true;
     const foe = s.units.filter((x) => x !== u && !x.dead && enemy(s, u.nation, x.nation)).sort((a, b) => grid.dist(a.tile, u.tile) - grid.dist(b.tile, u.tile))[0];
     const near = foe && grid.dist(foe.tile, u.tile) <= 2;
+    s.fx.push({ type: 'rout', tile: u.tile, id: u.id, nation: u.nation, foe: near ? foe.tile : null }); // 화면에서 튕겨 나가며 흩어지는 모습
     for (const g of gensOf(s, u.gens)) {
       g.unit = null;
       if (s.nations[u.nation]?.outlaw) { g.status = 'gone'; continue; } // 도적 두목은 사로잡지 않음 (그냥 죽음)
@@ -1415,7 +1417,7 @@ function dropLeaderless(s, grid) {
   for (const u of s.units) {
     u.gens = u.gens.filter((id) => s.generals[id]?.status === 'active' && s.generals[id].unit === u.id);
     if (u.gens.length) continue;
-    u.dead = true; // 장수를 잃은 병사들은 흩어짐
+    u.dead = true; s.fx?.push({ type: 'rout', tile: u.tile, id: u.id, nation: u.nation, foe: null }); // 장수를 잃은 병사들은 흩어짐
   }
   s.units = s.units.filter((u) => !u.dead);
 }

@@ -5,8 +5,9 @@ import { SELF, ensure, parseTransform, parseShadow } from './node.js';
 import { view, color, len } from './css.js';
 import { boxes } from './layout.js';
 import { fontOf, fnt, gw, graphemes, fontStr } from './text.js';
-import { drawFx, fxActive, shake } from './fx.js';
+import { drawFx, fxActive, shake, mapShake } from './fx.js';
 import { drawHero } from './hero.js';
+import { drawDuel, duelShut } from './duel.js';
 import { onPortrait, portraitImage } from '../game/portrait.js';
 
 onPortrait(() => { SELF.dirtyPaint = true; SELF.onDirty(); });
@@ -164,8 +165,9 @@ function field(n, d) { // 입력칸·미끄럼막대·네모칸
 export function paint(g) {
   G = g; build(); const t = now / 1000; g.begin(view.w, view.h, view.dpr, t % 1000); let hole = false;
   const [qx, qy] = shake(now);
-  for (const d of disp) {
-    const n = d.n, c = n.cs; if (c.vis === 'hidden' || d.al < 0.004) continue; let { M, C } = d; if (qx || qy) M = tr(M, qx, qy); if (C && C[2] - C[0] < 0.01) continue;
+  let from = 0; for (let i = disp.length - 1; i >= 0; i--) { const n = disp[i].n; if (n.cs?.skin === 'duel' && duelShut(n.attrs.scene, now)) { from = i; hole = true; break; } } // 일기토가 화면을 다 덮으면 그 뒤는 그리지 않음
+  for (let di = from; di < disp.length; di++) {
+    const d = disp[di], n = d.n, c = n.cs; if (c.vis === 'hidden' || d.al < 0.004) continue; let { M, C } = d; if (qx || qy) M = tr(M, qx, qy); if (C && C[2] - C[0] < 0.01) continue;
     if (M[1] === 0 && !c.sh) { const y0 = M[5] + (d.f ? d.f.y - 60 : -20) * M[3], y1 = M[5] + (d.f ? d.f.y + (d.f.h || 0) + 60 : n.h + 20) * M[3]; if (y0 > (C ? C[3] : view.h) || y1 < (C ? C[1] : 0)) continue; }
     if (d.f) {
       const f = d.f;
@@ -174,11 +176,12 @@ export function paint(g) {
       if (f.cs.under || f.cs.strike) G.add(M, f.x, f.y + (f.cs.under ? 2 : -f.f.fs * 0.32), f.w, 1, 0, f.cs.color, d.al, NOO, C, 0); continue;
     }
     if (d.bar) { bars(n, M, C, d.al); continue; }
-    if (n.tag === 'canvas') { place(n, M, C); g.hole(M, n.w, n.h, C); hole = true; drawFx(g, 'under', now, M, C); continue; }
+    if (n.tag === 'canvas') { const q = mapShake(now, n.w, n.h); place(n, M, q); g.hole(M, n.w, n.h, C); hole = true; drawFx(g, 'under', now, M, C, q && [q[0], q[1], q[2], M[4] + n.w / 2, M[5] + n.h / 2]); continue; }
     if (n.tag === 'img') { const s = n.attrs.src, im = s && img(s); box(M, 0, 0, n.w, n.h, c, d.mo, C, d.al, d.gray); if (im) { const k = view.dpr * Math.max(1, Math.min(2, Math.ceil(Math.hypot(M[0], M[1]) - 0.05))), W = n.w * k, H = n.h * k, e = g.image(`${s.length}:${s.slice(-160)}|${Math.round(W)}|${Math.round(H)}`, im, W, H, c.fit === 'cover'); if (e) g.add(M, 0, 0, n.w, n.h, 2, [255, 255, 255, 1], d.al, { uv: [e.u0, e.v0, e.u1, e.v1], r: c.round ? c.br.map((v) => Math.min(R(v, n.w), n.w / 2)) : null, bw: c.bw[0], col2: c.bc[0] }, C, d.gray); } continue; }
     if (n.tag === 'svg') { box(M, 0, 0, n.w, n.h, c, d.mo, C, d.al, d.gray); const key = 'svg' + (n.sid = n.sid || ++sid), o = g.imgs.get(key); if (o && n.svgP !== SELF.pass) o.stale = true; n.svgP = SELF.pass; const e = g.image(key, (x, w, h) => svg(x, w, h, n), n.w * view.dpr, n.h * view.dpr); if (e) g.add(M, 0, 0, n.w, n.h, 2, [255, 255, 255, 1], d.al, { uv: [e.u0, e.v0, e.u1, e.v1] }, C, d.gray); continue; }
     if (n.tag === 'input' || n.tag === 'select') { field(n, { ...d, M }); if (n.focused && !n.edit) ring(n, M, C, d.al); continue; }
     if (c.skin === 'hero') { const live = !view.reduce && gfx().on.ui; drawHero(g, M[4], M[5], n.w, n.h, c.bg, d.al, C, t, live); if (live) SELF.moving = SELF.moving || 'slow'; continue; }
+    if (c.skin === 'duel') { if (n.attrs.scene) { drawDuel(g, n.attrs.scene, view.w, view.h, d.al, now); SELF.moving = true; } continue; }
     if (c.bg[3] || d.mo.bg[3] || c.grads || d.mo.sh || c.bw[0] || c.bw[1] || c.bw[2] || c.bw[3] || c.skin) box(M, 0, 0, n.w, n.h, c, d.mo, C, d.al, d.gray);
     if (n.focused && SELF.keyFocus) ring(n, M, C, d.al);
   }
@@ -191,4 +194,4 @@ let sid = 0; const maps = new Set();
 const ring = (n, M, C, al) => { const r = n.cs.br.map((v) => R(v, n.h) + 2); G.add(M, -2, -2, n.w + 4, n.h + 4, 0, NOCOL, al, { r, bw: 2, col2: [255, 214, 120, 1] }, C, 0); };
 function bars(n, M, C, al) { const [mx, my] = n.maxScroll(), c = n.cs, a = al * (now - (n.scT || -1e9) < 900 ? 0.75 : 0.28); if (my > 1 && /auto|scroll/.test(c.oy)) { const H = n.h - 8, h = Math.max(24, (H * n.h) / n.chh); G.add(M, n.w - 5, 4 + ((H - h) * n.sy) / my, 3, h, 0, [224, 184, 110, 1], a, { r: [1.5, 1.5, 1.5, 1.5] }, C, 0); } if (mx > 1 && /auto|scroll/.test(c.ox) && n.h > 60) { const W = n.w - 8, w = Math.max(24, (W * n.w) / n.cw); G.add(M, 4 + ((W - w) * n.sx) / mx, n.h - 5, w, 3, 0, [224, 184, 110, 1], a, { r: [1.5, 1.5, 1.5, 1.5] }, C, 0); } }
 // 지도 캔버스: 화면 그림 바로 아래에 두고 그 자리만 뚫어 보여 줌
-function place(n, M) { const e = n.real; maps.add(e); const k = `${M[4]}|${M[5]}|${n.w}|${n.h}`; if (e._k !== k || !e.isConnected) { e._k = k; e.style.cssText = `position:fixed;left:${M[4]}px;top:${M[5]}px;width:${n.w}px;height:${n.h}px;z-index:0;background:${n.styleObj?.background || 'none'};touch-action:none`; if (!e.isConnected) SELF.mount(e); } else if (e.style.display === 'none') e.style.display = ''; }
+function place(n, M, q) { const e = n.real; maps.add(e); const f = q ? `translate(${q[0].toFixed(2)}px,${q[1].toFixed(2)}px) scale(${q[2].toFixed(4)})` : '', k = `${M[4]}|${M[5]}|${n.w}|${n.h}`; if (e._k !== k || !e.isConnected) { e._k = k; e._f = ''; e.style.cssText = `position:fixed;left:${M[4]}px;top:${M[5]}px;width:${n.w}px;height:${n.h}px;z-index:0;background:${n.styleObj?.background || 'none'};touch-action:none`; if (!e.isConnected) SELF.mount(e); } else if (e.style.display === 'none') e.style.display = ''; if ((e._f || '') !== f) { e._f = f; e.style.transform = f; } }

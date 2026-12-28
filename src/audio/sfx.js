@@ -23,6 +23,10 @@ const FX = {
   gong: { v: 0.7, l: [h('jing', 0, 0.8), h('jing', 0.004, 0.45, 0, 1.52), h('page', 0.06, 0.55)], p: 2, w: 0.26, duck: [0.65, 0.9] },
   clash: { l: [h('clash', 0, 0.8), h('hit', 0.05, 0.5), h('clash', 0.13, 0.5)], w: 0.18 }, crowd: { l: [h('crowd', 0, 0.6), h('clash', 0.05, 0.5)], w: 0.24 },
   hit: { v: 1.4, l: [h('hit', 0, 0.85)], w: 0.14 }, heavy: { l: [h('hit', 0, 0.9), h('buk', 0.02, 0.5)], p: 1, w: 0.2 }, wall: { l: [h('wall', 0, 0.9)], w: 0.2 }, arrow: { v: 0.8, l: [h('arrow', 0, 0.9)], w: 0.14 }, fire: { v: 0.7, l: [h('fire', 0, 1)], p: 1, w: 0.2 }, swing: { l: [h('swing', 0, 0.9)], w: 0.1 },
+  // 부딪히는 순간에 맞춰 냄(늦춤 0): 잔 부딪힘 · 센 부딪힘 · 성벽 들이받기 · 투석기 돌
+  bump: { v: 0.95, l: [h('thud', 0, 0.66, 0, 1.22), h('clash', 0, 0.62), h('hit', 0, 0.55)], p: 1, gap: 0.05, w: 0.16 }, smash: { v: 0.95, l: [h('thud', 0, 1.1), h('crunch', 0, 0.95), h('clash', 0, 0.85), h('clash', 0.1, 0.4)], p: 2, gap: 0.08, w: 0.24, duck: [0.6, 0.5] },
+  ram: { v: 0.9, l: [h('thud', 0, 0.9), h('wall', 0, 0.7), h('rubble', 0.05, 0.6)], p: 1, gap: 0.08, w: 0.2 }, stoneHit: { v: 0.95, l: [h('thud', 0, 1.1, 0, 0.84), h('wall', 0, 0.9, 0, 0.9), h('crunch', 0, 0.6, 0, 0.8), h('rubble', 0.05, 0.95)], p: 2, gap: 0.1, w: 0.26, duck: [0.65, 0.5] },
+  windup: { v: 0.75, l: [h('whoosh', 0, 0.7, 0, 0.85), h('ggw', 0, 0.4)], p: 1, gap: 0.1, w: 0.2 },
   tactic: { v: 0.7, l: [h('swing', 0, 0.8), h('buk', 0.18, 0.7), h('ggw', 0.18, 0.35)], p: 1, w: 0.24 },
   capture: { v: 0.85, l: [h('buk', 0, 0.95), h('tam', 0, 0.6), h('cheer', 0.22, 0.85), h('@horn', 0.1, 0.85, 62, 0.22), h('@horn', 0.34, 0.9, 69, 0.22), h('@horn', 0.58, 1, 74, 1), h('@horn', 0.58, 0.7, 66, 1)], p: 3, w: 0.34, duck: [0.4, 1.9] },
   lose: { v: 0.85, l: [h('buk', 0, 0.95), h('wall', 0.04, 0.9), h('fire', 0.25, 0.7), h('@horn', 0.2, 0.9, 62, 0.42), h('@horn', 0.66, 0.9, 58, 0.42), h('@horn', 1.12, 1, 55, 1.2)], p: 3, w: 0.36, duck: [0.35, 2.2] },
@@ -31,7 +35,9 @@ const FX = {
   event: { v: 0.7, l: [h('open', 0, 0.9), h('jing', 0.05, 0.3, 0, 1.33)], p: 1, w: 0.24 }, news: { v: 0.5, l: [h('page', 0, 0.8), h('wood', 0.1, 0.4, 0, 1.3)], p: 0, w: 0.12 }, envoy: { v: 0.63, l: [h('page', 0, 0.8), h('jgl', 0.1, 0.9), h('jgl', 0.34, 0.7)], p: 1, w: 0.2 },
   // 장면
   duel: { v: 0.85, l: [h('tam', 0, 0.5), h('draw', 0.12, 0.8), h('draw', 0.34, 0.6, 0.4), h('buk', 0, 0.7)], p: 3, w: 0.3, duck: [0.45, 1.4] },
-  duelHit: { v: 0.85, l: [h('swing', 0, 0.6), h('clash', 0.07, 1), h('clash', 0.2, 0.5)], p: 3, gap: 0.12, w: 0.22 }, duelCrit: { v: 0.8, l: [h('swing', 0, 0.8), h('crit', 0.07, 1)], p: 3, gap: 0.12, w: 0.3, duck: [0.5, 0.8] },
+  glint: { v: 0.75, l: [h('shing', 0, 1)], p: 3, gap: 0.2, w: 0.3 }, duelSwing: { v: 0.5, l: [h('whoosh', 0, 0.95), h('swing', 0.03, 0.45)], p: 3, gap: 0.06, w: 0.14 },
+  duelHit: { v: 1.15, l: [h('clash', 0, 1), h('thud', 0, 0.8, 0, 1.1), h('hit', 0, 0.5), h('clash', 0.11, 0.35)], p: 3, gap: 0.06, w: 0.22 }, duelCrit: { v: 0.9, l: [h('crit', 0, 0.95), h('thud', 0, 1.15), h('crunch', 0, 1)], p: 3, gap: 0.1, w: 0.3, duck: [0.45, 0.9] },
+  duelKo: { v: 0.95, l: [h('thud', 0, 1.35, 0, 0.8), h('crit', 0, 1, 0, 0.88), h('crunch', 0, 1.1, 0, 0.9), h('buk', 0, 0.9, 0, 0.82), h('tam', 0.02, 0.5), h('clash', 0.14, 0.4)], p: 3, gap: 0.2, w: 0.42, duck: [0.2, 1.8] },
   duelWin: { v: 0.8, l: [h('buk', 0, 0.9), h('buk', 0.2, 0.8), h('cheer', 0.3, 0.85), h('@horn', 0.22, 0.85, 69, 0.2), h('@horn', 0.45, 0.95, 74, 0.9)], p: 3, w: 0.34, duck: [0.4, 1.6] },
   duelLose: { v: 0.8, l: [h('bukS', 0, 1), h('bukS', 0.42, 0.8), h('@horn', 0.08, 0.7, 57, 0.4), h('@horn', 0.5, 0.7, 53, 1)], p: 3, w: 0.36, duck: [0.45, 1.5] },
   cutin: { v: 0.8, l: [h('swing', 0, 1), h('swing', 0.14, 0.7, 0.4), h('buk', 0.36, 1), h('tam', 0.36, 0.5), h('ggw', 0.36, 0.45), h('hup', 0.4, 0.8)], p: 3, w: 0.32, duck: [0.35, 1.5] },
@@ -58,10 +64,10 @@ export function makeSfx(rig) {
   const play = (kind, o = {}) => {
     const f = FX[kind]; if (!f || ctx.state !== 'running' && !rig.offline) return false;
     const now = ctx.currentTime, p = f.p || 0, jobs = hits([kind]), miss = jobs.filter((j) => !ready(j)); if (miss.length) { ask(miss, 0); if (miss.length > jobs.length / 2) { const n = o.late || 0; if (p && n < 6) setTimeout(() => play(kind, { ...o, late: n + 1 }), 100); return false; } } // 재료가 아직이면 0.6초까지는 기다렸다가 냄
-    if (now < hold && p < 2) return false;
-    if (last[kind] !== undefined && now - last[kind] < (f.gap ?? 0.25)) return false;
+    const at = now + (o.wait || 0); if (at < hold && p < 2) return false;
+    if (last[kind] !== undefined && Math.abs(at - last[kind]) < (f.gap ?? 0.25)) return false; // 늦춰 낼 소리는 날 때끼리 견줌
     if (!UI.includes(kind)) { recent = recent.filter((x) => now - x < 1); if (recent.length >= 5 && p < 2) return false; recent.push(now); }
-    last[kind] = now; const t0 = now + 0.004 + (o.wait || 0), g = (o.g ?? 1) * (f.v ?? 1), pan = Math.max(-0.85, Math.min(0.85, o.pan || 0)), v = (UI.includes(kind) ? 0.02 : 0.035);
+    last[kind] = at; const t0 = at + 0.004, g = (o.g ?? 1) * (f.v ?? 1), pan = Math.max(-0.85, Math.min(0.85, o.pan || 0)), v = (UI.includes(kind) ? 0.02 : 0.035);
     if (f.duck) rig.music.duck(f.duck[0], t0, f.duck[1]);
     for (const x of f.l) {
       if (x[0][0] === '@') { const k = x[0].slice(1), job = jobOf(k, x[3]), z = got(job)?.list[0]; if (z) one(job, t0 + x[1], x[2] * g * 1.5, pan * 0.5, 2 ** ((x[3] - z.m) / 12), (f.w || 0) + 0.1, x[4]); }

@@ -1,5 +1,7 @@
 import { document, window, createPortal } from '../gl/host.js';
-import { capturesFx, battleFx, startFx, crisisFx, bossFx, cardFx, hitFx, endFx } from './scenes.js';
+import { capturesFx, startFx, crisisFx, bossFx, cardFx, endFx } from './scenes.js';
+import { stage, off, jolting, heldBy, ghosts, blazes, meleeLive, resetMelee } from './melee.js';
+import DuelView, { duelMs } from './DuelView.jsx';
 import { clearFx } from '../gl/fx.js';
 import { MapGL, textWidth } from '../gl/mapgl.js';
 import { reach, foeDistances, pathDays, BANDS, TOWER_R } from '../game/hex14reach.js';
@@ -110,64 +112,6 @@ function ownerBlocks(grid, changed) {
   }
   return out;
 }
-// 일기토 장면: 소개 → 합마다 두 장수가 달려들어 부딪치고(피해 숫자·회심의 일격) → 승부 — 화면을 누르면 결과로 건너뜀
-export const DUEL_T = { intro: 1500, round: 1250, end: 2600 };
-export const DUEL_Q = { intro: 700, round: 1100, end: 1600 }; // 같은 순의 두 번째부터: 마지막 합과 승부만 짧게
-export const duelMs = (d) => (d.quick ? DUEL_Q.intro + DUEL_Q.round + DUEL_Q.end : DUEL_T.intro + d.rounds.length * DUEL_T.round + DUEL_T.end);
-function DuelView({ d, game, pid, onSkip }) {
-  const [step, setStep] = useState(0); // 0 = 소개, 1..n = n합째, n+1 = 승부
-  const n = d.rounds.length;
-  useEffect(() => {
-    holdSfx(duelMs(d) / 1000);
-    setStep(0);
-    if (d.quick) { const q = [setTimeout(() => setStep(n), DUEL_Q.intro), setTimeout(() => setStep(n + 1), DUEL_Q.intro + DUEL_Q.round)]; return () => q.forEach(clearTimeout); }
-    const ts = [setTimeout(() => setStep(1), DUEL_T.intro)];
-    for (let r = 2; r <= n + 1; r++) ts.push(setTimeout(() => setStep(r), DUEL_T.intro + (r - 1) * DUEL_T.round));
-    return () => ts.forEach(clearTimeout);
-  }, [d]);
-  useEffect(() => {
-    if (step >= 1 && step <= n) setTimeout(() => { const a = d.rounds[step - 1], b = step > 1 ? d.rounds[step - 2] : [100, 100], big = Math.max(b[0] - a[0], b[1] - a[1]) >= 30; sfx(big ? 'duelCrit' : 'duelHit'); hitFx(big); }, 380); // 부딪히는 순간
-    else if (step === n + 1) { if (!d.winner) sfx('duelLose'); else { const mineWon = (d.winner === d.a ? d.an : d.bn) === pid; sfx(mineWon ? 'duelWin' : 'duelLose'); } }
-  }, [step]);
-  const g = (name) => Object.values(game.generals).find((x) => x.name === name) || { name, war: 80, lead: 70, intel: 50, pol: 50, traits: [] };
-  const cur = step === 0 ? [100, 100] : d.rounds[Math.min(step, n) - 1];
-  const prev = step <= 1 ? [100, 100] : d.rounds[Math.min(step, n) - 2];
-  const done = step > n;
-  const fighting = step >= 1 && !done;
-  const dmgA = fighting ? prev[0] - cur[0] : 0, dmgB = fighting ? prev[1] - cur[1] : 0; // a가 받은 피해, b가 받은 피해
-  const crit = fighting && Math.max(dmgA, dmgB) >= 30;
-  const side = (name, nat, hp, left, dmg) => {
-    const gg = g(name);
-    const lost = done && d.winner && d.winner !== name, won = done && d.winner === name;
-    return (
-      <div key={`${name}-${step}`} className={`duel-side ${left ? 'L' : 'R'}${step === 0 ? ' intro' : ''}${fighting ? ' charge' : ''}${lost ? ' lose' : ''}${won ? ' win' : ''}${done && !d.winner ? ' draw' : ''}`}>
-        <div className="duel-face" style={{ borderColor: game.nations[nat]?.color || '#fff' }}>
-          <img src={portraitURL(gg, game.nations[nat]?.color || '#fff', true)} alt="" width={120} height={120} />
-          {fighting && dmg > 0 && <span className={`duel-dmg${dmg >= 30 ? ' big' : ''}`}>−{dmg}</span>}
-        </div>
-        <b className="duel-name">{name}</b>
-        <small>{game.nations[nat]?.name} · 무력 {gg.war}{(gg.traits || []).filter(([t]) => t === '맹장' || t === '무쌍').map(([t, l]) => ` · ${t}${'ⅠⅡⅢ'[l - 1] || ''}`).join('')}</small>
-        <div className="duel-hp"><div style={{ width: `${Math.max(0, hp)}%`, background: hp > 50 ? '#6fd37f' : hp > 25 ? '#f0c24b' : '#e2655a' }} /><span>{Math.max(0, Math.round(hp))}</span></div>
-      </div>
-    );
-  };
-  return (
-    <div className="duel" onClick={onSkip} title="누르면 건너뜀">
-      {/* 흔들림은 안쪽 판에만 (바깥 판의 나타나기 효과가 다시 돌며 깜빡이지 않게) */}
-      <div className={`duel-stage${crit ? ' shake' : ''}`} key={`st-${step}`}>
-      <div className="duel-title">{step === 0 ? '⚔️ 일기토!' : done ? (d.winner ? '승 부' : '무 승 부') : `제 ${step}합`}</div>
-      <div className="duel-row">
-        {side(d.a, d.an, cur[0], true, dmgA)}
-        <div className={`duel-vs${fighting ? ' clash' : ''}`} key={`vs-${step}`}>{done ? (d.winner ? '🏆' : '🤝') : fighting ? '💥' : 'VS'}</div>
-        {side(d.b, d.bn, cur[1], false, dmgB)}
-      </div>
-      <div className="duel-msg" key={`m-${step}`}>{fixJosa(done ? (d.winner ? `${d.winner}의 승리!${d.fate || ''}` : `무승부!${d.fate || ''}`) : crit ? `회심의 일격! ${dmgA > dmgB ? d.b : d.a}의 큰 한 방!` : fighting ? (dmgA === dmgB ? '팽팽하게 맞섭니다!' : `${dmgA > dmgB ? d.b : d.a}이(가) 몰아붙입니다!`) : `${d.a} 대 ${d.b}`)}</div>
-      </div>
-      <small className="duel-skip">화면을 누르면 건너뜁니다</small>
-    </div>
-  );
-}
-
 // ── 결과 보고서: 순 시작·정산 전·정산 후 세 번 재서 돈·병력·성 변화와 전투 내역을 보여 줌 ──
 const tally = (s, pid) => ({
   turn: s.turn,
@@ -387,7 +331,6 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   selRef.current = sel;
   const land = useRef({ key: null, img: null });
   const anim = useRef({ prev: new Map(), t0: 0, dur: 1 }); // 부대 이동 보간
-  const fx = useRef([]); // 떠오르는 글자 {x, y, text, color, size, t0, life}
   const raf = useRef(0);
   const ambT = useRef(0); // 느린 다시 그리기 타이머
 
@@ -505,7 +448,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     else clampView(cw, ch);
     const { k, y: vy } = view.current;
     ctx.begin((now / 1000) % 3600);
-    { const a = anim.current, f = Math.min(1, (now - a.t0) / a.dur); ctx.land(on.ground ? (land.current.gm = groundMap(s, grid, s.day ? s.day - 1 + f : 0, land.current.gm)) : null, on.water); } // 쌓인 눈·젖은 땅·계절 (하루 사이에도 조금씩 바뀜)
+    { const a = anim.current, f = Math.max(0, Math.min(1, (now - a.t0) / a.dur)); ctx.land(on.ground ? (land.current.gm = groundMap(s, grid, s.day ? s.day - 1 + f : 0, land.current.gm)) : null, on.water); } // 쌓인 눈·젖은 땅·계절 (하루 사이에도 조금씩 바뀜)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // 선명한 확대 그림: 지도를 작은 타일(512점)로 나눠, 보이는 타일만 쉬는 틈에 하나씩 그려 두고 다시 씀
     // (예전엔 화면 크기 조각을 한 번에 0.3~0.6초 들여 그려서, 끌다가 조각 밖으로 나가면 흐렸다가 멈칫하며 선명해졌음)
@@ -626,7 +569,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     const vis = (x, y) => x > x0 && x < x1 && y > y0 && y < y1;
     // 부대 위치 (하루 사이를 미끄러지듯)
     const a = anim.current;
-    const f = Math.min(1, (now - a.t0) / a.dur);
+    const f = Math.max(0, Math.min(1, (now - a.t0) / a.dur));
     // 둥근 지도: 이음매 건너편 점은 가까운 쪽으로 펴서 그림 (선이 지도를 가로지르지 않게)
     const ux = (x, ref) => (grid.wrap ? x + Math.round((ref - x) / grid.period) * grid.period : x);
     const ease = a.linear ? f : f < 0.5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
@@ -739,16 +682,12 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     const sizeOf = (c) => cz * (c.kind === 'pass' ? 4.6 : c.capital ? 6 : 5) * Math.max(0.42, Math.min(1, ((land.current.gap[c.id] ?? 5) * 1.15 * (sz / cz)) / 4.6));
     const standXY = s.units.filter((u) => !FOG || u.nation === pid || SIGHT[u.tile]).map((u) => grid.center(u.tile));
     const snowLv = (t) => (on.ground ? Math.min(3, Math.floor(groundAt(s, grid, t).snow * 3.4)) : 0); // 지붕에 쌓인 눈 0~3
-    const drawStatic = (ctx) => {
-    if (gfx().grid && k * sz > 6) gridAll(ctx, grid, vis, px);
-    // 도시·관문
-    const labelJobs = [];
-    for (const c of s.castles) {
-      const [cx, cy] = grid.center(c.tile);
-      if (!vis(cx, cy)) continue;
+    const JOLT = jolting(now);
+    // 성 한 채 (맞고 있는 성은 덜컹거리며 하얗게 번쩍임)
+    const castleArt = (ctx, c, o) => {
+      let [cx, cy] = grid.center(c.tile); if (o) { cx += o[0] * sz; cy += o[1] * sz; }
       const goal = s.final?.cap === c.id && c.owner !== pid; // 천하 결전에서 빼앗을 맹주의 도읍
-      if (c.owner !== pid && !known(c.tile) && !goal) continue; // 안개 속 아직 못 본 성
-      const col = ownerColor(s, c.owner);
+      const was = o && heldBy(c.id, now), col = ownerColor(s, was === undefined || o == null ? c.owner : was);
       const on = sl?.type === 'castle' && sl.id === c.id;
       // 도시·관문 그림 (나라 색 깃발), 바닥이 칸 아래쪽에 오게
       const S = sizeOf(c), baseY = cy + cz * 0.7;
@@ -756,6 +695,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       if (c.founding) ctx.globalAlpha = 0.45;
       if (goal) { ctx.beginPath(); ctx.ellipse(cx, baseY - cz * 0.25, S * 0.6, S * 0.25, 0, 0, 7); ctx.fillStyle = 'rgba(200,40,20,0.32)'; ctx.fill(); ctx.lineWidth = Math.max(cz * 0.14, 2.5 * px); ctx.strokeStyle = '#ffcf5a'; ctx.stroke(); }
       drawCastle(ctx, c.kind, c.capital, col, cx - S / 2, cy - S * GROUND, S, snowLv(c.tile));
+      if (o?.[2] > 0.03) ctx.fxq(7, cx - S * 0.62, cy - S * 0.78, S * 1.24, S * 1.1, '#fff2d6', o[2] * 0.6, 0);
       ctx.globalAlpha = 1;
       if (goal) { const r = Math.max(cz * 0.75, 11 * px), gy = cy - S * 0.62 - r; ctx.beginPath(); ctx.arc(cx, gy, r, 0, 7); ctx.fillStyle = '#9c2214'; ctx.fill(); ctx.lineWidth = Math.max(r * 0.14, px); ctx.strokeStyle = '#ffcf5a'; ctx.stroke(); ctx.font = `bold ${r * 1.3}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('👑', cx, gy + r * 0.45); }
       if (c.founding || c.build) {
@@ -768,12 +708,25 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       if (c.dur < c.maxDur) { // 성벽 막대는 다쳤을 때만
         ctx.fillStyle = 'rgba(40,0,0,0.85)';
         ctx.fillRect(cx - S * 0.32, baseY + cz * 0.1, S * 0.64, cz * 0.28);
-        ctx.fillStyle = '#e8c35a';
+        ctx.fillStyle = o?.[2] > 0.3 ? '#ffffff' : '#e8c35a';
         ctx.fillRect(cx - S * 0.32, baseY + cz * 0.1, S * 0.64 * Math.max(0, c.dur / c.maxDur), cz * 0.28);
       }
+    };
+    const castleSeen = (c) => { const [cx, cy] = grid.center(c.tile); return vis(cx, cy) && (c.owner === pid || known(c.tile) || s.final?.cap === c.id); }; // 안개 속 아직 못 본 성은 안 그림
+    const drawCities = (ctx) => {
+    if (gfx().grid && k * sz > 6) gridAll(ctx, grid, vis, px);
+    // 도시·관문
+    const labelJobs = [];
+    for (const c of s.castles) {
+      if (!castleSeen(c)) continue;
+      if (!JOLT.includes(c.id)) castleArt(ctx, c, null);
+      const [cx, cy] = grid.center(c.tile), S = sizeOf(c), col = ownerColor(s, c.owner), goal = s.final?.cap === c.id && c.owner !== pid, on = sl?.type === 'castle' && sl.id === c.id;
       // 이름판: 바로 그리지 않고 모아 두었다가, 중요한 것부터 겹치지 않게 그림 (멀리서 볼 때 이름표가 뒤엉키지 않게)
       if (k * sz > 2.2 || c.capital || c.owner === pid) labelJobs.push({ c, cx, cy, col, S, pri: on || goal ? 0 : c.owner === pid ? 1 : c.capital ? 2 : c.owner !== null && c.owner >= 0 ? 3 : 4 });
     }
+    return labelJobs;
+    };
+    const drawStatic = (ctx, labelJobs) => {
     // 이름판 그리기: 선택 > 내 성 > 도읍 > 나라 성 > 주인 없는 성 순, 앞의 것과 겹치면 생략 (멀리서 볼 땐 주인 없는 성 이름은 숨김)
     const placed = []; // 성 이름판 자리 (부대 이름표와 함께 겹침 검사)
     {
@@ -830,16 +783,17 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     return placed;
     };
     let placed;
+    const shaken = () => { for (const id of JOLT) { const c = s.castles[id]; if (c && castleSeen(c)) castleArt(ctx, c, off('c' + id, now) || [0, 0, 0]); } };
     {
-      const L = land.current, vkey = `${vx}|${vy}|${k}|${cw}|${ch}|${dpr}`, skey = `${vkey}|${sl?.type}:${sl?.id}|${gfx().grid}`;
+      const L = land.current, vkey = `${vx}|${vy}|${k}|${cw}|${ch}|${dpr}`, skey = `${vkey}|${sl?.type}:${sl?.id}|${gfx().grid}|${JOLT.join()}`;
       L.statC = L.statC || {}; L.statLast = L.statLast || {};
       const steady = L.statLast[vx] === vkey; // 앞 장면과 화면이 같을 때만 만들어 둔 꼭짓점을 다시 씀
       for (const o of [L.statC, L.statLast]) for (const key of Object.keys(o)) if (!passes.includes(+key)) delete o[key];
       L.statLast[vx] = vkey;
       const C = L.statC[vx];
-      if (steady && C && C.key === skey && C.s === s && C.r.gen === ctx.gen) ctx.play(C.r), (placed = C.r.out);
-      else if (steady) { ctx.snap = true; const r = ctx.rec(() => drawStatic(ctx)); ctx.snap = false; placed = r.out; if (r.ok) L.statC[vx] = { key: skey, s, r }; else delete L.statC[vx]; }
-      else placed = drawStatic(ctx);
+      if (steady && C && C.key === skey && C.s === s && C.a.gen === ctx.gen && C.r.gen === ctx.gen) { ctx.play(C.a); shaken(); ctx.play(C.r); placed = C.r.out; }
+      else if (steady) { ctx.snap = true; const a = ctx.rec(() => drawCities(ctx)); ctx.snap = false; shaken(); ctx.snap = true; const r = ctx.rec(() => drawStatic(ctx, a.out)); ctx.snap = false; placed = r.out; if (a.ok && r.ok) L.statC[vx] = { key: skey, s, a, r }; else delete L.statC[vx]; }
+      else { const jobs = drawCities(ctx); shaken(); placed = drawStatic(ctx, jobs); }
     }
     // 불타는 성: 적이 바로 옆에서 치는 성에 불길과 연기 (성벽이 무너질수록 거세게)
     if (land.current.burnS !== s) {
@@ -854,42 +808,36 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       ctx.fxq(6, cx - S * 0.55, by - S * 1.9, S * 1.5, S * 1.9, '#2b2622', 0.85, id);
       for (const [dx, h, q2] of [[-0.3, 0.62, 1], [-0.12, 0.95, 2], [0.09, 0.8, 3], [0.28, 1, 4]]) ctx.fxq(5, cx + dx * S - H * 0.4, by - H * h, H * 0.8, H * h, '#fff', 1, id * 7 + q2);
     }
-    // 망루 화살
-    for (const e of s.fx || []) {
-      if (e.type !== 'arrow' || (FOG && !SIGHT[e.a] && !SIGHT[e.b])) continue;
-      const [ax, ay] = grid.center(e.a), [bx0, by] = grid.center(e.b), bx = ux(bx0, ax);
-      ctx.strokeStyle = 'rgba(255,240,200,0.8)'; ctx.lineWidth = Math.max(sz * 0.08, px); ctx.setLineDash([sz * 0.25, sz * 0.2]);
-      ctx.beginPath(); ctx.moveTo(ax, ay - sz * 1.5); ctx.quadraticCurveTo((ax + bx) / 2, Math.min(ay, by) - sz * 3, bx, by); ctx.stroke(); ctx.setLineDash([]);
-    }
-    // 교전 표시 (칼 엇갈림)
-    for (const e of s.fx || []) {
-      if (e.type !== 'clash') continue;
-      const [ax, ay] = grid.center(e.a), [bx, by] = grid.center(e.b);
-      const mx = (ax + bx) / 2, my = (ay + by) / 2;
-      if (!vis(mx, my)) continue;
-      if (FOG && !SIGHT[e.a] && !SIGHT[e.b]) continue;
-      const pulse = 0.7 + 0.3 * Math.sin(now / 90);
-      ctx.strokeStyle = `rgba(255,${Math.round(80 + 80 * pulse)},60,0.95)`;
-      ctx.lineWidth = sz * 0.22;
-      const r = sz * 0.55 * pulse;
-      ctx.fxq(7, mx - sz * 2, my - sz * 2, sz * 4, sz * 4, '#ff9a3c', 0.75 * pulse, 0);
-      ctx.beginPath(); ctx.moveTo(mx - r, my - r); ctx.lineTo(mx + r, my + r); ctx.moveTo(mx + r, my - r); ctx.lineTo(mx - r, my + r); ctx.stroke();
-    }
+    // 화계로 타오르는 칸 (뒤 불길은 부대 뒤에, 앞 불길은 부대 앞에)
+    const blaze = (front) => { if (front || gfx().q < 2) for (const h of blazes(now)) {
+      const u = now - h.t0, [cx, cy] = grid.center(h.tile); if (u < 0 || !vis(cx, cy) || (FOG && !SIGHT[h.tile])) continue; const p = Math.min(1, u / 130) * Math.min(1, (h.t1 - now) / 500) * (h.s || 1), S = sz * 3.4;
+      if (!front) { ctx.fxq(7, cx - S * 0.9, cy - S * 0.8, S * 1.8, S * 1.4, '#ff7a22', 0.55 * p, 0); ctx.fxq(6, cx - S * 0.6, cy - S * 1.6, S * 1.5, S * 1.6, '#2b2622', 0.8 * p, h.tile); }
+      for (const [dx, dy, z, q2] of front ? [[-0.3, 0.34, 0.6, 6], [0.02, 0.4, 0.72, 7], [0.34, 0.33, 0.56, 8]] : [[-0.44, 0.1, 0.8, 1], [-0.2, 0.06, 1.15, 2], [0.08, 0.02, 1.25, 3], [0.3, 0.08, 1.05, 4], [0.5, 0.12, 0.75, 5]]) { const H = S * 0.95 * z * p; ctx.fxq(5, cx + dx * S - H * 0.4, cy + dy * S - H, H * 0.8, H, '#fff', 1, h.tile * 7 + q2); }
+    } };
+    blaze(false);
+    // 교전 표시: 맞붙어 있는 자리에 엇갈린 칼 (부딪히는 동안엔 안 그림)
+    if (!meleeLive(now) && k * sz > 4) { const done = new Set(); for (const e of s.fx || []) {
+      if (e.type !== 'clash') continue; const id = e.a < e.b ? `${e.a}|${e.b}` : `${e.b}|${e.a}`; if (done.has(id)) continue; done.add(id);
+      const [ax, ay] = grid.center(e.a), [bx0, by] = grid.center(e.b), mx = (ax + ux(bx0, ax)) / 2, my = (ay + by) / 2; if (!vis(mx, my) || (FOG && !SIGHT[e.a] && !SIGHT[e.b])) continue;
+      const z = Math.max(sz * 0.9, 11 * px); ctx.fxq(7, mx - z * 1.5, my - z * 1.5, z * 3, z * 3, '#ff8a3c', 0.6 + 0.15 * Math.sin(now / 400 + mx), 0); ctx.font = `${z}px sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9c8'; ctx.fillText('⚔️', mx, my + z * 0.36);
+    } }
     // ── 부대 ── 붙어 있으면 깃발 없이 칸 하나 크기로 줄여 얼굴·막대가 서로 덮지 않게 하고, 위쪽 부대를 먼저 그려 아래쪽이 앞에 오게 함
     const toks = [];
     for (const u of s.units) {
       if (FOG && u.nation !== pid && !SIGHT[u.tile]) continue; // 안개 속 적 부대는 안 보임
       const [x, y] = posOf(u); if (!vis(x, y)) continue;
-      toks.push({ u, x, y, on: sl?.type === 'unit' && sl.id === u.id, n: s.nations[u.banner ?? u.nation], g: gensOf(s, u.gens)[0], mine: u.nation === pid });
+      toks.push({ u, x, y, o: off('u' + u.id, now), on: sl?.type === 'unit' && sl.id === u.id, n: s.nations[u.banner ?? u.nation], g: gensOf(s, u.gens)[0], mine: u.nation === pid });
     }
     for (const a of toks) for (const b of toks) {
       if (a === b) continue; const dx = Math.abs(a.x - b.x), dy = a.y - b.y;
       if (dx < uz * 2.35 && Math.abs(dy) < uz * 2.85) a.tight = true; else if (dx < uz * 2.6 && dy > 0 && dy < uz * 4.7) a.low = true; // low: 깃발을 세우면 위 부대를 가림
     }
-    const flagged = (a) => !a.tight && !a.low;
+    const flagged = (a) => !a.tight && !a.low, squeeze = land.current.squeeze || (land.current.squeeze = new Map()); if (squeeze.size > 900) squeeze.clear();
     for (const a of toks) { // 자리: r 얼굴 반지름, fy 얼굴 가운데, y0~y1 차지하는 높이
-      a.r = a.tight ? Math.max(Math.min(sz * 0.86, uz * 1.12), 8.5 * px) : Math.max(uz * 1.12, Math.min(11 * px, uz * 1.5));
-      a.fy = a.tight ? a.y - sz * 0.08 : a.y - uz * 0.55;
+      // 붙고 떨어질 때 얼굴 크기가 툭 바뀌지 않게 짧게 이어 줌 (g 0 떨어짐 ~ 1 붙음)
+      const want = a.tight ? 1 : 0, e = squeeze.get(a.u.id) || { g: want, t: now }, d = Math.min(1, Math.max(0, now - e.t) / 170), g = e.g + Math.max(-d, Math.min(d, want - e.g)); squeeze.set(a.u.id, { g, t: now });
+      a.r = Math.max(Math.min(sz * 0.86, uz * 1.12), 8.5 * px) * g + Math.max(uz * 1.12, Math.min(11 * px, uz * 1.5)) * (1 - g);
+      a.fy = a.y - sz * 0.08 * g - uz * 0.55 * (1 - g);
       a.y0 = flagged(a) ? a.y - uz * 3.35 : a.fy - a.r * 1.14; a.y1 = a.tight ? a.fy + a.r * 1.14 : a.y + uz * 1.36;
     }
     // 멀리서 봐서 얼굴이 절반 가까이 겹치면, 같은 나라 부대끼리는 가장 큰 부대 얼굴 하나와 부대 수로 묶음 (가까이 보면 다시 나뉨)
@@ -899,8 +847,11 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       toks.length = 0; toks.push(...keep);
     }
     toks.sort((a, b) => a.on - b.on || a.y - b.y || a.x - b.x);
-    for (const { u, x: cx, y: cy, on, n, g, r: pr, fy, tight, low, many, sum, cap } of toks) {
-      ctx.globalAlpha = u.transfer ? 0.7 : 1; // 장수 옮기는 부대는 옅게
+    const token = ({ u, x, y, o, on, n, g, r: r0, fy: f0, tight, low, many, sum, cap, al = 1 }) => {
+      const ox = o ? o[0] * sz : 0, oy = o ? o[1] * sz : 0, cx = x + ox, cy = y + oy, fy = f0 + oy, pr = r0 * (o ? 1 + 0.16 * o[3] : 1);
+      // 내달리는 잔상
+      if (o?.[4] > 0.25 && g && gfx().q < 2) for (let q = 2; q > 0; q--) { const b = off('u' + u.id, now - q * 26); if (b) { ctx.globalAlpha = 0.34 / q * o[4] * al; ctx.drawImage(portraitCanvas(g, n.color), x + b[0] * sz - r0, f0 + b[1] * sz - r0, r0 * 2, r0 * 2); } }
+      ctx.globalAlpha = (u.transfer ? 0.7 : 1) * al; // 장수 옮기는 부대는 옅게
       const top = cy - uz * 3.1;
       // 행군 먼지
       if (gfx().on.fire && f < 1 && !grid.sea[u.tile] && a.prev.get(u.id) !== undefined && a.prev.get(u.id) !== u.tile) ctx.fxq(6, cx - uz * 1.8, cy - uz * 1.1, uz * 3.6, uz * 1.8, '#cbb58c', 0.75, u.id);
@@ -961,6 +912,16 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       const bar = (y, h, v, a, b) => { ctx.fillStyle = b; ctx.fillRect(cx - bw / 2, y, bw * Math.min(1, v), h); ctx.fillStyle = a; ctx.fillRect(cx - bw / 2, y, bw * Math.min(1, v), h * 0.45); };
       ctx.fillStyle = 'rgba(14,12,12,0.86)'; ctx.beginPath(); ctx.roundRect(cx - bw / 2 - h1 * 0.36, b0 - h1 * 0.36, bw + h1 * 0.72, h1 * 1.72 + (two ? h2 * 1.2 : 0), h1 * 0.55); ctx.fill();
       bar(b0, h1, many ? sum / cap : u.troops / u.max, '#9be88c', '#4fae5c'); if (two) bar(b0 + h1 * 1.2, h2, u.morale / 100, '#8cccff', '#3f87d6'); // 도적은 사기 막대 없음
+      if (o?.[2] > 0.03) { ctx.globalAlpha = o[2] * al; ctx.beginPath(); ctx.arc(cx, fy, pr * 1.06, 0, 7); ctx.fillStyle = 'rgba(255,248,232,0.72)'; ctx.fill(); ctx.fxq(7, cx - pr * 1.9, fy - pr * 1.9, pr * 3.8, pr * 3.8, '#ffd9a0', o[2] * al * 0.55, 0); } // 맞은 순간 하얗게 번쩍
+    };
+    for (const a of toks) token(a);
+    blaze(true);
+    // 오늘 사라진 부대: 성으로 뛰어드는 모습, 튕겨 나가며 흩어지는 모습
+    for (const h of ghosts(now)) {
+      const p = (now - h.t0) / (h.t1 - h.t0), [gx, gy] = grid.center(h.tile); if (FOG && h.u.nation !== pid && !SIGHT[h.tile]) continue; let x = gx, y = gy, al = 1, z = 1;
+      if (h.kind === 'enter') { const q = Math.max(0, p), [tx0, ty] = grid.center(h.to), e = q * q * (3 - 2 * q); x += (ux(tx0, gx) - gx) * e; y += (ty - gy) * e; al = q < 0.7 ? 1 : (1 - q) / 0.3; z = 1 - 0.3 * q; }
+      else if (p > 0) { const e = 1 - (1 - p) ** 3; x += h.x * sz * 2.1 * e; y += h.y * sz * 2.1 * e - Math.sin(Math.PI * Math.min(1, p * 1.15)) * sz * 1.3; al = p < 0.35 ? 1 : (1 - p) / 0.65; z = 1 - 0.25 * p; }
+      if (!vis(x, y)) continue; const r = Math.max(uz * 1.12, Math.min(11 * px, uz * 1.5)) * z; token({ u: { ...h.u, transfer: false, siege: false, path: [1] }, x, y, o: h.kind === 'rout' ? [0, 0, p < 0 ? 0 : Math.max(0, 1 - p * 5), 0, 0] : null, on: false, n: s.nations[h.u.banner ?? h.u.nation], g: s.generals[h.u.gens[0]], r, fy: y - uz * 0.55, tight: h.kind === 'rout', low: false, al });
     }
     ctx.globalAlpha = 1;
     // ── 이름표와 꼬리표 ── 성 이름판·부대 얼굴·먼저 놓은 글과 겹치지 않는 자리를 찾아 놓고, 자리가 없으면 짧게, 그래도 없으면 뺌
@@ -982,7 +943,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       }
     }
     ctx.textAlign = 'center'; ctx.strokeStyle = '#111';
-    for (const [x, y, lab, L, a] of labels) { ctx.font = `bold ${L}px sans-serif`; ctx.lineWidth = L * 0.28; ctx.fillStyle = a.on ? '#ffe98a' : a.mine ? '#fff6dc' : '#ffffff'; ctx.strokeText(lab, x, y + L * 0.93); ctx.fillText(lab, x, y + L * 0.93); }
+    for (const [x0, y0, lab, L, a] of labels) { const x = x0 + (a.o ? a.o[0] * sz : 0), y = y0 + (a.o ? a.o[1] * sz : 0); ctx.font = `bold ${L}px sans-serif`; ctx.lineWidth = L * 0.28; ctx.fillStyle = a.on ? '#ffe98a' : a.mine ? '#fff6dc' : '#ffffff'; ctx.strokeText(lab, x, y + L * 0.93); ctx.fillText(lab, x, y + L * 0.93); }
     { // 누른 곳 찾기에 쓸 자리들 (지도 좌표)
       const H = (land.current.hits = land.current.hitF === now ? land.current.hits : { u: [], c: [], t: [], S: sizeOf }); land.current.hitF = now;
       for (const a of toks) H.u.push([a.u.id, a.x, a.fy, a.r, a.y0, a.y1, flagged(a) ? uz : 0]); for (const q of labels) H.u.push([q[4].u.id, q[0], q[1] + q[3] * 0.58, 0, q[1], q[1] + q[3] * 1.16, 0, textW(q[2], q[3]) / 2]);
@@ -1023,26 +984,6 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         prev = z.set;
       }
     }
-    // 떠오르는 글자 (피해·전법·함락)
-    fx.current = fx.current.filter((e) => now - e.t0 < e.life);
-    const put = []; // 떠오르는 글자끼리 겹치지 않게 위로 비켜 쌓음 (처음 나올 때 한 번 자리를 정함)
-    for (const e of fx.current) {
-      const p = (now - e.t0) / e.life;
-      if (!vis(e.x, e.y)) continue;
-      const size = Math.max(e.size * sz, e.min * px);
-      ctx.globalAlpha = p < 0.75 ? 1 : (1 - p) / 0.25;
-      ctx.font = `900 ${size * (e.pop ? 1 + 0.25 * Math.max(0, 1 - p * 5) : 1)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.lineWidth = size * 0.2;
-      ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-      ctx.fillStyle = e.color;
-      const y0 = e.y - p * sz * e.rise, hw = [...e.text].reduce((a, c) => a + (c > '\u1100' ? 1 : 0.58), 0) * size * 0.5;
-      if (e.up == null) { e.up = 0; for (let k = 0; k < 3; k++) { const o = put.find((b) => Math.abs(b.x - e.x) < b.hw + hw && Math.abs(b.y - (y0 - e.up)) < (b.size + size) * 0.56); if (!o) break; e.up = y0 - o.y + (o.size + size) * 0.58; } }
-      const y = y0 - e.up; put.push({ x: e.x, y, hw, size });
-      ctx.strokeText(e.text, e.x, y);
-      ctx.fillText(e.text, e.x, y);
-      ctx.globalAlpha = 1;
-    }
     return f;
     }
     // 화면 가장자리 어둡게: CSS 겹 그림(.map-vignette)으로 — 예전엔 매 그림마다 화면 전체에 그러데이션을 칠했음 (프로파일에서 그림 시간의 큰 몫)
@@ -1051,7 +992,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     { const v = view.current; let x = v.x + cw / v.k / 2; if (grid.wrap) x = ((x % grid.period) + grid.period) % grid.period; const t = pixelToCell(grid.size, grid.cols, grid.rows, x, v.y + ch / v.k / 2), w = t >= 0 && (!fogOn(s) || s.seen?.[t]) ? weatherAt(s, grid, t) : s.weather?.kind || 'clear'; if (w !== land.current.wxMid) { land.current.wxMid = w; setWxMid(w); } }
     ctx.flush();
     // 움직임이 있을 때(부대 이동·글자·충돌)는 매 프레임, 가만히 있는 부대 깃발·날씨만 있을 땐 초당 약 12번만 다시 그림 (가만히 있어도 화면을 쉼 없이 그리지 않게)
-    const lively = !!spotsRef.current || f < 1 || fx.current.length || pulses.current.length || (s.fx || []).some((e) => e.type === 'clash' || e.type === 'arrow');
+    const lively = !!spotsRef.current || f < 1 || meleeLive(now) || pulses.current.length;
     // 비·눈·바람: 장면을 잡아 두고 날씨만 매 화면 새로 얹음 (지도 전체는 쉴 때 초당 8~30번만 그리는데, 비까지 그 박자로 내려 끊겨 보였음)
     { // 화면 안에 내리고 있는 것만
       const L = land.current, v = view.current, any = on.weather && (s.wx || [s.weather?.kind]).some((x) => x && x !== 'clear'); L.wk = null;
@@ -1126,7 +1067,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       meritTest: async (gid) => { const M = await import('../game/hex14merit.js'); return act((s) => { const g = s.generals[gid]; for (let k = 0; k < 6 && !(s.traitOffers || []).some((o) => o.gid === gid); k++) { g.merit = M.nextMerit(g) ?? 1e9; M.meritTurn(s); } return { ok: true, offers: (s.traitOffers || []).length, traits: g.traits.map(M.traitName).join(','), lv: g.meritLv }; }); }, // 시험용: 공적을 채워 특성 제안 띄우기
       showDuel: (d) => setDuel(d), // 시험용: 일기토 장면 띄우기
       showCaptures: (s, before, o) => capturesFx(s, before, s.playerId, screenAt, o), // 시험용: 함락 장면 띄우기
-      showBattle: (list) => battleFx(list, screenAt, () => true), // 시험용: 전법 장면 띄우기
+      showBattle: (list, o) => { const s = clone(gameRef.current); s.fx = list; return stage(s, { prevTiles: new Map(s.units.map((u) => [u.id, u.tile])), ownBefore: s.castles.map((c) => c.owner) }, { grid, pid, old: gameRef.current, t0: performance.now(), dur: 420, at: screenAt, seen: () => true, ...o }).cues.length; }, // 시험용: 싸움 장면 띄우기
       paintMs: () => land.current.paintMs,
       tileMs: () => land.current.tileMs,
       gpuMB: () => land.current.gl?.texMB(), // 시험용: 지도 텍스처 메모리(MB)
@@ -1155,7 +1096,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   // 첫 장면: 나라 이름과 목표
   useEffect(() => {
     if (game.turn === 1 && game.day === 0 && !game.tutorial && !game.spectator && !game.over) startFx(game.nations[pid].name, game.rogue ? `난세 ${game.rogue.lv}단계 · 48순 뒤 성 ${game.rogue.goal}곳` : game.opts?.finalWar !== false && game.castles.filter((c) => c.owner === pid && c.kind !== 'pass').length < bossNeed(game) ? `도시 ${bossNeed(game)}곳을 모아 맹주가 되어라` : '천하를 하나로'); // 작은 나라에게는 첫 목표를
-    return () => clearFx();
+    return () => { clearFx(); resetMelee(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // 난세 도전의 고비: 큰 글씨가 지나간 뒤 설명 창
   const ev0 = !playing && !game.inbox?.length && game.eventsQ?.[0], crisis = ev0 && (ev0.big ? [ev0.title, '', ev0.big] : ev0.title?.match(/고비 (\d\/\d): (.+)|^🎉 .+ 격파$/u)); // 고비가 옴 · 천하 결전(big) · 두목을 쓰러뜨림(큰 글씨는 그날 이미 나감)
@@ -1164,25 +1105,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   useEffect(() => { if (!crisisKey || heldKey === crisisKey) return undefined; if (crisis[2]) { crisisFx(crisis[2], crisis[1] ? `고비 ${crisis[1]}` : ev0.bigSub ? fixJosa(ev0.bigSub) : '온 천하가 맞섭니다'); sfx('crisis'); } const t = setTimeout(() => setHeldKey(crisisKey), 1500); return () => clearTimeout(t); }, [crisisKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // 판이 끝남
   const endSeen = useRef(!!game.over);
-  useEffect(() => { if (game.over && !endSeen.current && !game.spectator) { endSeen.current = true; const won = game.over.winner === pid; endFx(won, !!game.over.held); musicOnce(won ? 'win' : 'lose'); if (won) sfx('duelWin'); } }, [game.over, game.result]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // 하루 결과의 효과를 떠오르는 글자로
-  const spawnFx = (s) => {
-    const now = performance.now();
-    const fogS = fogOn(s) ? sightOf(s, grid) : null;
-    // 같은 칸이 하루에 여러 번 맞으면 피해를 하나로 합쳐 띄움
-    const list = [], hits = new Map();
-    for (const e of s.fx || []) { if (e.type !== 'hit') { list.push(e); continue; } const k = `${e.tile}|${e.wall ? 1 : 0}`, h = hits.get(k); if (h) h.amt += e.amt; else { const q = { ...e }; hits.set(k, q); list.push(q); } }
-    for (const e of list) {
-      if (e.type === 'clash') continue;
-      if (fogS && !fogS[e.tile] && e.nation !== pid) continue; // 안개 속 싸움은 글자도 안 띄움
-      const [x, y] = grid.center(e.tile);
-      const jit = (Math.random() - 0.5) * grid.size;
-      if (e.type === 'hit' && e.amt >= 30) fx.current.push({ x: x + jit, y: y - grid.size * 2.6, text: `-${e.amt.toLocaleString()}`, color: e.wall ? '#ffd27a' : '#ff6b5a', size: 0.85, min: 11, t0: now, life: 1100, rise: 2 });
-      if (e.type === 'tactic' || e.type === 'bolt') fx.current.push({ x, y: y - grid.size * 4, text: e.text, color: e.text === '협공!' ? '#ff9f43' : e.unique ? '#ff7ad9' : '#ffe066', size: e.unique ? 1.6 : 1.3, min: e.unique ? 18 : 15, t0: now, life: e.unique ? 2000 : 1600, rise: 1.5, pop: true });
-      if (e.type === 'capture') fx.current.push({ x, y: y - grid.size * 3, text: `🏯 ${e.text}!`, color: '#fff', size: 1.8, min: 18, t0: now, life: 2200, rise: 1, pop: true });
-    }
-  };
+  useEffect(() => { if (game.over && !playing && !endSeen.current && !game.spectator) { endSeen.current = true; const won = game.over.winner === pid; endFx(won, !!game.over.held); musicOnce(won ? 'win' : 'lose'); if (won) sfx('duelWin'); } }, [game.over, game.result, playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── 화면 이동·확대·누르기 ──
   const toWorld = (px, py) => {
@@ -1270,7 +1193,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const onWheel = (e) => zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.15 : 1 / 1.15);
 
   // 판이 끝나면 한 번: 점수·업적·명성을 셈해 상태에 담음 (다시 열어도 같은 결산)
-  useEffect(() => { if (game.over && !game.result && !game.spectator && !game.tutGame) { const r = settle(game); setGame((g) => (g.over && !g.result ? { ...g, result: r } : g)); } }, [game]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (game.over && !playing && !game.result && !game.spectator && !game.tutGame) { const r = settle(game); setGame((g) => (g.over && !g.result ? { ...g, result: r } : g)); } }, [game, playing]); // eslint-disable-line react-hooks/exhaustive-deps
   // 난세 도전: 새 카드가 오면 고르기 창을 엶
   const [cardOpen, setCardOpen] = useState(true), [hudOpen, setHudOpen] = useState(false), [assaultOpen, setAssaultOpen] = useState(false); // hudOpen: 난세·결전 상태 줄을 눌러 연 창
   const [affairOpen, setAffairOpen] = useState(true); // 사건 창 (「지도 먼저 보기」로 접으면 할 일 목록에서 다시 엶)
@@ -1569,83 +1492,84 @@ ${what}
     };
     const tick = (D) => {
       setThinking(null);
-      const { prevTiles, movingBefore, ownBefore } = D;
-      spawnFx(s);
-      {
-        const fogS = fogOn(s) ? sightOf(s, grid) : null, seen = (t) => (!fogS || !!fogS[t]) && inView(t);
-        battleFx(s.fx, screenAt, seen);
-        capturesFx(s, ownBefore, pid, screenAt, { big: !s.spectator && game.opts?.showBattles !== false && !s.over?.boss, seen, hadAlive: aliveRef.current });
-        aliveRef.current = s.nations.map((n) => n.alive);
-        const boss = (s.fx || []).find((e) => e.type === 'boss'); if (boss) { bossFx(boss.text, boss.sub, inView(boss.tile) ? screenAt(boss.tile) : null); sfx('boss'); buzz(BUZZ.gain); }
-      }
+      const { prevTiles, movingBefore, ownBefore } = D, old = gameRef.current; // old: 어제 모습 (오늘 사라진 부대를 그릴 때)
       if (!s.spectator) pushNews(dayNews(s, D));
       // 순 끝까지 넘기는 중에 내 부대가 도착해 할 일이 없어지면 그날 멈춤 (모르고 며칠을 흘려보내지 않게)
       const idleNow = s.spectator ? [] : s.units.filter((u) => u.nation === pid && !u.corps && !u.march && movingBefore.has(u.id) && !u.path.length && !u.queue?.length);
-      // 효과음: 내 부대·성이 낀 일만
+      // 내 부대·성이 낀 일이 있었나
+      const fogS = fogOn(s) ? sightOf(s, grid) : null, seen = (t) => (!fogS || !!fogS[t]) && inView(t), fxs = s.fx || [];
+      const gained = s.castles.find((c, i) => c.owner === pid && ownBefore[i] !== pid), lost = s.castles.find((c, i) => ownBefore[i] === pid && c.owner !== pid);
       let live = s.spectator || (s.duels || []).some((x) => x.an === pid || x.bn === pid), wary = false; // live 내 싸움 · wary 적이 근처를 지나감
       {
         const mineT = new Set([...s.units.filter((u) => u.nation === pid).flatMap((u) => [u.tile, ...(u.order?.kind === 'castle' && s.castles[u.order.id] && grid.dist(u.tile, s.castles[u.order.id].tile) <= 1 ? [s.castles[u.order.id].tile] : [])]), ...s.castles.filter((c) => c.owner === pid).map((c) => c.tile)]); // 내 부대가 치고 있는 성도 내 싸움
-        const near = (e) => mineT.has(e.tile) || mineT.has(e.a) || mineT.has(e.b) || mineT.has(e.to);
-        const fx = s.fx || [];
-        const gained = s.castles.some((c, i) => c.owner === pid && ownBefore[i] !== pid);
-        const lost = s.castles.some((c, i) => ownBefore[i] === pid && c.owner !== pid);
-        const panOf = (t) => { const q = t == null ? null : screenAt(t)(); return q ? Math.max(-0.8, Math.min(0.8, (q[0] / window.innerWidth) * 1.8 - 0.9)) : 0; }; // 화면 왼쪽 싸움은 왼쪽에서 들림
-        if (lost) { sfx('lose', { pan: panOf(s.castles.find((c, i) => ownBefore[i] === pid && c.owner !== pid)?.tile) }); buzz(BUZZ.lose); }
-        else if (gained) { sfx('capture', { pan: panOf(s.castles.find((c, i) => c.owner === pid && ownBefore[i] !== pid)?.tile) }); buzz(BUZZ.gain); }
-        if ((s.duels || []).some((x) => x.an === pid || x.bn === pid)) sfx('duel');
-        // 싸움 소리: 내 싸움은 또렷하게, 보이는 남의 싸움은 멀리서 나는 것처럼 작게
-        const fogA = fogOn(s) ? sightOf(s, grid) : null, war = fx.filter((e) => e.type !== 'capture' && e.type !== 'boss').map((e) => ({ e, at: e.a ?? e.to ?? e.tile, mine: near(e) })).filter((x) => x.mine || (inView(x.at) && (!fogA || fogA[x.at]))).sort((a, b) => b.mine - a.mine || (b.e.amt || 0) - (a.e.amt || 0));
-        war.slice(0, 4).forEach(({ e, at, mine }, i) => { const k = e.trap ? 'wall' : e.type === 'tactic' ? (e.kind === 'fire' || (!e.kind && /화계|화공|불|업화/.test(e.text)) ? 'fire' : e.kind === 'rock' ? 'wall' : 'tactic') : e.type === 'bolt' ? 'heavy' : e.type === 'clash' ? ((i + s.day) % 2 ? 'crowd' : 'clash') : e.wall ? (i && s.day % 3 === 1 ? 'arrow' : 'wall') : (e.amt || 0) >= 900 ? 'heavy' : 'hit'; sfx(k, { pan: panOf(at), g: mine || s.spectator ? 1 : 0.35, wait: i * 0.09 }); });
-        if (!war.length && s.units.some((u) => u.nation === pid && movingBefore.has(u.id) && inView(u.tile))) sfx('walk', { pan: panOf(s.units.find((u) => u.nation === pid && movingBefore.has(u.id) && inView(u.tile)).tile) });
+        const near = (e) => (e.type === 'rout' || e.type === 'flee' ? e.nation === pid : mineT.has(e.tile) || mineT.has(e.a) || mineT.has(e.b) || mineT.has(e.to));
         // 분위기: 내 싸움이 벌어졌거나 내 부대가 적과 3칸 안이면 전투, 적 부대가 내 성 6칸 안에 오면 긴장, 그 밖엔 평상시
-        const fv = fogOn(s) ? sightOf(s, grid) : null;
-        const fighting = war.some((x) => x.mine) || s.units.some((u) => u.nation === pid && s.units.some((v) => enemy(s, pid, v.nation) && (!fv || fv[v.tile]) && grid.dist(u.tile, v.tile) <= 3));
-        const tense = !fighting && s.castles.some((c) => c.owner === pid && s.units.some((v) => enemy(s, pid, v.nation) && (!fv || fv[v.tile]) && grid.dist(c.tile, v.tile) <= 6));
-        live = live || fighting || gained || lost || fx.some(near); wary = tense;
+        const hot = fxs.some((e) => e.type !== 'capture' && e.type !== 'boss' && near(e));
+        const fighting = hot || s.units.some((u) => u.nation === pid && s.units.some((v) => enemy(s, pid, v.nation) && (!fogS || fogS[v.tile]) && grid.dist(u.tile, v.tile) <= 3));
+        const tense = !fighting && s.castles.some((c) => c.owner === pid && s.units.some((v) => enemy(s, pid, v.nation) && (!fogS || fogS[v.tile]) && grid.dist(c.tile, v.tile) <= 6));
+        live = live || fighting || !!gained || !!lost || fxs.some(near); wary = tense;
         const cap = s.castles.find((c) => c.owner === pid && c.capital), dire = fighting && (!!s.rogue?.cur || s.final?.stage === 'war' || (cap && s.units.some((v) => enemy(s, pid, v.nation) && v.order?.kind === 'castle' && v.order.id === cap.id && grid.dist(cap.tile, v.tile) <= 2))); // 고비를 치르는 중이거나 도읍이 공격받음
         setMood(dire ? 'crisis' : fighting ? 'battle' : tense ? 'tension' : 'calm');
-        if (fighting || war.some((x) => x.mine)) heat(3.2);
+        if (fighting) heat(3.2);
       }
+      // 싸움을 화면에 옮김: 들이받는 때에 맞춰 불꽃·숫자·소리·진동이 나옴. 더 붙들 시간(ms)을 돌려줌
+      const strike = (t0, dur) => {
+        const B = stage(s, D, { grid, pid, old, t0, dur, at: screenAt, seen, spectator: s.spectator, still: spd === 0 });
+        const panOf = (t) => { const q = t == null ? null : screenAt(t)(); return q ? Math.max(-0.8, Math.min(0.8, (q[0] / window.innerWidth) * 1.8 - 0.9)) : 0; }; // 화면 왼쪽 싸움은 왼쪽에서 들림
+        capturesFx(s, ownBefore, pid, screenAt, { big: !s.spectator && game.opts?.showBattles !== false && !s.over?.boss, seen, hadAlive: aliveRef.current, when: B.capAt });
+        aliveRef.current = s.nations.map((n) => n.alive);
+        const boss = fxs.find((e) => e.type === 'boss'); if (boss) { bossFx(boss.text, boss.sub, inView(boss.tile) ? screenAt(boss.tile) : null); sfx('boss'); buzz(BUZZ.gain); }
+        const big = lost || gained, tB = big ? B.capAt(big.tile) : 0; if (big) { sfx(lost ? 'lose' : 'capture', { pan: panOf(big.tile), wait: tB / 1000 }); setTimeout(() => buzz(lost ? BUZZ.lose : BUZZ.gain), tB); }
+        // 소리: 내 싸움은 또렷하게, 보이는 남의 싸움은 멀리서 나는 것처럼 작게. 진동은 하루에 가장 센 것 셋까지
+        const mine = B.cues.filter((c) => c.mine), list = (mine.length ? mine : B.cues).slice().sort((x, y) => y.b - x.b || y.g - x.g).slice(0, 5).sort((x, y) => x.t - y.t);
+        for (const c of list) sfx(c.k, { pan: panOf(c.tile), g: c.g, wait: c.t / 1000 }); if (mine.some((c) => c.war) && s.day % 2) sfx('crowd', { pan: panOf(mine[0].tile), g: 0.5, wait: mine[0].t / 1000 + 0.05 });
+        if (!big) for (const c of mine.filter((c) => c.b).sort((x, y) => y.b - x.b).filter((c, i, l) => !l.slice(0, i).some((q) => Math.abs(q.t - c.t) < 110)).slice(0, 3)) setTimeout(() => buzz([0, BUZZ.tick, BUZZ.hit, BUZZ.crit][c.b]), c.t);
+        if (!B.cues.length && s.units.some((u) => u.nation === pid && movingBefore.has(u.id) && inView(u.tile))) sfx('walk', { pan: panOf(s.units.find((u) => u.nation === pid && movingBefore.has(u.id) && inView(u.tile)).tile) });
+        return B.extra;
+      };
       // 내 장수가 낀 일기토는 장면으로 보여 주고 잠시 멈춤, 고유 전법은 컷인
       const dl0 = (s.duels || []).find((x) => x.an === pid || x.bn === pid), dl = dl0 && { ...dl0, quick: duelTurn.current === s.turn };
       const ui = (s.fx || []).find((e) => e.type === 'tactic' && e.unique && (e.nation === pid || s.units.some((u) => u.nation === pid && u.tile === e.to)));
       const scenes = game.opts?.showBattles !== false; // 게임 옵션 「일기토·전법 장면」
       if (ui && scenes) { setCutin(ui); sfx('cutin'); holdSfx(1.5); setTimeout(() => setCutin(null), 1500); }
       if (dl && scenes) { setDuel(dl); duelTurn.current = s.turn; }
-      const wait = dl && scenes ? duelMs(dl) : 0;
       // 일기토 장면을 누르면 바로 다음으로 (기다리던 타이머를 당겨 실행), 하루씩 진행 중 다시 누르면 남은 움직임 건너뜀
-      const later = (fn, ms) => { let fired = false; const run = () => { if (fired) return; fired = true; skipDuel.current = null; skipWait.current = null; fn(); }; const id = setTimeout(run, ms); if (dl && scenes) skipDuel.current = () => { clearTimeout(id); run(); }; skipWait.current = () => { clearTimeout(id); run(); }; };
+      const later = (fn, ms, duel) => { let fired = false; const run = () => { if (fired) return; fired = true; skipDuel.current = null; skipWait.current = null; fn(); }; let id = setTimeout(run, ms); if (duel) skipDuel.current = (rest) => { clearTimeout(id); if (rest) id = setTimeout(run, rest); else run(); }; skipWait.current = () => { clearTimeout(id); run(); }; };
       const snap = clone(s);
       // 여러 날을 넘길 때의 빠르기: 내 싸움이 있으면 그대로, 행군하거나 적이 근처를 지나면 조금 빠르게, 아무 일 없는 날은 휙 넘김
       const pace = !toEnd || !spd || live ? spd : wary ? spd * 0.6 : movingBefore.size && s.units.some((u) => u.nation === pid && movingBefore.has(u.id)) ? spd * 0.6 : Math.min(spd, 110);
       // 움직임은 계산이 끝난 뒤부터 셈 (계산하느라 걸린 시간만큼 앞부분이 잘려 순간이동하지 않게).
       // 순 끝까지는 하루 내내 같은 빠르기로 쭉 움직이고 바로 다음 날로 이어짐 (예전엔 날마다 천천히 멈췄다 다시 출발해 뚝뚝 끊겨 보였음)
-      anim.current = { prev: prevTiles, t0: performance.now(), dur: spd === 0 ? 1 : toEnd ? pace : spd * 0.9, linear: toEnd };
+      // 판을 끝내는 마지막 싸움: 그 성으로 먼저 다가간 다음 부딪히고, 다 보여 준 뒤 결과로
+      const fc = s.final && s.castles[s.final.cap], star = s.over && spd && !s.spectator && scenes && !(dl && scenes) && ((fc && fc.owner === pid && ownBefore[fc.id] !== pid ? fc : null) || gained || lost); if (star) glideTo(star.tile);
+      anim.current = { prev: prevTiles, t0: performance.now() + (star ? 620 : 0), dur: spd === 0 ? 1 : toEnd ? pace : spd * 0.9, linear: toEnd };
+      // 일기토가 있는 날은 장면이 끝난 뒤에 부대가 맞붙음
+      const hold = dl && scenes ? 0 : strike(anim.current.t0, anim.current.dur);
       setGame(snap);
+      const next = (fn, ms) => { if (!(dl && scenes)) later(fn, ms + (toEnd ? hold : 0)); else later(() => { setDuel(null); const h = strike(performance.now(), spd ? 300 : 1); later(fn, ms + h); }, duelMs(dl, pid), true); };
       const endOfTurn = s.day >= DAYS || s.over;
       left -= 1;
       if (stopIdle && toEnd && !endOfTurn && idleNow.length) {
-        later(() => { setDuel(null); done(snap); toast(`⚑ ${idleNow.map((u) => gensOf(s, u.gens)[0]?.name).join('·')} 부대가 도착해 멈췄습니다. 다음 명령을 내리세요 (${DAYS - s.day}일 남음)`); }, Math.max(pace * 0.9, wait));
+        next(() => { done(snap); toast(`⚑ ${idleNow.map((u) => gensOf(s, u.gens)[0]?.name).join('·')} 부대가 도착해 멈췄습니다. 다음 명령을 내리세요 (${DAYS - s.day}일 남음)`); }, pace * 0.9);
         return;
       }
       // n일 진행이 순을 넘어가면: 정산(보고서)하고 새 순 첫날부터 이어서 (사신이 왔거나 게임이 끝나면 멈춤)
       if (endOfTurn && left > 0 && mode !== true && !s.over) {
-        later(() => {
-          setDuel(null);
+        next(() => {
           const ns = finish(clone(s));
           if (ns.over || ns.inbox?.length) { done(ns); return; }
           s = ns;
           setGame(clone(ns));
           thinkT0.current = performance.now();
           stepComputeAsync(s, true, onThink).then((D) => (D ? tick(D) : done(s)));
-        }, Math.max(pace * 0.9, wait));
+        }, pace * 0.9);
         return;
       }
       if (endOfTurn || left <= 0) {
-        later(() => { setDuel(null); done(endOfTurn ? finish(clone(s)) : snap); }, Math.max(pace * 0.9, wait));
+        next(() => done(endOfTurn ? finish(clone(s)) : snap), pace * 0.9 + (star ? 2300 : 0));
         return;
       }
-      later(() => { setDuel(null); thinkT0.current = performance.now(); stepComputeAsync(s, false, onThink).then(tick); }, pace + wait);
+      next(() => { thinkT0.current = performance.now(); stepComputeAsync(s, false, onThink).then(tick); }, pace);
     };
     // 첫날: 미리 계산이 끝났으면 바로 움직이고, 덜 끝났으면 그 계산을 이어서 기다림 (그동안 「생각 중」 표시)
     if (job.D) tick(job.D);
@@ -2610,7 +2534,7 @@ ${what}
           <button className="icon" title="소리 모두 켜고 끄기" aria-pressed={loud} onClick={() => muteAll()}>{loud ? '🔔' : '🔇'}<span className="tb-lb">소리 {loud ? '켬' : '끔'}</span></button>
           <button className="icon" title={stopIdle ? "순 끝까지 넘길 때 내 부대가 도착하면 멈춤 (켬)" : "순 끝까지 넘길 때 부대가 도착해도 멈추지 않음 (끔)"} style={{ opacity: stopIdle ? 1 : 0.45 }} onClick={() => setStopIdle((v) => { try { localStorage.setItem('h14.stopIdle', v ? '0' : '1'); } catch {} return !v; })}>⏸️<span className="tb-lb">도착하면 멈춤 {stopIdle ? '켬' : '끔'}</span></button>
           <button className="icon" title="설정 — 배경음악·효과음·자연 소리 크기, 그래픽 단계와 움직임" onClick={() => { setMoreOpen(false); setGfxOpen(true); }}>⚙️<span className="tb-lb">설정</span></button>
-          {canVibrate() && <button className="icon" title={vibe ? '진동 알림 (켬) — 성을 얻거나 잃을 때, 적이 내 성을 노릴 때' : '진동 알림 (끔)'} aria-pressed={vibe} style={{ opacity: vibe ? 1 : 0.45 }} onClick={() => { const v = !vibe; setPref('vibe', v); setVibe(v); if (v) buzz(60); }}>📳<span className="tb-lb">진동 {vibe ? '켬' : '끔'}</span></button>}
+          {canVibrate() && <button className="icon" title={vibe ? '진동 (켬) — 내 부대가 부딪힐 때, 성을 얻거나 잃을 때, 적이 내 성을 노릴 때' : '진동 (끔)'} aria-pressed={vibe} style={{ opacity: vibe ? 1 : 0.45 }} onClick={() => { const v = !vibe; setPref('vibe', v); setVibe(v); if (v) buzz(60); }}>📳<span className="tb-lb">진동 {vibe ? '켬' : '끔'}</span></button>}
           <button className="icon" title="진행 속도" onClick={() => setSpeed((v) => (v > 250 ? 170 : 420))}><i className="tb-ic">{speed > 250 ? '▶' : '⏩'}</i><span className="tb-lb">속도 {speed > 250 ? '보통' : '빠름'}</span></button>
           <button className="icon" title="나가기" onClick={() => onExit()}>🚪<span className="tb-lb">나가기</span></button>
         </div>
@@ -2679,7 +2603,7 @@ ${what}
               </div>
             ) : null;
           })()}
-          {duel && <DuelView d={duel} game={game} pid={pid} onSkip={() => { setDuel(null); skipDuel.current?.(); }} />}
+          {duel && <DuelView d={duel} game={game} pid={pid} onSkip={(rest) => { if (rest) { skipDuel.current?.(rest); return; } setDuel(null); skipDuel.current?.(); }} />}
           {cutin && (() => {
             const [gname, tname] = cutin.text.split(' 「');
             const gg = Object.values(game.generals).find((x) => x.name === gname);

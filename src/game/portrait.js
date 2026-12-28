@@ -120,13 +120,13 @@ const METAL = new Set(['helmet', 'pheasant', 'knight', 'spike']);
 const ORIENT = new Set(['east', 'steppe']);
 
 // 초상 한 장 그리기 (가운데 x,y, 반지름 r). ring은 나라 색
-export function drawPortrait(ctx, x, y, r, g, ring = '#fff') {
+export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   const c = ctx, L = lookOf(g), R = rngOf(g.name), h = (k) => hashStr(g.name, k), st = L.stock || 'east';
-  const wide = r > 150, Z = wide ? 112 : 86, CY = wide ? 119 : 110, k0 = r / Z, few = r < 70 ? 0.62 : 1; // 작은 그림은 얼굴이 크게 보이도록 바짝 당기고, 큰 그림은 어깨까지
+  const wide = r > 150, Z = cut ? 124 : wide ? 112 : 86, CY = cut ? 134 : wide ? 119 : 110, k0 = r / Z, few = r < 70 ? 0.62 : 1; // 작은 그림은 얼굴이 크게 보이도록 바짝 당기고, 큰 그림은 어깨까지. cut: 액자 없이 사람만 (일기토)
   c.save(); c.translate(x, y); c.scale(k0, k0); c.translate(-120, -CY); c.lineJoin = 'round';
-  c.save(); c.beginPath(); c.arc(120, CY, Z, 0, TAU); c.clip();
+  c.save(); if (!cut) { c.beginPath(); c.arc(120, CY, Z, 0, TAU); c.clip(); }
   const big = (Z + 2) * 2, x0 = 120 - Z - 2, y0 = CY - Z - 2;
-  const bg = c.createRadialGradient(94, 74, 8, 120, CY, Z * 1.2); bg.addColorStop(0, wide ? '#8a7350' : '#a88d62'); bg.addColorStop(0.55, wide ? '#4b3b28' : '#6d583b'); bg.addColorStop(1, wide ? '#1c140d' : '#33261a'); c.fillStyle = bg; c.fillRect(x0, y0, big, big);
+  const bg = c.createRadialGradient(94, 74, 8, 120, CY, Z * 1.2); bg.addColorStop(0, wide ? '#8a7350' : '#a88d62'); bg.addColorStop(0.55, wide ? '#4b3b28' : '#6d583b'); bg.addColorStop(1, wide ? '#1c140d' : '#33261a'); c.fillStyle = bg; if (!cut) c.fillRect(x0, y0, big, big);
   // 생김새: 이름마다 조금씩 다름
   const sk = rgbOf(L.skin), hc = mixc(rgbOf(L.hatCol || '#4a3b2a'), [84, 70, 56], 0.22), fem = L.female, old = L.age === 'old' || (!L.age && !L.famous && !fem && h(21) < 0.16), hair0 = old ? [200, 192, 178] : rgbOf(L.hairCol || '#1c1411'), bc = old ? [214, 208, 196] : rgbOf(L.beardCol || '#1d1712');
   const lum = sk[0] * 0.3 + sk[1] * 0.59 + sk[2] * 0.11, dark = lum < 120, metal = METAL.has(L.hat), orient = ORIENT.has(st);
@@ -207,6 +207,7 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff') {
   // 옆머리
   for (const s of [-1, 1]) for (let i = 0; i < 26 * few; i++) { const t = R(); br(c, [[X(s * (30 + t * 8)), 80 + R() * 6], [X(s * (35 + t * 3)), 98], [X(s * (34 + t * 4)), 108 + R() * 11]], 1.4, 0.2, strand(hair0, 0.75, old ? 0.35 : 0.5), 0.3); }
   drawHat();
+  if (cut) { c.restore(); c.restore(); return; }
   // 비단 결과 어스름
   c.globalCompositeOperation = 'overlay'; c.drawImage(grainOf(), x0, y0, big, big); c.globalCompositeOperation = 'source-over';
   const v = c.createRadialGradient(112, 98, Z * 0.53, 120, CY, Z); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, wide ? 'rgba(8,4,2,.6)' : 'rgba(8,4,2,.3)'); c.fillStyle = v; c.fillRect(x0, y0, big, big); c.restore();
@@ -288,3 +289,13 @@ export const portraitCanvas = (g, ring = '#fff', px = 128) => face(g, ring, px) 
 // 화면 그림(<img>)용 이름표. 실제 그림은 gl/paint.js가 portraitImage로 받아 감
 export function portraitURL(g, ring = '#fff', big = false) { const s = `face:${g.name}|${g.pool || ''}|${ring || '#fff'}|${big ? 360 : 128}`; if (!who.has(s)) who.set(s, { g: { name: g.name, id: g.id, pool: g.pool, war: g.war, intel: g.intel }, ring: ring || '#fff', px: big ? 360 : 128 }); return s; }
 export const portraitImage = (s) => { const j = who.get(s); return j ? face(j.g, j.ring, j.px) : null; };
+// 일기토에 쓰는 큰 그림: 액자 없이 사람만, 나라 색 빛을 두르고 아래는 스르르 사라짐
+export function cutout(g, ring = '#ddd', px = 800) {
+  const mk = () => { const v = document.createElement('canvas'); v.width = v.height = px; return v; }, F = mk(), S = mk(), out = mk(), f = F.getContext('2d'), q = S.getContext('2d'), c = out.getContext('2d'), k = px / 248;
+  drawPortrait(f, px / 2, px / 2, px / 2, g, ring, true); // 화폭 240칸이 그림 248칸 가운데에
+  q.drawImage(F, 0, 0); q.globalCompositeOperation = 'source-in'; const [r0, g0, b0] = rgbOf(ring), w = (v) => Math.round(v + (255 - v) * 0.42); q.fillStyle = `rgb(${w(r0)},${w(g0)},${w(b0)})`; q.fillRect(0, 0, px, px);
+  c.shadowColor = 'rgba(0,0,0,.85)'; c.shadowBlur = 9 * k; c.shadowOffsetY = 2 * k; c.drawImage(S, 0, 0); c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
+  for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; c.drawImage(S, Math.cos(a) * 1.7 * k, Math.sin(a) * 1.7 * k); } c.drawImage(F, 0, 0);
+  c.globalCompositeOperation = 'destination-out'; const fd = c.createLinearGradient(0, 190 * k, 0, 238 * k); fd.addColorStop(0, 'rgba(0,0,0,0)'); fd.addColorStop(0.5, 'rgba(0,0,0,.5)'); fd.addColorStop(1, 'rgba(0,0,0,1)'); c.fillStyle = fd; c.fillRect(0, 190 * k, px, px);
+  F.width = S.width = 0; return out;
+}
