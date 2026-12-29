@@ -2,7 +2,7 @@ import { t14, castleGens } from './hex14traits.js';
 import { rm } from './hex14mod.js';
 import { T } from './rules.js';
 import { makeRng } from './rng.js';
-// ───────── 삼국지14식 모드: 도시 시설 건설과 새 도시 세우기(축성) ─────────
+// ───────── 육각 전장 모드: 도시 시설 건설과 새 도시 세우기(축성) ─────────
 import { fmtGold, fmtTroops } from './format.js';
 import { log, enemy, findPath } from './hex14.js';
 import { hasPolicy } from './hex14policy.js';

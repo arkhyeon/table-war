@@ -1,4 +1,4 @@
-// ───────── 삼국지14식 모드: 육각형 칸 위에서 부대가 움직이며 땅을 칠하고, 성을 빼앗는 전쟁 ─────────
+// ───────── 육각 전장 모드: 육각형 칸 위에서 부대가 움직이며 땅을 칠하고, 성을 빼앗는 전쟁 ─────────
 // 지도는 기존 세계(world)의 촘촘한 격자를 굵은 육각 칸으로 다시 뽑아 씀 (칸 = 약 2.5천 개)
 // 한 턴 = 10일. 모든 부대가 하루씩 동시에 움직이고(통제 구역·칠하기), 붙어 있으면 싸우고(협공), 성을 공격함
 import { guardTurn, lordTurn } from './hex14guard.js';
@@ -12,6 +12,7 @@ import { getScenario } from './scenarios.js';
 import { settle } from './cityplace.js';
 import { MAP_DETAIL } from './mapgen.js';
 import { PLACES, TOWNS, placeExists, placeName } from './places.js';
+import { tkCities, tkPlaces } from './tkcities.js';
 import { initGov, govTurn, pactOf, addRel, goldOf, ensureTraits, liftEdict, powerOf, foodUse, foodIn } from './hex14gov.js';
 import { buildTurn, lv, bl, topOf, fortsDay, fortAt, fortSeen, campNear, springTrap, setPerks, buildAll } from './hex14build.js';
 import { hasPolicy } from './hex14policy.js';
@@ -217,26 +218,8 @@ function buildGrid0(world) {
   return { nbf, latAt, size, cols, rows, N, terrain, region, river, outside, ice, nb, center, passable, castleTile, tilesOf, water, sea, W: world.W, H: world.H, wrap: wrapX, period: cols * size * SQRT3, dist: wrapX ? (a, b) => hexDistanceWrap(cols, a, b) : (a, b) => hexDistance(cols, a, b), k: (world.unit / size) * (getScenario(world.scenarioId)?.worldScale || 1) }; // k: 거리 기준(칸) — 세계 지도는 칸이 촘촘해진 만큼 늘림
 }
 
-// 삼국지14의 도시(200년 무렵)와 관문: [이름, 경도, 위도, 종류] — 큰 도시(BIG)는 인구가 많고 변방(EDGE)은 적음
-const BIG = new Set(['낙양', '장안', '업', '허창', '성도', '건업', '양양', '계', '남피', '하비', '수춘', '오', '강릉', '완', '진류', '북해', '복양', '여남']);
-const EDGE = new Set(['건안', '후관', '여릉', '창오', '울림', '합포', '구진', '장가', '영창', '월수', '금성', '장액', '주천', '무도', '구원', '운중', '대', '상곡', '탄한산', '유성', '현도', '낙랑', '대방', '국내성', '부여성', '목지국', '사로', '구야', '양평', '북평', '무위', '서평', '천수', '안정', '운남', '건녕', '교지', '남해', '계양', '영릉', '무릉', '회계', '시상', '상용', '영안', '재동', '강주', '한중']);
-const TK_CITIES = [
-  ['양평', 123.17, 41.27], ['북평', 118.5, 40.9], ['계', 116.4, 39.9], ['남피', 116.7, 38.05], ['평원', 116.45, 37.1], ['업', 114.35, 36.33],
-  ['진양', 112.55, 37.87], ['북해', 119.1, 36.7], ['복양', 115.0, 35.75], ['진류', 114.6, 34.6], ['허창', 113.85, 34.03], ['여남', 114.6, 33.0],
-  ['소패', 116.9, 34.75], ['하비', 118.0, 34.1], ['수춘', 116.78, 32.57], ['초', 115.8, 33.85], ['낙양', 112.45, 34.62], ['장안', 108.94, 34.34],
-  ['천수', 105.72, 34.58], ['안정', 106.7, 35.5], ['무위', 102.64, 37.93], ['완', 112.53, 33.0], ['신야', 112.35, 32.5], ['상용', 110.8, 32.3],
-  ['양양', 112.14, 32.04], ['강릉', 112.19, 30.35], ['강하', 114.3, 30.6], ['장사', 112.94, 28.23], ['무릉', 111.7, 29.0], ['영릉', 111.6, 26.4],
-  ['계양', 113.0, 25.8], ['여강', 117.0, 31.4], ['건업', 118.78, 32.06], ['오', 120.62, 31.3], ['회계', 120.58, 30.0], ['시상', 115.98, 29.7],
-  ['한중', 107.03, 33.07], ['재동', 105.2, 31.6], ['성도', 104.06, 30.66], ['강주', 106.5, 29.55], ['영안', 109.5, 31.05], ['건녕', 103.8, 25.5],
-  ['운남', 100.6, 25.5], ['교지', 105.85, 21.03], ['남해', 113.26, 23.13], ['서평', 101.78, 36.62],
-  // 변방·남방·한반도 (손권 땅 남쪽, 북방 이민족, 한반도 나라들이 성 없이 비지 않게)
-  ['건안', 118.32, 27.05], ['후관', 119.3, 26.08], ['예장', 115.89, 28.68], ['여릉', 114.98, 27.11], ['단양', 118.75, 30.95], ['창오', 111.28, 23.48],
-  ['울림', 109.6, 23.1], ['합포', 109.2, 21.48], ['구진', 105.77, 19.8], ['장가', 106.7, 26.6], ['영창', 99.17, 25.1], ['월수', 102.27, 27.9],
-  ['금성', 103.8, 36.06], ['장액', 100.45, 38.93], ['주천', 98.5, 39.73], ['무도', 105.9, 33.4], ['구원', 109.8, 40.6], ['운중', 111.6, 40.6],
-  ['대', 114.6, 39.8], ['상곡', 115.5, 40.4], ['탄한산', 112.5, 41.8], ['유성', 120.45, 41.57], ['현도', 123.9, 41.9], ['낙랑', 125.75, 39.02],
-  ['대방', 126.2, 38.0], ['국내성', 126.18, 41.13], ['부여성', 126.55, 43.84], ['목지국', 127.15, 36.8], ['사로', 129.22, 35.84], ['구야', 128.88, 35.23],
-];
-
+// 성이 많아 덜어 낼 때 남기는 옛 중국의 큰 고을
+const OLD_CHINA = new Set(['낙양', '장안', '업', '허창', '성도', '건업', '양양', '계', '남피', '하비', '수춘', '오', '강릉', '완', '진류', '북해', '복양', '여남']);
 // 이름을 붙일 때 가까운 후보 중 먼저 고르는 큰 고을 (작은 지명에 밀리지 않게)
 const MAJOR = new Set(['삿포로', '하코다테', '센다이', '에도', '교토', '오사카', '하카타', '한양', '평양', '개성', '경주', '북경', '남경', '서안', '낙양', '성도', '광주', '항주', '심양', '상트페테르부르크', '모스크바', '런던', '파리', '로마', '이스탄불', '카이로', '바그다드', '델리']);
 // 성 수 맞추기: 판마다 들쭉날쭉하지 않게(예전: 삼국지 233·광개토 263곳인데 전국칠웅 89·임진왜란 99곳) 땅 넓이로 [적어도, 많아도]를 정함
@@ -252,9 +235,13 @@ function cityGoal(world, grid, base) {
   if (world.geo.whole) return [Math.round(330 * k), Math.round(345 * k)];
   return [Math.round(Math.min(n / 22, Math.max(130, Math.min(160, n / 85))) * k), Math.round(Math.min(n / 20, 170) * k)];
 }
-// 도시 자리 고르기: 삼국지면 위 목록, 아니면 지역 4곳당 도시 1곳(큰 지역·실제 지명·수도 우선, 서로 떨어지게)
+// 도시 자리 고르기: 삼국지면 후한 때의 군·현(tkcities.js), 아니면 지역 4곳당 도시 1곳(큰 지역·실제 지명·수도 우선, 서로 떨어지게)
 function pickCities(world, grid, base, tileOwner = null) {
   const [cityLo, cityHi] = cityGoal(world, grid, base);
+  // 성 이름과 빈 곳을 메울 자리: 삼국지 판은 그 시대 고을만 (세계판은 그 무대 밖에서 보통 사전을 씀)
+  const tk = /^threekingdoms/.test(base.scenarioId) && !!world.geo, whole = !!world.geo?.whole, y0 = getScenario(base.scenarioId)?.startYear;
+  const afar = (p) => p.lon < 88 || p.lon > 131.5 || p.lat < 11 || p.lat > 52 || (p.lon > 128.9 && p.lat < 34.7);
+  const dict = !tk ? [...PLACES, ...TOWNS] : [...tkPlaces(y0), ...(whole ? [...PLACES, ...TOWNS].filter(afar) : [])];
   const near = (t0) => {
     if (t0 >= 0 && grid.passable(t0)) return t0;
     let best = -1, bd = Infinity;
@@ -343,7 +330,7 @@ function pickCities(world, grid, base, tileOwner = null) {
       // 빈 곳 가까이에 실제 고을 자리가 있으면 그 자리에 세움 (예: 홋카이도 빈 곳 → 삿포로)
       let nm = null;
       if (world.geo) {
-        if (!fillPts) fillPts = [...PLACES, ...TOWNS].filter((p) => placeExists(p, getScenario(base.scenarioId)?.startYear ?? 1) && !p.area).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { t: x >= 0 && y >= 0 && x <= world.W && y <= world.H ? pixelToCell(grid.size, grid.cols, grid.rows, x, y) : -1, major: MAJOR.has(p.name), name: p.name }; }).filter((p) => p.t >= 0 && grid.passable(p.t) && grid.terrain[p.t] !== T.PEAK);
+        if (!fillPts) fillPts = dict.filter((p) => placeExists(p, getScenario(base.scenarioId)?.startYear ?? 1) && !p.area).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { t: x >= 0 && y >= 0 && x <= world.W && y <= world.H ? pixelToCell(grid.size, grid.cols, grid.rows, x, y) : -1, major: MAJOR.has(p.name), name: p.name }; }).filter((p) => p.t >= 0 && grid.passable(p.t) && grid.terrain[p.t] !== T.PEAK);
         let st = -1, sd = Math.max(2, gapN * 0.45);
         for (const { t: pt, major, name } of fillPts) { const d = grid.dist(pt, bt) - (major ? 3 : 0); if (d < sd && dist[pt] >= gapN * 0.5 && !frozenT[pt] && !out.some((c) => c.tile === pt || (cityHi < Infinity && c.name === name))) { sd = d; st = pt; nm = name; } }
         if (st >= 0) bt = st;
@@ -366,7 +353,7 @@ function pickCities(world, grid, base, tileOwner = null) {
     const { have, want } = quota(T), own = new Map(out.map((c) => [c, ownOf(c)])), nn = new Map();
     const seek = (c) => { let m = Infinity; for (const d of out) if (d !== c) { const x = grid.dist(c.tile, d.tile); if (x < m) m = x; } nn.set(c, m * latK(c.tile)); };
     out.forEach(seek);
-    const worth = (c) => (MAJOR.has(c.name) || BIG.has(c.name) ? 6 : 0) - (c.fill ? 1 : 0) - (/ (동|남동|남|남서|서|북서|북|북동)부$/.test(c.name) ? 1 : 0);
+    const worth = (c) => (MAJOR.has(c.name) || OLD_CHINA.has(c.name) ? 6 : tk ? Math.min(6, (c.pop - 30) / 6) : 0) - (c.fill ? 1 : 0) - (/ (동|남동|남|남서|서|북서|북|북동)부$/.test(c.name) ? 1 : 0);
     while (out.length > T) {
       let best = null, bs = Infinity;
       for (const c of out) { const o = own.get(c); if (c.capitalOf !== undefined || c.norse || have.get(o) <= want.get(o)) continue; const s = nn.get(c) + worth(c); if (s < bs) { bs = s; best = c; } }
@@ -381,7 +368,7 @@ function pickCities(world, grid, base, tileOwner = null) {
     const year = getScenario(base.scenarioId)?.startYear ?? 1, used = new Set(out.map((c) => c.name)), { have, want } = quota(T);
     let land = 0; for (let i = 0; i < grid.N; i++) if (grid.passable(i)) land++;
     const minD = Math.max(3, Math.sqrt(land / T) * 0.55), left = (o) => (want.get(o) || 0) - (have.get(o) || 0);
-    const cand = [...PLACES, ...TOWNS].filter((p) => !p.area && placeExists(p, year) && !used.has(placeName(p, year))).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { name: placeName(p, year), t: x >= 0 && y >= 0 && x <= world.W && y <= world.H ? pixelToCell(grid.size, grid.cols, grid.rows, x, y) : -1 }; })
+    const cand = dict.filter((p) => !p.area && placeExists(p, year) && !used.has(placeName(p, year))).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { name: placeName(p, year), t: x >= 0 && y >= 0 && x <= world.W && y <= world.H ? pixelToCell(grid.size, grid.cols, grid.rows, x, y) : -1 }; })
       .filter((p) => p.t >= 0 && grid.passable(p.t) && grid.terrain[p.t] !== T.PEAK).map((p) => ({ ...p, o: ownAt(p.t), k: latK(p.t), d: Infinity })).filter((p) => p.o >= 0 || !frozen(p.t));
     for (const p of cand) for (const c of out) p.d = Math.min(p.d, grid.dist(p.t, c.tile));
     const put = (c, o) => { out.push({ kind: 'city', fill: true, ...c }); have.set(o, (have.get(o) || 0) + 1); for (const p of cand) p.d = Math.min(p.d, grid.dist(p.t, c.tile)); };
@@ -400,13 +387,23 @@ function pickCities(world, grid, base, tileOwner = null) {
     }
     for (let g = Math.sqrt(land / T) * 1.3; out.length < T && g >= minD; g *= 0.88) fillGaps(0, g, T);
   };
-  if (/^threekingdoms/.test(base.scenarioId) && world.geo) {
-    for (const [name, lon, lat, kind] of TK_CITIES) {
-      const [x, y] = world.geo.toPx(lon, lat);
+  if (tk) {
+    const sn = getScenario(base.scenarioId)?.nations || [], idOf = (nm) => base.nations.findIndex((n, i) => n.alive && sn[i]?.name === nm);
+    // 도읍부터 놓음 (칸이 성긴 세계판에서 이웃 고을에 밀려 사라지지 않게)
+    const caps = new Map(sn.filter((n) => !n.filler).map((n, i) => [n.capital, i])), list = tkCities(y0).sort((a, b) => (caps.get(a.name) ?? 99) - (caps.get(b.name) ?? 99));
+    for (const c of list) {
+      const [x, y] = world.geo.toPx(c.lon, c.lat);
       if (x < 0 || y < 0 || x > world.W || y > world.H) continue;
-      const t = near(pixelToCell(grid.size, grid.cols, grid.rows, x, y));
-      if (t < 0 || !far(t, 2)) continue;
-      out.push({ name, tile: t, kind: kind || 'city', pop: BIG.has(name) ? 90 : EDGE.has(name) ? 35 : 55 });
+      let t = near(pixelToCell(grid.size, grid.cols, grid.rows, x, y));
+      if (t < 0) continue;
+      // 국경의 성은 그때 주인이던 나라 땅으로(4칸 안), 옆 성과 3칸보다 가까우면 살짝 비켜서(2칸 안) — 성 그림이 겹쳐 가려지지 않게
+      const gap = whole ? 2 : 3, o = c.of ? idOf(c.of) : -1, ok = (i) => (o < 0 || ownAt(i) === o) && far(i, gap), must = caps.has(c.name) || (o >= 0 && ownAt(t) !== o);
+      if (!ok(t) && (must || !whole)) {
+        let b = -1, bd = must ? 5 : 3;
+        for (let i = 0; i < grid.N; i++) if (grid.passable(i) && grid.terrain[i] !== T.PEAK) { const d = grid.dist(i, t); if (d < bd && ok(i)) { bd = d; b = i; } }
+        if (b >= 0) t = b;
+      }
+      if (far(t, gap)) out.push({ name: c.name, tile: t, kind: 'city', pop: c.pop });
     }
   }
   // 삼국지: 시나리오에 적힌 수도 이름의 도시가 그 나라 수도
@@ -420,16 +417,17 @@ function pickCities(world, grid, base, tileOwner = null) {
     const t = grid.castleTile[n.capital];
     if (t < 0) continue;
     if (out.some((c) => grid.region[c.tile] === n.capital)) continue;
-    if (!far(t, 3)) { const c = out.filter((c) => c.kind === 'city').sort((a, b) => grid.dist(a.tile, t) - grid.dist(b.tile, t))[0]; if (c) { c.capitalOf = n.id; continue; } }
+    if (!far(t, tk ? 2 : 3)) { const c = out.filter((c) => c.kind === 'city').sort((a, b) => grid.dist(a.tile, t) - grid.dist(b.tile, t))[0]; if (c) { c.capitalOf = n.id; continue; } }
     out.push({ name: base.regions[n.capital].name, tile: t, kind: 'city', capitalOf: n.id });
   }
   // 삼국지: 정해진 도시 사이 빈 곳(한반도·북방·남방 등)을 메우고, 가까운 실제 지명 + 방위로 이름을 붙임
-  if (/^threekingdoms/.test(base.scenarioId) && world.geo) {
+  if (tk) {
+    thinTo(Math.round((cityLo + cityHi) * 0.35)); // 작은 지도: 목록이 성을 거의 다 차지하면 중원만 빽빽하고 바깥은 텅 빔 → 서로 붙은 고을부터 덜고 바깥 몫을 남김
     const before = out.length;
     // 세계판: 중원 도시 간격으로 온 세상을 메우면 성이 너무 많아짐 → 땅 넓이로 최소 간격을 정함 (다른 세계판과 비슷한 성 수)
-    fillGaps(1.45, world.geo.whole ? Math.sqrt(grid.terrain.reduce((a, t, i) => a + (grid.passable(i) ? 1 : 0), 0) / 420) : 0, Math.round((cityLo + cityHi) / 2));
+    fillGaps(1.45, whole ? Math.sqrt(grid.terrain.reduce((a, t, i) => a + (grid.passable(i) ? 1 : 0), 0) / 420) : 0, Math.round((cityLo + cityHi) / 2));
     topUp(cityLo);
-    const pts = [...PLACES, ...TOWNS].filter((p) => placeExists(p, getScenario(base.scenarioId)?.startYear ?? 200) && !p.area).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { name: p.name, t: pixelToCell(grid.size, grid.cols, grid.rows, x, y) }; }).filter((p) => p.t >= 0);
+    const pts = dict.filter((p) => placeExists(p, y0 ?? 200) && !p.area).map((p) => { const [x, y] = world.geo.toPx(p.lon, p.lat); return { name: p.name, t: pixelToCell(grid.size, grid.cols, grid.rows, x, y) }; }).filter((p) => p.t >= 0);
     const used = new Set(out.map((c) => c.name));
     const D8 = ['동부', '남동부', '남부', '남서부', '서부', '북서부', '북부', '북동부'];
     for (const c of out.slice(before)) {
@@ -682,7 +680,12 @@ export function createHex14(world, base) {
       else c.troops = Math.max(c.troops, c.capital ? 8000 : 3000); // 지역 병력이 다른 성으로 모여 빈 성이 되지 않게
     }
   }
-  // 땅: 그 칸이 속한 도시의 주인 (삼국지14처럼 시작할 때 관할 구역이 통째로 그 나라 땅)
+  // 삼국지: 넓은 변방 성에만 병력이 몰리고 낙양·건업 같은 요지가 텅 비지 않게, 나라 병력의 절반은 인구에 따라 나눔
+  if (/^threekingdoms/.test(base.scenarioId)) for (const n of base.nations) {
+    const mine = castles.filter((c) => c.owner === n.id && c.kind !== 'pass'), all = mine.reduce((a, c) => a + c.troops, 0), men = mine.reduce((a, c) => a + c.pop, 0);
+    for (const c of mine) c.troops = Math.max(c.capital ? 8000 : 3000, Math.round((c.troops + (all * c.pop) / men) / 200) * 100);
+  }
+  // 땅: 그 칸이 속한 도시의 주인 (시작할 때 관할 구역이 통째로 그 나라 땅)
   const owner = new Int16Array(grid.N).fill(-1); // 칸 주인(-1 = 없음). 숫자 배열이라 날마다 상태를 복사할 때 빠름
   // 단, 그 칸의 지역이 실제로 그 나라 땅(역사 강역)일 때만 — 성이 드문 빈 땅(사막·초원)까지 통째로 칠해지지 않게. 나머지는 시간이 지나며 넓어짐
   for (let i = 0; i < grid.N; i++) if (grid.passable(i)) owner[i] = landOwner(i);

@@ -14,7 +14,7 @@ export function describe(d, short) { // short: 저장한 때는 빼고
   const me = st.nations?.[st.playerId];
   const when = short ? '' : whenOf(d.savedAt);
   const title = `${me?.name || '?'} · ${getScenario(d.scenarioId)?.name || d.scenarioId}`;
-  // 삼국지14식 저장: 지역 대신 도시 수로 표시
+  // 육각 전장 저장: 지역 대신 도시 수로 표시
   if (st.mode === 'hex14') {
     const cities = (st.castles || []).filter((c) => c.kind !== 'pass');
     const mine = cities.filter((c) => c.owner === st.playerId).length;

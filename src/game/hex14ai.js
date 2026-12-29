@@ -1,4 +1,4 @@
-// ───────── 삼국지14식 모드: 컴퓨터 나라 (전략 고르기·출진·공성·요격·귀환) ─────────
+// ───────── 육각 전장 모드: 컴퓨터 나라 (전략 고르기·출진·공성·요격·귀환) ─────────
 import { inLeague } from './hex14league.js';
 import { bossFocus, bossGoal } from './hex14boss.js';
 import { guardOk, guardsOf } from './hex14guard.js';

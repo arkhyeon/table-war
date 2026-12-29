@@ -1,6 +1,6 @@
 import { inLeague } from './hex14league.js';
 import { DIFFICULTY } from './rules.js';
-// ───────── 삼국지14식 모드: 내정(농업·상업·징병 담당관), 병량·수확, 관할 땅 넓히기, 외교, 인재 ─────────
+// ───────── 육각 전장 모드: 내정(농업·상업·징병 담당관), 병량·수확, 관할 땅 넓히기, 외교, 인재 ─────────
 import { makeRng } from './rng.js';
 import { rm } from './hex14mod.js';
 import { initTraits } from './traits.js';

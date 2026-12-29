@@ -59,7 +59,7 @@ import { GRADES, oddsFor, knownGuard, bestStrike, strikeTip, unitStrike, holdDay
 import { canScout, startScout, scoutPick, scoutFrom, sendScout, SCOUT_TROOPS } from '../game/hex14scout.js';
 import { buzz, BUZZ, canVibrate } from '../haptics.js';
 
-// ───────── 삼국지14식 화면: 육각 칸 지도 + 도시·관문 + 부대 깃발 + 10일 진행 ─────────
+// ───────── 육각 전장 화면: 육각 칸 지도 + 도시·관문 + 부대 깃발 + 10일 진행 ─────────
 const NEUTRAL = '#b9b2a0';
 const clone = (s) => structuredClone(s);
 const ownerColor = (s, o) => (o !== null && o >= 0 && s.nations[o] ? s.nations[o].color : NEUTRAL);

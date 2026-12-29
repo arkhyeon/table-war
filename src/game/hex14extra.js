@@ -1,4 +1,4 @@
-// ───────── 삼국지14식 모드: 계절·날씨, 고유 전법, 일기토, 역사 사건·무작위 사건 ─────────
+// ───────── 육각 전장 모드: 계절·날씨, 고유 전법, 일기토, 역사 사건·무작위 사건 ─────────
 import { makeRng } from './rng.js';
 import { fmtTroops, fmtGold } from './format.js';
 import { t14 } from './hex14traits.js';
