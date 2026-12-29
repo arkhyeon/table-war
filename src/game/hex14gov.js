@@ -26,6 +26,7 @@ import { bl, topOf, foodMake, marketGold } from './hex14build.js';
 import { initPeople, peopleTurn } from './hex14people.js';
 import { makeVassal, vassalTurn, answerLord } from './hex14vassal.js';
 import { shut } from './hex14final.js';
+import { escape } from './hex14band.js';
 
 export const ROLES = { farm: '농업', trade: '상업', draft: '징병' };
 const FOOD_PER = 0.03; // 병사 1명이 한 순(10일)에 먹는 병량 (예전 0.02의 1.5배 — 0.02였을 땐 병량이 늘 170순 치씩 남았음)
@@ -667,6 +668,7 @@ function people(s, rng) {
     const cap = s.nations[g.captor];
     if (!cap?.alive) { release(s, g.id, g.captor); continue; }
     if (g.captor === s.playerId && !s.spectator) continue; // 내 포로는 내가 처리
+    if (g.band) { escape(s, g); continue; } // 내 장수단은 남의 사람이 되지 않음
     if (rng() < 0.3) { recruit(s, g.id, cap.id, () => 0); continue; }
     if (g.held >= 6) {
       const home = s.nations[g.nation]?.alive ? s.castles.find((c) => c.owner === g.nation) : null;

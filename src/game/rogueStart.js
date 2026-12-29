@@ -4,7 +4,7 @@ import { getScenario } from './scenarios.js';
 import { createGame } from './setup.js';
 import { createHex14, buildGrid, updateSeen } from './hex14.js';
 import { powerOf } from './hex14gov.js';
-import { setupRogue, goalOf } from './hex14rogue.js';
+import { setupRogue, goalOf, UNI_CITY } from './hex14rogue.js';
 import { lineUp } from './hex14extra.js';
 
 export const ROGUE_DETAIL = 'coarse', ROGUE_NATIONS = 6;
@@ -23,9 +23,11 @@ export function rogueChoices(seed0, lv) {
     const list = h.nations.filter((n) => n.alive).map((n) => {
       const my = cities.filter((c) => c.owner === n.id), land = cities.filter((c) => comp[c.tile] === comp[my[0]?.tile]);
       const all = Object.values(h.generals).filter((g) => g.nation === n.id && g.status === 'active'), king = all.filter((g) => g.ruler), gens = [...king, ...lineUp(all.filter((g) => !g.ruler), king)]; // 군주와, 군주에게 모자란 능력을 채워 주는 장수부터
-      return { id: n.id, name: n.name, color: n.color, castles: my.length, land: land.length, foes: new Set(land.map((c) => c.owner).filter((o) => o !== null && o !== n.id)).size, power: powerOf(h, n.id), gens: gens.map((g) => ({ id: g.id, name: g.name, pool: g.pool, war: g.war, lead: g.lead, intel: g.intel, pol: g.pol, ruler: g.ruler, traits: g.traits })) };
+      const cap = my.find((c) => c.capital) || my[0], D = (L) => L.map((c) => grid.dist(cap.tile, c.tile)).sort((a, b) => a - b), k = grid.k || 1;
+      const free = D(cities.filter((c) => c.owner === null)).filter((d) => d <= 9 * k).length, foe = Math.round((D(cities.filter((c) => c.owner !== null && c.owner !== n.id))[0] || 0) / k); // 가까운 빈 성 · 가장 가까운 적까지
+      return { id: n.id, name: n.name, color: n.color, free, foe, items: Object.keys(h.items || {}).filter((k) => h.items[k].n === n.id), castles: my.length, land: land.length, foes: new Set(land.map((c) => c.owner).filter((o) => o !== null && o !== n.id)).size, power: powerOf(h, n.id), gens: gens.map((g) => ({ id: g.id, name: g.name, pool: g.pool, war: g.war, lead: g.lead, intel: g.intel, pol: g.pol, ruler: g.ruler, traits: g.traits })) };
     }).filter((x) => x.castles && x.land >= 14 && x.foes >= 2).sort((a, b) => a.power - b.power).slice(0, 3);
-    if (list.length >= 3) return { seed, scn, world, list, cities: cities.length, goal: goalOf(cities.length, lv) };
+    if (list.length >= 3) return { seed, scn, world, list, cities: cities.length, goal: goalOf(cities.length, lv), uni: Math.round(cities.length * UNI_CITY) };
   }
   return null;
 }
@@ -40,8 +42,8 @@ function scouted(s, grid) {
   updateSeen(s, grid); // 살펴 둔 땅의 주인은 이미 아는 나라
 }
 
-export function startRogue({ seed, scn, world }, pid, { lv, origin, pool, fog = false }) {
-  const s = setupRogue(createHex14(world, createGame(world, scn, seed, pid, optsOf(lv, fog))), { lv, origin, pool });
-  if (fog) { s.rogue.goal = Math.max(3, s.rogue.goal - FOG_GOAL); scouted(s, buildGrid(world)); }
+export function startRogue({ seed, scn, world }, pid, { lv, origin, pool, fog = false, band = null }) {
+  const s = setupRogue(createHex14(world, createGame(world, scn, seed, pid, optsOf(lv, fog))), { lv, origin, pool, band });
+  if (fog) { if (!s.rogue.unify) s.rogue.goal = Math.max(3, s.rogue.goal - FOG_GOAL); scouted(s, buildGrid(world)); } // 천하통일 판은 길어서 안개를 걷을 틈이 넉넉함
   return s;
 }

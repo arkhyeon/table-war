@@ -10,13 +10,15 @@ import { DIFFICULTY } from './rules.js';
 import { castleGens, castleStats } from './hex14traits.js';
 import { lineUp, might } from './hex14extra.js';
 import { makeRng } from './rng.js';
-import { sortie, order, nearestCastle, commandCap, gensOf, draft14, draftMax14, enemy, buildSiege, SIEGE_COST, sendTroops, summonGeneral, roomOf, draftCost, findPath, absDay, besieged } from './hex14.js';
+import { sortie, order, nearestCastle, commandCap, gensOf, draft14, draftMax14, enemy, buildSiege, SIEGE_COST, sendTroops, summonGeneral, roomOf, draftCost, findPath, absDay, besieged, canMerge, mergeUnits } from './hex14.js';
 
 // 직접 여러 판 해 보며 익힌 요령 — 옛 방식 나라와 새 방식 나라를 같은 판에 섞어 겨뤄 보고, 이긴 것만 남김 (쉬움 난이도에서는 안 씀)
 //   · 공성병기부터: 성벽이 있으면 수비병 피해가 1/5이라, 성 앞에선 병기 값을 남겨 두고 먼저 만듦
 //   · 병력 흐름: 자원병은 성이 덜 찼을 때만 들어오니, 찬 성의 병력을 싸울 곳 앞 거점으로 계속 보냄
 //   · 함께 닿기: 합동 공격은 먼 부대부터 떠나 같은 무렵 성 앞에 모임
 //   · 한 나라에 집중: 노리는 나라가 있으면 새 전선을 열지 않음
+//   · 합류: 같은 성으로 가는 부대끼리 만나면 하나로 합쳐 서로 다른 장수를 섞음 — 장수가 성 하나에 한 명꼴이라 따로 떠나게 되는데,
+//     미리 한곳에 모으면 오가는 동안 놀아서 손해였고, 가는 길에 합치게 하니 겨루기 32판에서 성을 평균 8곳 더 얻음
 //   · 성 안에서 버티기: 크게 앞설 때만 들판으로 나감 · 장수 셋씩 큰 부대로 · 출진할 땐 덜 남기고
 const smart = (s, nid) => !['easy', 'r1', 'r2'].includes(s.opts?.difficulty) && !s.aiOld?.includes(nid); // aiOld: 겨루기 시험용 (게임에선 안 씀)
 
@@ -217,6 +219,21 @@ export function fighters(s, c) {
   return lineUp(gs.filter((g) => g !== keeper || g.war + g.lead >= 170)); // 무력·통솔·지력이 서로 채워지게 앞에서부터
 }
 
+// 합류: 같은 성을 치러 가는 우리 부대끼리 맞붙으면 하나로 (합친 힘이 따로일 때보다 셀 때만)
+function rally(s, grid, nid) {
+  const mine = s.units.filter((u) => u.nation === nid && !u.dead && !u.transfer && !u.scout && u.gens.length < 3 && u.order?.kind === 'castle' && enemy(s, nid, s.castles[u.order.id]?.owner));
+  if (mine.length < 2) return;
+  const at = new Map(mine.map((u) => [u.tile, u])), pw = (u) => might(gensOf(s, u.gens)) * u.troops;
+  for (const u of mine) {
+    if (u.dead || u.gens.length > 2) continue;
+    for (const t of grid.nb[u.tile]) {
+      const o = at.get(t);
+      if (!o || o.dead || o.order.id !== u.order.id || o.troops > u.troops || !canMerge(s, grid, u, o) || might(lineUp(gensOf(s, [...u.gens, ...o.gens]))) * (u.troops + o.troops) < (pw(u) + pw(o)) * 1.03) continue;
+      if (mergeUnits(s, grid, u, o).ok) { at.delete(t); break; }
+    }
+  }
+}
+
 // 성 주변 위협: 6칸 안 적 부대 병력 합
 // 같은 날 같은 성은 같은 답 (컴퓨터가 생각하는 동안엔 부대가 움직이지 않음) → 기억해 둠
 let threatMemo = null;
@@ -317,6 +334,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   const pow0 = !scope && smart(s, nid) ? powerOf(s, nid) : 0, sly = new Set(pow0 ? (s.pacts || []).filter((p) => (p.a === nid || p.b === nid) && (p.type === 'vassal' ? p.a === nid && powerOf(s, p.b) >= pow0 * 0.25 : p.until - s.turn <= 4)).map((p) => (p.a === nid ? p.b : p.a)) : []);
   const keepOf = (c) => (pow0 ? Math.max(c.capital ? Math.min(30000, Math.max(6000, pow0 * 0.06)) : 0, sly.size ? Math.min(c.troops * 0.5, heldNear(s, grid, c, 7 * grid.k, sly) * 0.3) : 0) : 0);
   const mine = s.castles.filter((c) => c.owner === nid && inScope(c));
+  if (!scope && smart(s, nid)) rally(s, grid, nid);
   const myUnits = s.units.filter((u) => u.nation === nid && (scope ? u.corps === scope.corps : !u.corps || n.id !== s.playerId || s.spectator));
   const mark = (u) => { if (scope) u.corps = scope.corps; return u; };
   const nUnits = () => s.units.filter((u) => u.nation === nid && (scope ? u.corps === scope.corps : true)).length;

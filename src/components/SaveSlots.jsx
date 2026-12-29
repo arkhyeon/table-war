@@ -5,6 +5,7 @@ import { cloud, cloudList, cloudLoad, cloudSave, cloudDelete } from '../cloud.js
 import { getScenario } from '../game/scenarios.js';
 import { fmtYear, yearOf } from '../game/weather.js';
 import { dateOf } from '../game/hex14.js';
+import { runEnd } from '../game/hex14rogue.js';
 
 // 저장 목록: 0번은 자동 저장, 1~3번은 수동 슬롯
 const whenOf = (t) => (t ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
@@ -18,7 +19,7 @@ export function describe(d, short) { // short: 저장한 때는 빼고
   if (st.mode === 'hex14') {
     const cities = (st.castles || []).filter((c) => c.kind !== 'pass');
     const mine = cities.filter((c) => c.owner === st.playerId).length;
-    if (st.rogue) return { title: `🎲 ${me?.name || '?'} · 난세 ${st.rogue.lv}단계`, sub: `${Math.min(st.turn, 48)}/48순 · 성 ${mine}/${st.rogue.goal}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
+    if (st.rogue) return { title: `🎲 ${me?.name || '?'} · 난세 ${st.rogue.lv}단계`, sub: `${Math.min(st.turn, runEnd(st))}/${runEnd(st)}순 · 성 ${mine}/${st.rogue.goal}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
     return { title: `🏯 ${title}`, sub: `${dateOf(st, st.startYear)} · 도시 ${mine}/${cities.length}${st.over ? ' · 종료됨' : ''}${when ? ` · ${when}` : ''}` };
   }
   const regions = st.regions || [];

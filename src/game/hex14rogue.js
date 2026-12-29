@@ -11,8 +11,14 @@ import { outlawId } from './hex14outlaw.js';
 import { hire } from './hex14hire.js';
 import { lordOf } from './hex14vassal.js';
 import { fmtTroops } from './format.js';
+import { DIFFICULTY } from './rules.js';
+import { RATES } from './band.js';
+import { joinBand, meetBoss } from './hex14band.js';
 
 export const RUN = 48, CARD_EVERY = 6, CRISIS_AT = [10, 20, 30, 40], LEVELS = 5, LAST_LEN = 8;
+// 마지막 단계는 천하통일: 순을 채우는 대신, 성 UNI_CITY만큼(과 남은 나라들 힘의 UNI_POW배)을 모으면 온 천하와의 결전(hex14final.js)이 오고 맹주의 도읍을 빼앗으면 끝. 고비는 끝날 때까지 열 순마다
+export const UNI_LEN = 96, UNI_CITY = 0.43, UNI_POW = 0.6;
+export const uniNeed = (s) => Math.max(0.15, UNI_POW - Math.max(0, s.turn - 44) * 0.0125); // 성은 모았는데 병력이 모자라 결전이 영영 안 오는 일이 없게, 44순부터는 문턱이 차츰 낮아짐
 export const runEnd = (s) => s.rogue?.end || RUN; // 이 판이 끝나는 순 (결전을 앞당기면 줄어듦)
 const p = (v) => `${Math.round(Math.abs(v) * 100)}%`;
 const mine = (s) => s.castles.filter((c) => c.owner === s.playerId);
@@ -219,7 +225,7 @@ export function fixRogue(s) {
 }
 
 // 새 판 준비: createHex14로 만든 상태에 덧씌움
-export function setupRogue(s, { lv = 1, origin = 'common', pool }) {
+export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null }) {
   const rng = makeRng(`rogue:${s.seed}`), n = s.castles.filter((c) => c.kind !== 'pass').length;
   s.rogue = {
     lv, origin, id: `${s.seed}:${Date.now().toString(36)}`, pool, cards: {}, m: {}, cm: null, offers: [], reroll: 1, n: 0,
@@ -230,15 +236,27 @@ export function setupRogue(s, { lv = 1, origin = 'common', pool }) {
     if (c.owner === null) { c.troops = Math.round((c.kind === 'pass' ? 3000 : 4000 + c.pop * 60 + rng() * 3000) / 100) * 100; c.dur = Math.round(c.maxDur * 0.4); }
     else if (c.owner === s.playerId) c.troops += 3000;
   }
+  if (lv >= LEVELS) { const A = Object.keys(CRISES).filter((k) => k !== 'last'), a = rng.shuffle([...A]), b = rng.shuffle(A.filter((k) => k !== a[a.length - 1])); Object.assign(s.rogue, { unify: true, end: UNI_LEN, goal: Math.round(n * UNI_CITY), plan: [...a, ...b].slice(0, Math.floor((UNI_LEN - 1) / 10)) }); }
   s.kmScale = Math.max(s.kmScale || 1, 1.5);
+  if (band) joinBand(s, band); // 내 장수단만 데리고 감
   for (const x of s.nations) if (x.alive && !x.horde) x.gold += 20000;
   ORIGINS[origin]?.now?.(s, rng);
   refresh(s);
   offer(s, '시작 카드');
   return s;
 }
-export const goalOf = (n, lv) => Math.round(n * (0.3 + 0.025 * lv));
-export const nextCrisis = (s) => { const r = s.rogue; return r.ci < r.plan.length ? { id: r.plan[r.ci], in: CRISIS_AT[r.ci] - s.turn, ...CRISES[r.plan[r.ci]] } : null; };
+export const goalOf = (n, lv) => Math.round(n * (0.265 + 0.025 * lv));
+// 단계마다 무엇이 달라지는지 (고르기 화면에 보여 줌)
+export const levelInfo = (lv) => {
+  const chance = (i) => `${(RATES.win[i] * 100 + 0.5 * (lv - 1)).toFixed(1).replace('.0', '')}%`, D = DIFFICULTY[`r${lv}`], pc = (v) => `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}%`, uni = lv >= LEVELS;
+  return [
+    [lv < 3 ? '🙂' : '🧠', '적의 솜씨', lv < 3 ? '서툶 — 부대를 따로따로 보내요' : '영리함 — 부대를 합쳐 장수를 섞고, 공성병기를 쓰고, 한 나라씩 노려요'],
+    ['⚔️', '적의 힘', `첫 병력 ${pc(D.troops - 1)} · 수입 ${pc(D.tax)}`],
+    ['☄️', '고비', `10순마다 ${uni ? '아홉' : '네'} 번 · 세기 ×${(0.8 + 0.2 * lv).toFixed(1)}`],
+    ['🎁', '이기면', `상자에서 카드마다 장수 ${chance(0)} · 보물 ${chance(1)} · 점수 ×${1 + 0.25 * (lv - 1)}`],
+  ];
+};
+export const nextCrisis = (s) => { const r = s.rogue; return r.ci < r.plan.length ? { id: r.plan[r.ci], in: (r.ci + 1) * 10 - s.turn, ...CRISES[r.plan[r.ci]] } : null; };
 
 // 우리 성을 노리는 무리 하나: 성에서 5~10칸 떨어진 땅에서 일어남
 function raid(s, grid, rng, near, troops, o) {
@@ -296,11 +314,11 @@ function startCrisis(s, grid, id) {
     text = `${n?.name || '적'}이(가) 천하를 걸고 총공격합니다!${u ? ` 선봉대 ${fmtTroops(u.troops)}이 ${at.name}(으)로 옵니다.` : ''} ${runEnd(s)}순이 끝날 때 성 ${r.goal}곳을 지키면 승리입니다.`;
   }
   r.cur = cur; r.cm = C.m || null; r.ci += 1; (r.at ||= []).push([s.turn, id]);
-  tell(s, `${C.icon} 고비 ${r.ci}/4: ${C.name}`, text, spot);
+  tell(s, `${C.icon} 고비 ${r.ci}${r.unify ? '' : '/4'}: ${C.name}`, text, spot);
 }
 
 // 결전 앞당기기: 목표를 이미 채웠으면 마지막 고비를 지금 불러 여덟 순 만에 판을 끝냄 (남은 순을 기다리기만 하지 않게). 일찍 부를수록 점수가 많음
-export const earlyOk = (s) => { const r = s.rogue; return !!r && !s.over && r.ci < r.plan.length && s.turn >= 12 && s.turn < CRISIS_AT[3] - 1 && !(r.cur && !r.cur.calm) && cityN(s) >= r.goal; };
+export const earlyOk = (s) => { const r = s.rogue; return !!r && !r.unify && !s.over && r.ci < r.plan.length && s.turn >= 12 && s.turn < CRISIS_AT[3] - 1 && !(r.cur && !r.cur.calm) && cityN(s) >= r.goal; };
 export const earlyBonus = (end) => Math.max(0, RUN - end) * 25;
 export function callLast(s, grid) {
   if (!earlyOk(s)) return { ok: false, msg: '목표를 채우고 치르는 고비가 없을 때 부를 수 있습니다.' };
@@ -321,7 +339,7 @@ export function rogueDay(s) {
   const r = s.rogue, cur = r?.cur; if (!cur?.raid?.length || s.over || !s.nations[s.playerId].alive) return;
   const at = new Map(s.units.map((u) => [u.id, u.tile])), gone = cur.raid.filter((x) => !at.has(x.id)); cur.raid = cur.raid.filter((x) => at.has(x.id)); for (const x of cur.raid) x.tile = at.get(x.id);
   if (!gone.length) return;
-  const C = CRISES[cur.id], n = cur.raid.length, names = gone.map((x) => x.name).join('·'), early = cur.until - s.turn;
+  const C = CRISES[cur.id], n = cur.raid.length, names = gone.map((x) => x.name).join('·'), early = cur.until - s.turn; for (const x of gone) meetBoss(s, x.name);
   s.fx.push({ type: 'boss', tile: gone[0].tile, text: `${gone.length > 1 ? `${gone.length}무리` : gone[0].name} 격파`, sub: n ? `남은 무리 ${n}곳` : cur.id === 'last' ? '선봉대를 물리쳤습니다' : '고비를 넘겼습니다' });
   if (n || cur.id === 'last') { log(s, `🎉 ${names}이(가) 쓰러졌습니다!${n ? ` 남은 무리 ${n}곳.` : ' 이제 본대만 막으면 됩니다.'}`, 'info', [s.playerId]); return; }
   // 두목이 지니던 보물 (여포: 방천화극·적토마)
@@ -350,10 +368,11 @@ export function rogueTurn(s, grid) {
   refresh(s);
   // 고비의 순이 다 참
   if (r.cur && s.turn >= r.cur.until) { const C = CRISES[r.cur.id]; log(s, `✅ 고비 「${C.name}」을(를) 넘겼습니다.${endCrisis(s)}`, 'info', [pid]); }
-  if (r.ci < CRISIS_AT.length && s.turn === CRISIS_AT[r.ci]) startCrisis(s, grid, r.plan[r.ci]);
+  if (r.ci < r.plan.length && s.turn === (r.ci + 1) * 10) { if (s.final) r.ci += 1; else startCrisis(s, grid, r.plan[r.ci]); } // 천하 결전 중에는 고비가 겹치지 않음
   // 연합·총공격 중인 나라는 계속 우리를 노림 (정전을 맺으면 빠짐)
   for (const id of r.cur?.foes || []) { const n = s.nations[id]; if (n.alive && !pactOf(s, id, pid)) { n.strat = 'coalition'; n.focus = pid; } }
   if (s.turn > 1 && (s.turn - 1) % CARD_EVERY === 0 && s.turn < runEnd(s)) offer(s, `${s.turn}순 천명`);
+  if (r.unify) { uniTurn(s); return; }
   // 목표를 채운 때와 마지막 석 순·한 순 전에 알림
   const n = cityN(s), end = runEnd(s), left = end - s.turn + 1, need = r.goal - n;
   if (need <= 0 && !r.hit && left > 0) { r.hit = s.turn; tell(s, `🎯 목표 ${r.goal}곳 달성`, left > 1 ? `성이 ${n}곳이 되었습니다. ${end}순이 끝날 때까지 ${r.goal}곳만 지키면 승리합니다 (${left}순 남음).${earlyOk(s) ? ' 기다리기 싫으면 마지막 결전을 앞당길 수도 있습니다 (위쪽 ⏳ 줄을 누르세요).' : ''}` : '이번 순이 끝날 때까지 지키면 승리합니다!', {}, 'info'); }
@@ -361,4 +380,13 @@ export function rogueTurn(s, grid) {
   else if (left === 3 || left === 1) tell(s, left === 3 ? '⏳ 세 순 남음' : '⌛ 마지막 순', need <= 0 ? `지금 성 ${n}곳으로 목표 ${r.goal}곳을 채웠습니다. ${left === 1 ? '이번 순만 지키면 승리합니다!' : '지키기만 하면 승리합니다.'}` : `지금 성 ${n}곳이라 ${need}곳이 모자랍니다. ${left === 1 ? '이번 순 안에 빼앗아야 승리합니다.' : '가까운 약한 성을 서둘러 치세요.'}`, {}, need <= 0 ? 'info' : 'bad');
   if (need <= 0) r.fell = 0;
   if (s.turn > end) { const win = cityN(s) >= r.goal; s.over = { winner: win ? pid : null, held: !win, final: true }; }
+}
+// 천하통일 판의 순: 결전이 오는 길을 알리고, 정한 순까지 통일하지 못하면 끝 (통일은 hex14final.js가 셈)
+function uniTurn(s) {
+  const r = s.rogue, n = cityN(s), left = r.end - s.turn + 1;
+  if (left <= 0) { s.over = { winner: null, held: true, final: true }; return; }
+  const all = s.castles.filter((c) => c.kind !== 'pass').length, big = s.nations.filter((x) => x.alive && x.id !== s.playerId).map((x) => [cityN(s, x.id), x]).sort((a, b) => b[0] - a[0])[0];
+  if (big && big[0] >= all * 0.6 && !r.warn) { r.warn = s.turn; tell(s, '⚠️ 천하가 기울고 있음', `${big[1].name}이(가) 성 ${big[0]}곳을 차지했습니다. ${Math.ceil(all * 0.8)}곳이 되면 천하가 그 나라에 넘어가 판이 끝납니다. 이웃과 손잡고 막아야 합니다.`); }
+  if (n >= r.goal && !r.hit && !s.final) { r.hit = s.turn; tell(s, `🎯 성 ${r.goal}곳`, `성이 ${n}곳이 되었습니다. 병력까지 남은 나라들을 모두 합친 것의 ${Math.round(uniNeed(s) * 100)}%를 넘으면 천하 결전이 옵니다. 맹주의 도읍을 빼앗으면 천하통일입니다.`, {}, 'info'); }
+  if (left === 24 || left === 10 || left === 3 || left === 1) tell(s, left === 1 ? '⌛ 마지막 순' : `⏳ ${left}순 남음`, s.final ? `${left > 1 ? `${left}순` : '이번 순'} 안에 ${s.castles[s.final.cap].name}을(를) 빼앗아야 천하통일입니다.` : n < r.goal ? `성 ${r.goal}곳을 모아야 천하 결전이 옵니다 (지금 ${n}곳).` : '병력을 더 모아야 천하 결전이 옵니다.', {}, 'bad');
 }

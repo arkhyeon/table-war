@@ -9,6 +9,7 @@ import { drawFx, fxActive, shake, mapShake } from './fx.js';
 import { drawHero } from './hero.js';
 import { drawDuel, duelShut } from './duel.js';
 import { onPortrait, portraitImage } from '../game/portrait.js';
+import { artImage } from './art.js';
 
 onPortrait(() => { SELF.dirtyPaint = true; SELF.onDirty(); });
 
@@ -126,7 +127,7 @@ export function text(M, x, y, g, xs, f, col, al, C, gray, tsh, tn) {
 }
 export const line = (M, s, x, y, fs, fw, col, al, o = {}) => { const f = fontOf(fs, fw, false, o.ff), g = graphemes(s), xs = []; let w = 0; for (const q of g) { xs.push(w); w += gw(f, q) + (o.sp || 0); } text(M, o.mid ? x - w / 2 : x, y, g, xs, f, col, al, o.C || null, 0, o.sh); return w; };
 const imgs = new Map();
-function img(src) { if (src.startsWith('face:')) return portraitImage(src); let e = imgs.get(src); if (!e) { e = { im: new Image(), ok: false }; e.im.onload = () => { e.ok = true; SELF.dirtyPaint = true; SELF.onDirty(); }; e.im.src = src; if (imgs.size > 600) imgs.clear(); imgs.set(src, e); } return e.ok ? e.im : null; }
+function img(src) { if (src.startsWith('face:')) return portraitImage(src); if (src.startsWith('art:')) return artImage(src); let e = imgs.get(src); if (!e) { e = { im: new Image(), ok: false }; e.im.onload = () => { e.ok = true; SELF.dirtyPaint = true; SELF.onDirty(); }; e.im.src = src; if (imgs.size > 600) imgs.clear(); imgs.set(src, e); } return e.ok ? e.im : null; }
 function svg(x, w, h, n) {
   const vb = (n.attrs.viewBox || `0 0 ${n.w} ${n.h}`).split(/[\s,]+/).map(Number), st = n.attrs.preserveAspectRatio === 'none', kx = w / vb[2], ky = h / vb[3], k = Math.min(kx, ky);
   if (st) x.setTransform(kx, 0, 0, ky, -vb[0] * kx, -vb[1] * ky); else x.setTransform(k, 0, 0, k, (w - vb[2] * k) / 2 - vb[0] * k, (h - vb[3] * k) / 2 - vb[1] * k);

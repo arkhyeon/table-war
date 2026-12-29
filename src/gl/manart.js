@@ -1,6 +1,6 @@
 // 장수 그림: 몸통 갑옷·갑옷 치마·다리·팔·어깨받이·망토·머리(초상)·무기. 키 약 124(말 등 높이 100), 머리는 몸의 7분의 1
 // 엉덩이가 (0,0), 앞(+x)을 비스듬히 봄. 바탕색만 칠하고 명암은 높낮이와 빛이 맡음
-import { br, blob, lookOf, headCut, stockOf } from '../game/portrait.js';
+import { br, blob, lookOf, headCut, stockOf, faceOf } from '../game/portrait.js';
 import { drawWeapon, LONG } from './weapon.js';
 import { T, mx, rng, lg, path, line, Hc, hash } from './horseart.js';
 
@@ -11,7 +11,7 @@ const IRON = { 조운: [156, 158, 164], 마초: [150, 146, 140], 여포: [118, 9
 export const HEADK = 0.185, NECK = [2.4, -43.6], NEAR_ARM = [-3.4, -33.6], FAR_ARM = [7.5, -34], UP = 19.5, LOW = 20.5; // 초상 한 칸의 크기 · 목 · 두 어깨 · 위팔·아래팔(주먹까지) 길이
 
 export function manParts(g, dye, wp) {
-  const L = [], K = lookOf(g), st = stockOf(g) || 'east', nm = String(g.name || '').replace(/^비장 /, ''), h = hash(nm), R = rng(h % 9973), plate = st === 'euro', bare = st === 'africa' || st === 'americas', skin = rgb(K.skin), iron = plate ? [150, 152, 158] : IRON[nm] || IRONS[h % 5];
+  const L = [], K = lookOf(g), st = stockOf(g) || 'east', nm = String(faceOf(g).name || '').replace(/^비장 /, ''), h = hash(nm), R = rng(h % 9973), plate = st === 'euro', bare = st === 'africa' || st === 'americas', skin = rgb(K.skin), iron = plate ? [150, 152, 158] : IRON[nm] || IRONS[h % 5];
   const robe = mx(dye, [44, 32, 28], 0.36), dark = mx(dye, [22, 16, 16], 0.66), trim = [146, 112, 62], lea = [62, 40, 29];
   // 찰갑: 좁고 긴 쇳조각을 줄 맞춰 엮고, 위 줄이 아래 줄을 덮음
   const scales = (c, x0, x1, y0, y1, w, hh, rel) => { const N = Math.ceil((y1 - y0) / hh); for (let r = N; r >= 0; r--) { const y = y0 + r * hh; if (!rel) { c.fillStyle = INK(0.5); c.fillRect(x0, y + hh * 0.9, x1 - x0, hh * 0.5); } for (let x = x0, k = 0; x < x1; x += w, k++) { const v = R(), P = () => { c.beginPath(); c.moveTo(x + 0.1, y - 0.3); c.lineTo(x + w - 0.1, y - 0.3); c.lineTo(x + w - 0.1, y + hh * 0.96); c.quadraticCurveTo(x + w * 0.5, y + hh * 1.26, x + 0.1, y + hh * 0.96); c.closePath(); }; P(); if (rel) { c.fillStyle = lg(c, x, 0, x + w, 0, [0, Hc(-0.5, 0.8)], [0.35, Hc(0.7, 0.8)], [0.8, Hc(0.6, 0.8)], [1, Hc(-0.6, 0.8)]); c.fill(); } else { c.fillStyle = T(iron, 0.80 + v * 0.30); c.fill(); c.strokeStyle = INK(0.55); c.lineWidth = 0.24; c.stroke(); } } if (!rel) { c.fillStyle = T(mx(lea, dye, 0.55), 0.95, 0.9); c.fillRect(x0, y + hh * 0.10, x1 - x0, hh * 0.13); c.fillStyle = INK(0.35); for (let x = x0; x < x1; x += w) c.fillRect(x - 0.16, y + hh * 0.06, 0.32, hh * 0.2); } else { c.fillStyle = Hc(0.9, 0.1); c.fillRect(x0, y + hh * 0.08, x1 - x0, hh * 0.17); } } };

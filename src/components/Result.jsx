@@ -7,6 +7,10 @@ import { fixJosa } from '../game/josa.js';
 import { setPref } from '../prefs.js';
 import { color, view } from '../gl/css.js';
 import { CardIcon, Fame } from './RogueHud.jsx';
+import Chest from './Chest.jsx';
+import { Grow, lab } from './Band.jsx';
+import { STATS, nextStep } from '../game/band.js';
+import { loadBand } from '../storage.js';
 
 // 나라 색이 어두우면 어두운 바탕에서도 선이 보이게 밝힘 (명암비 4까지)
 const lum = (c) => { const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
@@ -25,7 +29,7 @@ function Count({ to, wait }) {
 
 // 순마다 성 수: 우리(굵은 선)와 그때의 1등 나라(회색 선). 짚으면 그 순의 수, 난세면 고비가 온 때도 표시
 function Graph({ hist, me, rg }) {
-  const [at, setAt] = useState(null), box = useRef(null), goal = rg?.goal;
+  const [at, setAt] = useState(null), box = useRef(null), goal = rg?.goal, gn = rg?.unify ? '결전' : '목표';
   if (!hist || hist.length < 3) return null;
   const n = hist.length, col = bright(me.color), max = Math.max(4, goal || 0, ...hist.map((h) => Math.max(h[0], h[1]))) * 1.1, last = hist[n - 1];
   const X = (i) => (i / (n - 1)) * 100, Y = (v) => 100 - (v / max) * 100, line = (k) => hist.map((h, i) => `${X(i).toFixed(2)},${Y(h[k]).toFixed(2)}`).join(' ');
@@ -46,12 +50,12 @@ function Graph({ hist, me, rg }) {
         {grid.map((v) => !(goal && near(v, goal)) && <small key={v} className="g-y" style={{ top: `${Y(v)}%` }}>{v}</small>)}
         <i className="g-dot" style={{ left: '100%', top: `${Y(last[0])}%`, background: col }} />
         <b className="g-end" style={{ top: `${Y(last[0])}%` }}>{last[0]}</b>
-        {goal && !near(goal, last[0]) && <span className="g-end" style={{ top: `${Y(goal)}%` }}>목표 {goal}</span>}
+        {goal && !near(goal, last[0]) && <span className="g-end" style={{ top: `${Y(goal)}%` }}>{gn} {goal}</span>}
         {!near(last[1], last[0]) && !(goal && near(last[1], goal)) && <span className="g-end" style={{ top: `${Y(last[1])}%` }}>{last[1]}</span>}
         {h && <><i className="g-dot" style={{ left: `${X(at)}%`, top: `${Y(h[0])}%`, background: col }} /><span className={'g-tip' + (at > n * 0.47 ? ' l' : '')} style={at > n * 0.47 ? { right: `${100 - X(at)}%` } : { left: `${X(at)}%` }}>{at + 1}순 · 우리 <b>{h[0]}</b> · 1등 <b>{h[1]}</b></span></>}
       </div>
       <div className="g-x"><small>1순</small>{rg && (rg.at || CRISIS_AT.map((t, i) => [t, rg.plan[i]])).map(([t, id]) => t <= n && CRISES[id] && <i key={t} style={{ left: `${X(t - 1)}%` }} data-tip={`${t}순: 고비 「${CRISES[id].name}」`}>{CRISES[id].icon}</i>)}<small>{n}순</small></div>
-      <div className="g-key"><span><i style={{ background: col }} />{me.name}</span><span><i className="k-top" />그때 가장 큰 나라</span>{goal && <span><i className="k-goal" />목표 {goal}곳</span>}</div>
+      <div className="g-key"><span><i style={{ background: col }} />{me.name}</span><span><i className="k-top" />그때 가장 큰 나라</span>{goal && <span><i className="k-goal" />{rg.unify ? `결전 문턱 ${goal}곳` : `목표 ${goal}곳`}</span>}</div>
     </div>
   );
 }
@@ -60,9 +64,10 @@ const ROW_IC = [[/^성 /, '🏯'], [/고비/, '☄️'], [/순 버팀|순 만에
 const icOf = (k) => ROW_IC.find(([re]) => re.test(k))?.[1] || '⭐';
 
 export default function Result({ game, onExit, onContinue }) {
+  const [band, setBand] = useState(() => (game.result.band ? loadBand() : null)), [box, setBox] = useState(false), chest = band?.chest; // chest: 아직 안 연 보물 상자
   const r = game.result, me = game.nations[game.playerId], o = game.over, rg = game.rogue, n = cityN(game);
   const other = o.winner !== null && o.winner !== game.playerId ? game.nations[o.winner]?.name : null;
-  const title = r.win ? (rg ? `난세 ${rg.lv}단계 승리!` : o.boss ? '천하 제패!' : '천하통일!') : o.held ? '끝까지 버팀' : other ? `${other} 천하통일` : '나라가 무너짐', tone = r.win ? 'win' : o.held ? 'held' : 'lost';
+  const title = r.win ? (rg ? (rg.unify ? '천하통일!' : `난세 ${rg.lv}단계 승리!`) : o.boss ? '천하 제패!' : '천하통일!') : o.held ? '끝까지 버팀' : other ? `${other} 천하통일` : '나라가 무너짐', tone = r.win ? 'win' : o.held ? 'held' : 'lost';
   const king = Object.values(game.generals).find((g) => g.nation === game.playerId && g.status === 'active' && g.ruler) || game.generals[r.heroes[0]];
   const news = [...r.news.map((id) => { const a = ACHIEVEMENTS.find((x) => x.id === id); return { icon: a.icon, bg: '#5b3f8c', name: a.name, kind: '업적', desc: a.desc }; }), ...r.unlocks.map(([icon, name, kind, desc]) => ({ icon, bg: kind === '카드' ? undefined : '#2b62a0', cat: Object.values(CARDS).find((c) => c.name === name)?.cat, name, kind: `새 ${kind}`, desc }))];
   return (
@@ -74,14 +79,19 @@ export default function Result({ game, onExit, onContinue }) {
             {king ? <span className="ev-face"><img src={portraitURL(king, me.color)} alt="" width={84} height={84} /><small>{king.ruler ? '♛ ' : ''}{king.name}</small></span> : <span className="ev-ic">🏯</span>}
             <span className={`res-grade g${r.grade}`} aria-label={`등급 ${r.grade}`}>{r.grade}</span>
           </div>
-          <div className="res-head"><h2>{title}</h2><span>{me.name} · {rg ? Math.min(runEnd(game), game.turn - 1) : game.turn}순 · 성 {n}곳{rg ? ` (목표 ${rg.goal})` : ''}</span>
+          <div className="res-head"><h2>{title}</h2><span>{me.name} · {rg ? Math.min(runEnd(game), game.turn - 1) : game.turn}순 · 성 {n}곳{rg && !rg.unify ? ` (목표 ${rg.goal})` : ''}</span>
+            {r.win && rg?.unify && <small>온 천하가 내 장수단 앞에 무릎을 꿇었습니다. 난세의 끝을 보았습니다!</small>}
             {!r.win && !o.held && !other && <small>나라를 잃었지만 겪은 만큼 명성이 남습니다.</small>}
             {r.win && !rg && !o.final && <small>성의 80%를 차지했습니다. 남은 나라까지 계속 싸울 수도 있습니다.</small>}
             {r.win && o.boss && <small>{fixJosa(`${o.boss}을(를) 무너뜨려 천하의 주인이 되었습니다. 이어서 남은 나라까지 통일할 수도 있습니다.`)}</small>}
           </div>
           <Graph hist={game.hist} me={me} rg={rg} />
           <div className="res-rows">{r.rows.map(([k, v]) => <span key={k}><i>{icOf(k)}</i><em>{k}</em><b>+{v.toLocaleString()}</b></span>)}{r.mult !== 1 && <span><i>🎲</i><em>{rg ? `난세 ${rg.lv}단계` : '난이도'}</em><b>×{r.mult}</b></span>}</div>
-          {r.heroes.length > 0 && <>
+          {r.band?.length > 0 && <>
+            <div className="sec-h">내 장수단</div>
+            <div className="res-band">{r.band.map((m) => <span key={m.k}><img src={portraitURL(m, me.color)} alt="" width={52} height={52} /><span><b>{m.me ? '♛ ' : ''}{m.name}{m.lv[1] > m.lv[0] && <em>{m.lv[1]}단!</em>}</b><small>공적 +{fmtTroops(m.gain)}</small><Grow m={{ merit: m.merit, lv: m.lv[1] }} /></span><span className="rb-up">{m.up ? STATS.filter((k) => m.up[k]).map((k) => <i key={k}>{lab[k]} +{m.up[k]}</i>) : nextStep({ lv: m.lv[1] }) > m.merit ? <small>다음 단까지 {fmtTroops(nextStep({ lv: m.lv[1] }) - m.merit)}</small> : null}</span></span>)}</div>
+          </>}
+          {!r.band && r.heroes.length > 0 && <>
             <div className="sec-h">으뜸 공신</div>
             <div className="res-heroes">{r.heroes.map((id, i) => { const g = game.generals[id]; return g ? <span key={id}><img src={portraitURL(g, me.color)} alt="" width={58} height={58} /><i>{['🥇', '🥈', '🥉'][i]}</i><b>{g.name}</b><small>공적 {fmtTroops(g.merit - (g.meritAt || 0))}</small></span> : null; })}</div>
           </>}
@@ -98,9 +108,10 @@ export default function Result({ game, onExit, onContinue }) {
         <div className="res-btns">
           {r.win && !rg && (!o.final || o.boss) && <button onClick={onContinue}>{o.boss ? '이어서 천하통일까지' : '계속 진행'}</button>}
           <button onClick={() => onExit()}>메인 화면</button>
-          {rg && (r.win && rg.lv < LEVELS ? <button className="primary" onClick={() => { setPref('rogueLv', rg.lv + 1); onExit('rogue'); }}>{rg.lv + 1}단계 도전 ▶</button> : <button className="primary" onClick={() => onExit('rogue')}>한 판 더 ▶</button>)}
+          {chest ? <button className="primary res-chest" onClick={() => setBox(true)}>🎁 보물 상자 열기</button> : rg && (r.win && rg.lv < LEVELS ? <button className="primary" onClick={() => { setPref('rogueLv', rg.lv + 1); onExit('rogue'); }}>{rg.lv + 1}단계 도전 ▶</button> : <button className="primary" onClick={() => onExit('rogue')}>한 판 더 ▶</button>)}
         </div>
       </div>
+      {box && chest && <Chest band={band} setBand={setBand} onClose={() => setBox(false)} />}
     </div>
   );
 }

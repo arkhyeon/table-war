@@ -1,0 +1,86 @@
+// ───────── 내 장수단: 판을 넘어 함께하는 장수들 (난세 도전) — 화면·판과 상관없는 규칙만 ─────────
+// 처음 한 번 나(군주)와 동료 둘을 주사위로 만들고, 그 뒤로는 어느 나라를 고르든 이 장수들만 데리고 시작함 (판 안의 일은 hex14band.js)
+//   · 공적은 판을 넘어 쌓이고, 문턱(BAND_STEPS)을 넘을 때마다 능력치가 조금 오르고 특성을 하나 익힘 — 한 판짜리 장수보다 훨씬 더디지만 사라지지 않음
+//   · 새 장수는 판이 끝날 때의 상자에서만 얻음: 그 판에 사로잡았거나 함께한 적이 있는 사람 가운데서, 뛰어난 사람일수록 드물게
+// band = { v, n: 다음 번호, men: [사람], items: [보물], out: 데려갈 번호들, chest: 아직 안 연 상자, dry: 이어서 허탕 친 수, runs }
+// 사람 = { k 번호, me 나(군주), name, face: { n, p, w, i } 얼굴 본, war·lead·intel·pol, tr: [[특성, 등급]], merit, lv, runs, wins, from: 만난 곳 }
+import { T14 } from './hex14traits.js';
+import { ITEMS } from './itemdata.js';
+
+export const BAND_OUT = 6, START_MEN = 3, STATS = ['war', 'lead', 'intel', 'pol'], STAT_NAME = { war: '무력', lead: '통솔', intel: '지력', pol: '정치' };
+export const BAND_STEPS = [40000, 120000, 250000, 440000, 700000, 1050000, 1500000, 2050000, 2700000, 3500000];
+export const nextStep = (m) => BAND_STEPS[m.lv || 0] ?? null;
+export const menOf = (m) => 4000 + 250 * (m.lv || 0); // 판이 시작될 때 데리고 오는 사병: 함께한 세월만큼 늘어남
+const any = (rng, L) => L[Math.floor(rng() * L.length)];
+const sumOf = (m) => STATS.reduce((a, k) => a + (m[k] || 0), 0);
+
+// ── 주사위 ── 네 능력에 주사위 하나씩. 눈의 합은 거의 같아서 망한 장수는 없고, 어디에 큰 눈이 나오느냐로 사람이 달라짐. 열두 번에 한 번쯤은 「타고난 재능」
+export const statOf = (d, rng) => 30 + d * 8 + Math.floor(rng() * 8);
+export const KINDS = { war: ['용장', '앞장서 베는 사람'], lead: ['대장감', '많은 병사를 이끄는 사람'], intel: ['책사', '꾀로 이기는 사람'], pol: ['살림꾼', '나라를 살찌우는 사람'], all: ['팔방미인', '무엇이든 두루 하는 사람'] };
+const BORN = { war: ['맹장', '돌격', '기마', '무쌍', '신속', '추격', '위압'], lead: ['명장', '고무', '노련', '공성', '수성', '산악', '궁술'], intel: ['책략', '화공', '매복', '천기', '의술', '보좌'], pol: ['인덕', '모병', '정치', '건축', '의술', '보좌'], all: ['명장', '보좌', '고무', '신속', '노련'] };
+export const kindOf = (m) => { const L = STATS.map((k) => m[k]).sort((a, b) => b - a), top = STATS.reduce((a, k) => (m[k] > m[a] ? k : a), 'war'); return L[0] - L[3] <= 18 ? 'all' : top; };
+export function rollMan(rng, me = false) {
+  const star = rng() < 0.08, want = (me ? 15 : 14) + (rng() < 0.5 ? 1 : 0) + (star ? 2 : 0); let d;
+  do d = STATS.map(() => 1 + Math.floor(rng() * 6)); while (d.reduce((a, v) => a + v, 0) !== want || Math.max(...d) < 5);
+  const m = { dice: d, star }; STATS.forEach((k, i) => { m[k] = statOf(d[i], rng); });
+  m.tr = [[any(rng, BORN[kindOf(m)]), star ? 2 : 1]]; return m;
+}
+
+// ── 이름과 얼굴 ── 얼굴은 게임에 나오는 장수들의 초상에서 고름 (n·p·w·i: 그 초상을 그리는 데 드는 이름·명단·무력·지력)
+const NAMES = {
+  east: ['백운', '조휘', '서린', '곽진', '윤회', '장헌', '한서', '문태', '진무', '하송', '방욱', '채연', '마균', '강무', '신평', '도겸', '류하', '단목', '연호', '무진', '태율', '은석', '가람', '현도'],
+  euro: ['로웬', '발터', '세드릭', '에드가', '아르노', '브란', '카이', '루카', '레온', '오스카', '알릭', '지그'], mideast: ['자밀', '카림', '라시드', '사이드', '파루크', '나심', '우마르', '젤랄'], india: ['아르준', '라비', '비크람', '데브', '하르샤', '인드라'],
+  africa: ['콰메', '세쿠', '타리크', '만사르', '오비', '젤라니'], americas: ['야마', '키누', '차스카', '이츠코', '우라코', '틀락'], steppe: ['바투르', '차간', '테무르', '울란', '보로', '아르슬란'],
+}, WOMEN = { east: ['설화', '연우', '소하', '채린', '백련', '초희', '유리', '은별'], euro: ['이졸데', '엘라', '로잘린', '이레네', '마틸다'], mideast: ['레일라', '파티마', '아이샤', '자이납'], other: ['아마라', '니아', '미라', '사란', '칸다'] };
+export function newName(rng, stock, female, not = []) { const L = (female ? WOMEN[stock] || WOMEN.other : NAMES[stock] || NAMES.east).filter((n) => !not.includes(n)); return any(rng, L.length ? L : NAMES.east.filter((n) => !not.includes(n))); }
+
+// ── 자라기 ── 모자란 사람일수록 한 번에 많이 자람 (나는 조금 더). 잘하는 능력에 더 많이 붙음
+export const growBy = (m) => Math.max(2, Math.round((345 - sumOf(m)) / 20)) + (m.me ? 1 : 0);
+export function growStats(m, rng) {
+  const add = {}; for (let i = growBy(m); i > 0; i--) { const L = STATS.filter((k) => (m[k] || 0) + (add[k] || 0) < 99); if (!L.length) break; const w = L.map((k) => ((m[k] || 0) / 60) ** 3 + 0.15); let x = rng() * w.reduce((a, v) => a + v, 0), j = 0; while (j < L.length - 1 && (x -= w[j]) > 0) j++; add[L[j]] = (add[L[j]] || 0) + 1; }
+  return add;
+}
+
+// ── 장수단 ──
+export const newBand = () => ({ v: 1, n: 1, men: [], items: [], out: [], chest: null, dry: 0, runs: 0 });
+export function addMan(b, m) { const k = b.n++; b.men.push({ merit: 0, lv: 0, runs: 0, wins: 0, tr: [], ...m, k }); if (b.out.length < BAND_OUT) b.out.push(k); return k; }
+export const meOf = (b) => b?.men.find((m) => m.me) || b?.men[0] || null;
+export const outMen = (b) => { const L = b.men.filter((m) => m.me || b.out.includes(m.k)); return [...L].sort((a, c) => (c.me ? 1 : 0) - (a.me ? 1 : 0)).slice(0, BAND_OUT); };
+// 데려갈 장수 넣고 빼기 (나는 늘 감, 여섯까지)
+export function toggleOut(b, k) { const m = b.men.find((x) => x.k === k); if (!m || m.me) return false; if (b.out.includes(k)) b.out = b.out.filter((x) => x !== k); else if (outMen(b).length >= BAND_OUT) return false; else b.out = [...b.out, k]; return true; }
+export function letGo(b, k) { const m = b.men.find((x) => x.k === k); if (!m || m.me || b.men.length <= START_MEN) return false; b.men = b.men.filter((x) => x !== m); b.out = b.out.filter((x) => x !== k); return true; }
+
+// ── 상자 ── 카드 석 장. 장마다 장수·보물·꽝 가운데 하나
+// 얼마나 귀한가: 가장 높은 능력이 가장 크게, 특성도 조금. 값이 20 높을 때마다 나올 확률이 절반
+export const worth = (m) => { const L = STATS.map((k) => m[k] || 0).sort((a, b) => b - a); return L[0] + L[1] * 0.6 + (L[2] + L[3]) * 0.25 + (m.tr || []).reduce((a, [, t]) => a + t * 1.5, 0); };
+export const gradeOf = (m) => { const w = worth(m); return w >= 184 ? 3 : w >= 166 ? 2 : 1; }; // 1 보통 · 2 귀한 · 3 전설
+const itemWorth = (k) => Object.values(ITEMS[k].add).reduce((a, v) => a + v, 0) + ITEMS[k].tr.reduce((a, q) => a + q[1] * 2, 0);
+export const itemGrade = (k) => { const w = itemWorth(k); return w >= 14 ? 3 : w >= 12 ? 2 : 1; };
+export const CHEST_MEN = 6, RATES = { win: [0.08, 0.12], held: [0.06, 0.1], lost: [0.03, 0.07] };
+// 판이 끝났을 때 상자에 담을 이름 추리기: 만난 사람 가운데 여섯까지 (이미 장수단에 있는 이름은 빼고)
+export function packChest(b, { met = [], items = [], how = 'held', lv = 1, place = '' }, rng) {
+  const has = new Set(b.men.map((m) => m.name)), pool = met.filter((m) => !has.has(m.name)), men = []; while (pool.length && men.length < CHEST_MEN) men.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  const W = men.map((m) => 2 ** (-(worth(m) - 140) / 20)), sw = W.reduce((a, v) => a + v, 0) || 1, its = items.filter((k) => ITEMS[k] && !b.items.includes(k)), V = its.map((k) => 2 ** (-(itemWorth(k) - 10) / 4)), sv = V.reduce((a, v) => a + v, 0) || 1, [pg, pi] = RATES[how];
+  return { how, lv, place, men: men.map((m, i) => ({ ...m, odds: W[i] / sw })).sort((a, c) => worth(c) - worth(a)), items: its.map((k, i) => ({ k, odds: V[i] / sv })), p: [men.length ? pg + 0.005 * (lv - 1) : 0, its.length ? pi + 0.005 * (lv - 1) : 0], cards: null, re: how === 'win' ? 1 : 0 };
+}
+const drawOne = (c, rng, took, sure = false) => {
+  const men = c.men.filter((m) => !took.has(m.name)), items = c.items.filter((x) => !took.has(x.k)), pg = men.length ? c.p[0] : 0, pi = items.length ? c.p[1] : 0; if (!pg && !pi) return { t: 'none' };
+  const x = rng() * (sure ? pg + pi : 1), pick = (L) => { let r = rng() * L.reduce((a, q) => a + q.odds, 0); return L.find((q) => (r -= q.odds) <= 0) || L[L.length - 1]; };
+  if (x < pg) { const m = pick(men); took.add(m.name); return { t: 'man', m }; } if (x < pg + pi) { const q = pick(items); took.add(q.k); return { t: 'item', k: q.k }; } return { t: 'none' };
+};
+// 상자를 엶: 카드 석 장이 정해지고 얻은 것은 바로 장수단에 들어옴. 지난 상자가 모두 꽝이었으면 첫 장은 꽝이 아님
+export function openChest(b, rng) {
+  const c = b.chest; if (!c || c.cards) return; const took = new Set(); c.cards = [0, 1, 2].map((i) => drawOne(c, rng, took, i === 0 && b.dry > 0)); c.cards = c.cards.map((q) => [rng(), q]).sort((a, z) => a[0] - z[0]).map((q) => q[1]);
+  c.cards.forEach((q) => keep(b, c, q)); if (c.men.length || c.items.length) b.dry = c.cards.every((q) => q.t === 'none') ? b.dry + 1 : 0;
+}
+// 꽝만 다시 뽑기 (이긴 판은 한 번, 나중에 광고로 더 주려면 re를 늘리면 됨)
+export const blanks = (c) => (c?.cards || []).filter((q) => q.t === 'none').length;
+export function redraw(b, rng) {
+  const c = b.chest; if (!c?.cards || !(c.re > 0) || !blanks(c)) return false; c.re -= 1; const took = new Set(c.cards.flatMap((q) => (q.t === 'man' ? [q.m.name] : q.t === 'item' ? [q.k] : [])));
+  c.cards = c.cards.map((q) => { if (q.t !== 'none') return q; const z = { ...drawOne(c, rng, took), re: 1 }; keep(b, c, z); return z; }); if (blanks(c) < 3) b.dry = 0; return true;
+}
+function keep(b, c, q) {
+  if (q.t === 'item' && !b.items.includes(q.k)) b.items.push(q.k);
+  if (q.t === 'man') { const { odds, ...m } = q.m; q.k = addMan(b, { ...m, tr: (m.tr || []).filter(([t]) => T14[t]).slice(0, 3).map(([t, g]) => [t, Math.min(2, g)]), from: c.place }); q.out = b.out.includes(q.k); } // 특성은 Ⅱ까지만 지니고 옴 (나머지는 함께 싸우며 기름)
+}
+export const closeChest = (b) => { b.chest = null; };

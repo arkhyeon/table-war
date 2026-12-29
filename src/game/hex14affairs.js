@@ -9,7 +9,7 @@ import { monthOf } from './hex14extra.js';
 import { makeRng } from './rng.js';
 import { fmtTroops, fmtGold } from './format.js';
 import { ITEMS, freshItem, giveItem, itemName, itemText } from './hex14items.js';
-import { CRISIS_AT } from './hex14rogue.js';
+import { nextCrisis } from './hex14rogue.js';
 import { hire } from './hex14hire.js';
 import { bossStart, BOSS_REST } from './hex14boss.js';
 import { shut } from './hex14final.js';
@@ -234,7 +234,7 @@ export function affairTurn(s, grid) {
   const rng = makeRng(`affair:${s.seed}:${s.turn}`);
   if (s.turn < 3 || s.turn - (s.affairAt || 0) < GAP || rng() > RATE) return;
   if ((s.eventsQ || []).some((e) => e.big)) return; // 천하 결전을 알리는 순에는 쉼
-  if (s.rogue && (s.rogue.offers.length || CRISIS_AT.includes(s.turn) || CRISIS_AT.includes(s.turn + 1))) return; // 카드·고비와 겹치지 않게
+  if (s.rogue && (s.rogue.offers.length || s.turn % 10 === 0 || nextCrisis(s)?.in === 1)) return; // 카드·고비와 겹치지 않게
   const f = rollAffair(s, grid, rng); if (!f) return;
   s.affair = f; s.affairAt = s.turn; s.afSeen = [...(s.afSeen || []), f.id].slice(-KEEP);
 }

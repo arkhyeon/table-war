@@ -7,8 +7,9 @@ const SAVE = 'tablewar-save';
 const HIST = 'tablewar-history';
 export const SLOT_COUNT = 3; // 수동 저장 슬롯 (자동 저장과 별개)
 export const ROGUE = 'r'; // 난세 도전은 따로 자동 저장 (하던 긴 판을 덮지 않게)
+const BAND = 'tablewar-band'; // 난세 도전의 내 장수단 (game/band.js) — 판과 따로 늘 남음
 const keyOf = (k) => (k === 0 ? SAVE : `tablewar-slot-${k}`);
-const KEYS = [...Array.from({ length: SLOT_COUNT + 1 }, (_, k) => keyOf(k)), keyOf(ROGUE)];
+const KEYS = [...Array.from({ length: SLOT_COUNT + 1 }, (_, k) => keyOf(k)), keyOf(ROGUE), BAND];
 
 const mem = new Map(); // key → { raw, savedAt }
 const pending = new Map(); // 아직 다 못 쓴 저장: key → 그 저장
@@ -104,7 +105,9 @@ const write = (key, data) => {
 };
 
 export const loadSave = () => read(SAVE);
-export const hasSave = () => mem.size > 0;
+export const hasSave = () => mem.size > (mem.has(BAND) ? 1 : 0);
+export const loadBand = () => read(BAND);
+export const saveBand = (b) => write(BAND, b);
 let warned = false;
 export async function writeSave(data) {
   const ok = await write(data.state?.rogue ? keyOf(ROGUE) : SAVE, data);

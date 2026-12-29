@@ -22,6 +22,7 @@ import { randomTraits } from './histtraits.js';
 import { t14, castleGens, castleStats } from './hex14traits.js';
 import { rm } from './hex14mod.js';
 import { rogueTurn, rogueDay, cardDay, fixRogue } from './hex14rogue.js';
+import { bandDay } from './hex14band.js';
 import { affairTurn } from './hex14affairs.js';
 import { marchDay } from './hex14march.js';
 import { roomyKeep } from './hex14odds.js';
@@ -98,7 +99,7 @@ export function metNations(s, grid) {
   for (const id of [...(s.rogue?.cur?.foes || []), ...(s.league?.members || [])]) m.add(id);
   return m;
 }
-import { rollWeather, groundAt, weatherAt, FROZEN, fireMult, tacticOf, siegePlot, TAC_ICON, ace, tacRate, seeRate, plotPow, plotDmg, GUARD, DIG, maybeDuel, eventsTurn } from './hex14extra.js';
+import { rollWeather, groundAt, weatherAt, FROZEN, fireMult, tacticOf, siegePlot, TAC_ICON, ace, tacRate, seeRate, plotPow, plotDmg, GUARD, DIG, maybeDuel, eventsTurn, lineUp } from './hex14extra.js';
 
 export const DAYS = 10;
 // 지형별 이동 비용(이동력 1 = 하루에 평지 1칸)과 수비 보정
@@ -844,6 +845,21 @@ export function splitUnit(s, grid, uid, gid) {
   return { ok: true, unit: v, msg: `${s.generals[gid].name} 부대 ${fmtTroops(part)} 갈라짐` };
 }
 // 지휘 한도: 가장 통솔 높은 장수 5천+통솔×500 (통솔 70이면 4만), 부장은 절반씩 — 큰 군대는 통솔 높은 장수라야 이끎
+// 부대 합치기: 맞붙은 우리 부대 둘을 하나로 (장수 셋까지, 지휘 한도 안에서). u의 명령을 이어 감
+export const canMerge = (s, grid, u, o) => !!u && !!o && u !== o && !u.dead && !o.dead && u.nation === o.nation && !u.routed && !o.routed && !u.outlaw && !o.outlaw
+  && grid.nb[u.tile].includes(o.tile) && u.gens.length + o.gens.length <= 3 && u.troops + o.troops <= commandCap(s, [...u.gens, ...o.gens]);
+export function mergeUnits(s, grid, u, o) {
+  if (!canMerge(s, grid, u, o)) return { ok: false, msg: '붙어 있는 부대끼리, 장수 셋과 지휘 한도 안에서만 합칠 수 있습니다.' };
+  const n = u.troops + o.troops, gs = lineUp(gensOf(s, [...u.gens, ...o.gens])), cds = { ...o.cds, ...u.cds };
+  Object.assign(u, { morale: (u.morale * u.troops + o.morale * o.troops) / n, troops: n, max: (u.max || 0) + (o.max || 0), gens: gs.map((g) => g.id), mp: Math.min(u.mp, o.mp), siege: u.siege || o.siege, navy: u.navy || o.navy, ships: Math.max(+u.ships || 0, +o.ships || 0) || undefined });
+  for (const k in cds) cds[k] = Math.max(u.cds?.[k] || 0, o.cds?.[k] || 0);
+  if (Object.keys(cds).length) u.cds = cds;
+  if (o.wounded) u.wounded = (u.wounded || 0) + o.wounded;
+  for (const g of gs) g.unit = u.id;
+  o.dead = true; s.units = s.units.filter((x) => x !== o);
+  for (const x of s.units) if (x.order?.kind === 'unit' && x.order.id === o.id) x.order = { ...x.order, id: u.id };
+  return { ok: true, unit: u, msg: `${gs.map((g) => g.name).join('·')} — 두 부대를 하나로 합쳤습니다 (${fmtTroops(n)})` };
+}
 export const commandCap = (s, gids) => {
   const gs = gensOf(s, gids);
   const caps = gs.map((g) => 5000 + g.lead * 500).sort((a, b) => b - a);
@@ -1514,7 +1530,7 @@ export function stepDay(s, grid) {
   heldAtNearest(s, grid);
   updateSeen(s, grid);
   for (const c of s.castles) c.troops = Math.max(0, Math.round(c.troops));
-  rogueDay(s);
+  rogueDay(s); bandDay(s);
   finalDay(s);
 }
 
@@ -1695,6 +1711,7 @@ export function checkRulers(s) {
       continue;
     }
     const old = gens.find((g) => g.ruler);
+    if (s.rogue?.band && n.id === s.playerId && old.status === 'prisoner' && !gens.some((g) => g.status === 'active')) continue; // 내 장수단이 모두 사로잡혀도 곧 빠져나오니 나라가 바로 무너지지는 않음
     old.ruler = false;
     old.exRuler = true;
     old.exOf = n.id; old.exAt = s.logN || 0;

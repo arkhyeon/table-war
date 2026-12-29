@@ -54,7 +54,10 @@ const STOCK = {
   steppe: ['steppe', 'jurchen', 'tibet'],
 };
 const STOCK_OF = Object.fromEntries(Object.entries(STOCK).flatMap(([k, v]) => v.map((p) => [p, k])));
-export const stockOf = (g) => STOCK_OF[g.pool || String(g.id || '').split(':')[0]] || 'east';
+const stock = (g) => STOCK_OF[g.pool || String(g.id || '').split(':')[0]] || 'east';
+// 얼굴 본: 내 장수단(game/band.js)은 이름과 얼굴을 따로 고르므로, 그림은 모두 이 본으로 그림
+export const faceOf = (g) => (g?.face ? { id: g.id, name: g.face.n, pool: g.face.p, war: g.face.w, intel: g.face.i } : g);
+export const stockOf = (g) => stock(faceOf(g));
 const LOOKS = {
   euro: { skins: ['#f6dcc6', '#f0cfb2', '#e9c4a4', '#dfb592'], hair: ['#3b2a1e', '#6b4a2b', '#a87b4a', '#d6b46a', '#8a3b1e', '#1d1712'], helm: ['#8c8f96', '#6d7179', '#a3a7ad'], cloth: ['#2b4c7e', '#7a1f1f', '#3d5a3a', '#5a3d6b', '#6b5a2a'] },
   mideast: { skins: ['#d9aa7e', '#cf9c6e', '#c48f62', '#b98457'], hair: ['#120e0a', '#1d1712', '#2b1e14'], turban: ['#f2efe6', '#2e6b4f', '#7a1f1f', '#e0c068', '#2b4c7e'] },
@@ -65,8 +68,8 @@ const LOOKS = {
 };
 
 const WOMEN = /여왕|여제|축융|초선|손상향|히미코|잔 다르크|이사벨|엘리자베스|안나 콤네나|라크슈미|마르그레테|카히나|쯩 자매|측천무후|클레오파트라|예카테리나|테레지아/;
-const woman = (n) => WOMEN.test(n || '');
-export function lookOf(g) { const L = rawLook(g); return woman(g.name) ? { ...L, female: true, beard: 'none', brow: 'thin' } : L.age === 'young' ? { ...L, beard: 'none' } : L; }
+export const woman = (n) => WOMEN.test(n || '');
+export function lookOf(g0) { const g = faceOf(g0), L = rawLook(g); return woman(g.name) ? { ...L, female: true, beard: 'none', brow: 'thin' } : L.age === 'young' ? { ...L, beard: 'none' } : L; }
 function rawLook(g) {
   const h = (k) => hashStr(g.name, k);
   const military = g.war >= g.intel || g.war >= 70;
@@ -289,12 +292,13 @@ const face = (g, ring, px) => {
   if (!wait.has(key)) wait.set(key, { g, ring, px }); if (!busy) busy = setTimeout(pump, 0); return null;
 };
 function frame(ring) { let cv = blank.get(ring); if (!cv) { cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'); c.beginPath(); c.arc(32, 32, 29, 0, TAU); c.fillStyle = '#3a2d20'; c.fill(); c.lineWidth = 4; c.strokeStyle = ring; c.stroke(); blank.set(ring, cv); } return cv; }
-export const portraitCanvas = (g, ring = '#fff', px = 128) => face(g, ring, px) || frame(ring);
+export const portraitCanvas = (g, ring = '#fff', px = 128) => face(faceOf(g), ring, px) || frame(ring);
 // 화면 그림(<img>)용 이름표. 실제 그림은 gl/paint.js가 portraitImage로 받아 감
-export function portraitURL(g, ring = '#fff', big = false) { const s = `face:${g.name}|${g.pool || ''}|${ring || '#fff'}|${big ? 360 : 128}`; if (!who.has(s)) who.set(s, { g: { name: g.name, id: g.id, pool: g.pool, war: g.war, intel: g.intel }, ring: ring || '#fff', px: big ? 360 : 128 }); return s; }
+export function portraitURL(g0, ring = '#fff', big = false) { const g = faceOf(g0), s = `face:${g.name}|${g.pool || ''}|${ring || '#fff'}|${big ? 360 : 128}`; if (!who.has(s)) who.set(s, { g: { name: g.name, id: g.id, pool: g.pool, war: g.war, intel: g.intel }, ring: ring || '#fff', px: big ? 360 : 128 }); return s; }
 export const portraitImage = (s) => { const j = who.get(s); return j ? face(j.g, j.ring, j.px) : null; };
 // 말 탄 장수의 머리: 얼굴만 그린 다음 둥근 통에 감은 것처럼 돌려 비스듬히 앞(오른쪽)을 보게 함. 화폭 248칸 = px
-export function headCut(g, px = 420) {
+export function headCut(g0, px = 420) {
+  const g = faceOf(g0);
   const P = Math.round(px * 1.25), F = document.createElement('canvas'); F.width = F.height = P; const f = F.getContext('2d', { willReadFrequently: true }); drawPortrait(f, P / 2, P / 2, P / 2, g, '#fff', true);
   const A = f.getImageData(0, 0, P, P).data, out = document.createElement('canvas'); out.width = out.height = px; const c = out.getContext('2d'), D = c.createImageData(px, px), B = D.data, u = 248 / px, R = 45, K0 = 0.33;
   for (let j = 0; j < px; j++) {

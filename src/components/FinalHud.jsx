@@ -12,7 +12,7 @@ export default function FinalHud({ game, Modal, open, setOpen, onFocus, onAssaul
   const list = (ids) => ids.slice().sort((a, b) => (b === f.head) - (a === f.head) || powerOf(game, b) - powerOf(game, a)).map((id) => <span key={id}><i className="chip" style={{ background: game.nations[id].color }} /><b>{id === f.head ? '👑 ' : ''}{game.nations[id].name}</b>{f.front?.includes(id) && <em>⚔️ 함께 침</em>}<small>{own(id)}도시 · {fmtTroops(powerOf(game, id))}</small></span>);
   return (
     <>
-      <div className="rg-hud">
+      <div className={'rg-hud' + (game.rogue ? ' two' : '')}>
         <button className="rg-pill fin-pill" onClick={() => setOpen(true)} aria-label={fixJosa(`${name} 자세히`)}>
           <span className="bad">⚔️ {war ? <>{word} <b>{left}</b>순 남음</> : <><b>{wait}</b>순 뒤 {word}</>}</span>
           <span>👑 <b>{cap.name}</b></span>

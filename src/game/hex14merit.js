@@ -12,6 +12,8 @@ import { hasPolicy } from './hex14policy.js';
 import { bl } from './hex14build.js';
 import { rm } from './hex14mod.js';
 import { bondCredit, tidyItems } from './hex14items.js';
+import { BAND_STEPS, STAT_NAME } from './band.js';
+import { growMan } from './hex14band.js';
 
 // 이만큼 공적이 쌓일 때마다 하나 (적 병사 1명 = 공적 1, 내정 담당 1순 = 약 600~1,400: 그 일에 쓰는 능력이 높을수록 빨라 한꺼번에 몰리지 않음)
 export const MERIT_STEPS = [15000, 50000, 150000, 400000, 1000000];
@@ -19,7 +21,8 @@ export const jobMerit = (g, role) => 500 + Math.round((role === 'draft' ? g.lead
 const ALL = Object.keys(T14);
 const TIER = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ'];
 export const traitName = ([k, t]) => `${k}${TIER[t] || ''}`;
-export const nextMerit = (g) => MERIT_STEPS[g.meritLv || 0] ?? null;
+export const stepsOf = (g) => (g.band ? BAND_STEPS : MERIT_STEPS); // 내 장수단은 판을 넘어 쌓이는 만큼 문턱이 훨씬 높음 (band.js)
+export const nextMerit = (g) => stepsOf(g)[g.meritLv || 0] ?? null;
 
 // 지도에 맞는 특성 무게 (게임을 만들 때 한 번)
 export function mapTraitWeights(s, grid) {
@@ -103,12 +106,13 @@ export function meritOptions(s, g, rng) {
 function grant(s, g) {
   const rng = makeRng(`merit:${s.seed}:${g.id}:${g.meritLv}`);
   g.traits = g.traits || [];
+  if (g.band) { const add = growMan(s, g); log(s, `🌟 ${g.name}이(가) 한 단계 자랐습니다 — ${Object.entries(add).map(([k, v]) => `${STAT_NAME[k]} +${v}`).join(' · ')} (판이 끝나도 남음)`, 'info', [g.nation]); }
   const opts = meritOptions(s, g, rng);
   if (!opts.length) return;
   if (!s.spectator && g.nation === s.playerId && !s.handGens) { learn(s, g, opts); return; }
   if (!s.spectator && g.nation === s.playerId) {
     s.traitOffers = [...(s.traitOffers || []), { gid: g.id, opts, lv: g.meritLv, turn: s.turn }];
-    log(s, `✨ ${g.name}이(가) 공적 ${MERIT_STEPS[g.meritLv - 1] / 10000}만을 넘어 새 특성을 고를 수 있습니다 (할 일 목록)`, 'info', [g.nation]);
+    log(s, `✨ ${g.name}이(가) 공적 ${stepsOf(g)[g.meritLv - 1] / 10000}만을 넘어 새 특성을 고를 수 있습니다 (할 일 목록)`, 'info', [g.nation]);
     return;
   }
   autoPick(g, opts);

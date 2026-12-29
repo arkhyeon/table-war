@@ -10,6 +10,7 @@ import { powerOf, pactOf, makePact } from './hex14gov.js';
 import { lordOf, vassalsOf, makeVassal } from './hex14vassal.js';
 import { bossAsk, bossTurn, bossWon } from './hex14boss.js';
 import { fmtTroops } from './format.js';
+import { uniNeed } from './hex14rogue.js';
 
 export const FINAL_CALL = 2, FINAL_LEN = 18, FINAL_REST = 12;
 const FROM = 18, BIG = 0.55; // FROM: 이 순부터 올 수 있음 · BIG: 우리 힘의 이만큼을 넘는 나라는 약조가 있어도 맞섬
@@ -126,16 +127,17 @@ export function finalState(s) {
 }
 export function finalReady(s) {
   const f = finalState(s); if (!f) return false; const { all, n, solo, r, times } = f;
+  if (s.rogue) return n >= s.rogue.goal && r >= uniNeed(s) && !(s.rogue.cur && !s.rogue.cur.calm); // 난세 마지막 단계 (고비를 치르는 동안에는 기다림)
   return (n >= all * 0.5 && r >= 1.05) || (n >= all * 0.36 && r >= 1.2) || (s.turn >= LEAD.turn && solo >= all * LEAD.city && times >= LEAD.times && r >= LEAD.rest);
 }
 
 export function finalTurn(s, grid) {
   if (s.final?.boss && lordOf(s, s.playerId) !== null) { s.bossRest = s.turn + 18; s.final = null; tell(s, '🕊️ 연합이 흩어짐', '맹주인 우리가 남의 속국이 되자, 함께하던 나라들이 저마다 갈라졌습니다.'); return; }
-  if (s.rogue || s.spectator || s.tutGame || s.over || (s.keepPlaying && !s.keepPlaying.boss) || s.opts?.finalWar === false || !s.nations[s.playerId]?.alive || lordOf(s, s.playerId) !== null) { s.final = null; return; }
+  if ((s.rogue && !s.rogue.unify) || s.spectator || s.tutGame || s.over || (s.keepPlaying && !s.keepPlaying.boss) || s.opts?.finalWar === false || !s.nations[s.playerId]?.alive || lordOf(s, s.playerId) !== null) { s.final = null; return; }
   const f = s.final, me = s.nations[s.playerId];
   if (f?.boss) return bossTurn(s, grid);
   if (!f) {
-    if (s.turn < FROM || s.turn < (s.finalRest || 0) || !finalReady(s)) return bossAsk(s, grid);
+    if (s.turn < FROM || s.turn < (s.finalRest || 0) || !finalReady(s)) return s.rogue ? undefined : bossAsk(s, grid);
     const rest = others(s), pals = rest.filter((n) => friend(s, n.id)), foes = rest.filter((n) => !pals.includes(n)); if (!foes.length) return;
     const free = foes.filter((n) => lordOf(s, n.id) === null), H = pickHead(s, grid, (free.length ? free : foes).map((n) => n.id)); if (!H) return; const head = s.nations[H.id], cap = H.c;
     s.league = null; s.final = { stage: 'call', head: head.id, cap: cap.id, hq: H.hq, n0: bloc(s).reduce((a, id) => a + own(s, id), 0), ids: foes.map((n) => n.id), at: s.turn + FINAL_CALL, until: s.turn + FINAL_CALL + FINAL_LEN };

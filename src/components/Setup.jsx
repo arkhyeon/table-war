@@ -20,7 +20,8 @@ import { fmtYear } from '../game/weather.js';
 import { createGame } from '../game/setup.js';
 import { createHex14 } from '../game/hex14.js';
 import { CIVS } from '../game/civs.js';
-import { loadHistory, loadSlot, lastSlot, ROGUE, SLOT_COUNT } from '../storage.js';
+import { loadHistory, loadSlot, lastSlot, loadBand, ROGUE, SLOT_COUNT } from '../storage.js';
+import { runEnd } from '../game/hex14rogue.js';
 import { ACHIEVEMENTS, loadAchievements, loadMeta } from '../game/achievements.js';
 import { CardIcon } from './RogueHud.jsx';
 import { tourSeen } from './HexTour.jsx';
@@ -51,6 +52,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   const achieved = useMemo(loadAchievements, []), meta = useMemo(loadMeta, []);
   const played = tourSeen() || !!hasSave || cloudHas || meta.runs > 0 || Object.keys(achieved).length > 0; // 한 판이라도 해 봤으면 튜토리얼은 맨 아래 작은 단추로
   const last = useMemo(lastSlot, [box]); // eslint-disable-line react-hooks/exhaustive-deps -- 가장 최근에 하던 판 (불러오기 창에서 지웠을 수 있어 닫을 때 다시 봄)
+  const band = useMemo(loadBand, [view]); // 내 장수단
   const run = useMemo(() => { const d = last?.k === ROGUE ? last.d : loadSlot(ROGUE); return d?.state && !d.state.over ? d : null; }, [last]); // 하던 난세 도전
   const baseScn = SCENARIOS.find((s) => s.id === scnId);
   const scn = scope === 'world' && canWorld(baseScn) ? worldVariant(baseScn) : baseScn;
@@ -158,7 +160,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
             {error && <p className="home-err">{error}</p>}
             {last && <button className="primary home-btn home-go" onClick={() => open(last.d, OLD)}><span><b>이어하기</b><small>{li.title}</small><small>{li.sub}</small></span><i>▶</i></button>}
             {!played && <button className="primary home-btn home-go" onClick={startTutorial}><span><b>🎓 처음이라면 튜토리얼부터</b><small>조조로 3분 동안 직접 눌러 보며 배워요</small></span><i>▶</i></button>}
-            <button className="home-btn rg" onClick={() => go('rogue')}><em>🎲</em><span><b>난세 도전{meta.runs || run ? null : <u>새 모드</u>}</b><small>{run ? `하던 도전 ${Math.min(run.state.turn, 48)}/48순 · 새 도전도 여기서` : meta.runs ? `48순 짧은 판 · 명성 ${meta.fame} · 승리 ${meta.wins}번` : '48순 짧은 판 · 판마다 다른 대륙'}</small></span><i>›</i></button>
+            <button className="home-btn rg" onClick={() => go('rogue')}><em>🎲</em><span><b>난세 도전{meta.runs || run ? null : <u>새 모드</u>}</b><small>{run ? `하던 도전 ${Math.min(run.state.turn, runEnd(run.state))}/${runEnd(run.state)}순 · 새 도전도 여기서` : band?.chest ? '아직 안 연 보물 상자가 있어요' : band?.men?.length ? `내 장수단 ${band.men.length}명과 함께 · 승리 ${meta.wins}번` : '내 장수단을 만들어 데리고 다니는 짧은 판'}</small></span><i>›</i></button>
             <button className="home-btn" onClick={() => go('new')}><em>🗺️</em><span><b>새 게임</b><small>삼국지·세계사 — 나라를 골라 통일까지</small></span><i>›</i></button>
             <div className="home-tiles">
               {(hasSave || cloudHas) && <button onClick={() => setBox('saves')}><em>📂</em>불러오기</button>}

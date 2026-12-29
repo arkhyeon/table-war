@@ -5,6 +5,7 @@ import { manParts, armyPart, reedPart, NECK, NEAR_ARM, FAR_ARM, UP, LOW } from '
 import { reliefJobs, flatRelief } from './relief.js';
 import { limb, drawLimb, drawCloth, flat, gridI, uvAt, VS8 } from './bend.js';
 import { color } from './css.js';
+import { faceOf } from '../game/portrait.js';
 
 const D = Math.PI / 180;
 const cl = (t, a = 0, b = 1) => Math.max(a, Math.min(b, t)), mix = (a, b, t) => a + (b - a) * t, ss = (a, b, x) => { const t = cl((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -17,8 +18,8 @@ const SHEET = 2048, PAD = 9;
 const shadow = { id: 'shadow', box: [-80, -14, 80, 14], q: 0.3, draw: (c) => { c.scale(1, 0.175); const g = c.createRadialGradient(0, 0, 0, 0, 0, 80); g.addColorStop(0, 'rgba(8,5,5,.62)'); g.addColorStop(0.55, 'rgba(8,5,5,.42)'); g.addColorStop(1, 'rgba(8,5,5,0)'); c.fillStyle = g; c.fillRect(-80, -80, 160, 160); } };
 // who: [{gen, hex, wp, nat}], q: 한 단위에 몇 픽셀, gr: 풀빛. 자리부터 잡아 돌려주고 그림은 step(ms)을 여러 번 불러 조금씩 구움 (다 구우면 true)
 export function riderSheet(g, key, who, q, gr = [110, 100, 66]) {
-  const all = [], coat = who.map((w) => coatOf(w.gen.name)); if (coat[0] === coat[1]) { const k = /여포/.test(who[0].gen.name) ? 1 : /여포/.test(who[1].gen.name) || knownHorse(who[0].gen.name) == null ? 0 : 1; coat[k] = { red: 'bay', bay: 'grey', chest: 'black', black: 'chest', white: 'grey', grey: 'bay', dun: 'black' }[coat[k]]; } // 두 말의 털빛이 같으면 한쪽을 바꿔 헷갈리지 않게
-  who.forEach((w, i) => { const dye = color(w.hex).slice(0, 3), seed = hash(w.gen.name); for (const p of [...horseParts(COAT[coat[i]], dye, seed % 97), ...manParts(w.gen, dye, w.wp), armyPart(dye, w.nat, seed % 89 + 1), ...(i ? [] : [shadow, reedPart(gr)])]) all.push({ ...p, who: i, s: q * (p.q || 1), pad: PAD }); });
+  const all = [], nm = who.map((w) => faceOf(w.gen).name), coat = nm.map(coatOf); if (coat[0] === coat[1]) { const k = /여포/.test(nm[0]) ? 1 : /여포/.test(nm[1]) || knownHorse(nm[0]) == null ? 0 : 1; coat[k] = { red: 'bay', bay: 'grey', chest: 'black', black: 'chest', white: 'grey', grey: 'bay', dun: 'black' }[coat[k]]; } // 두 말의 털빛이 같으면 한쪽을 바꿔 헷갈리지 않게
+  who.forEach((w, i) => { const dye = color(w.hex).slice(0, 3), seed = hash(nm[i]); for (const p of [...horseParts(COAT[coat[i]], dye, seed % 97), ...manParts(w.gen, dye, w.wp), armyPart(dye, w.nat, seed % 89 + 1), ...(i ? [] : [shadow, reedPart(gr)])]) all.push({ ...p, who: i, s: q * (p.q || 1), pad: PAD }); });
   const pack = (k) => { let x = 0, y = 0, rh = 0; for (const p of [...all].sort((a, b) => (b.box[3] - b.box[1]) * b.s - (a.box[3] - a.box[1]) * a.s)) { p.w = Math.ceil((p.box[2] - p.box[0]) * p.s * k) + PAD * 2; p.h = Math.ceil((p.box[3] - p.box[1]) * p.s * k) + PAD * 2; if (x + p.w > SHEET) { x = 0; y += rh; rh = 0; } p.x = x; p.y = y; x += p.w; rh = Math.max(rh, p.h); } return y + rh; };
   let k = 1, H = pack(1); while (H > SHEET && k > 0.4) { k *= 0.96; H = pack(k); } H = Math.min(SHEET, Math.ceil(H / 8) * 8); for (const p of all) p.s *= k;
   const out = who.map(() => ({}));

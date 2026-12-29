@@ -9,7 +9,7 @@ import { reach, foeDistances, pathDays, BANDS, TOWER_R } from '../game/hex14reac
 import { bakeTerrain, bakeOwners, seaColor, washTiles, gridLines, gridAll, outline } from '../gl/terrain.js';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { inLeague } from '../game/hex14league.js';
-import { answerOffer, answerAll, nextMerit, traitName, offerOpts, MERIT_STEPS } from '../game/hex14merit.js';
+import { answerOffer, answerAll, nextMerit, traitName, offerOpts, stepsOf } from '../game/hex14merit.js';
 import { uiConfirm, uiAlert } from '../dialog.js';
 import SaveSlots from './SaveSlots.jsx';
 import Result from './Result.jsx';
@@ -1139,7 +1139,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   if (!aliveRef.current) aliveRef.current = game.nations.map((n) => n.alive);
   // 첫 장면: 나라 이름과 목표
   useEffect(() => {
-    if (game.turn === 1 && game.day === 0 && !game.tutorial && !game.spectator && !game.over) startFx(game.nations[pid].name, game.rogue ? `난세 ${game.rogue.lv}단계 · 48순 뒤 성 ${game.rogue.goal}곳` : game.opts?.finalWar !== false && game.castles.filter((c) => c.owner === pid && c.kind !== 'pass').length < bossNeed(game) ? `도시 ${bossNeed(game)}곳을 모아 맹주가 되어라` : '천하를 하나로'); // 작은 나라에게는 첫 목표를
+    if (game.turn === 1 && game.day === 0 && !game.tutorial && !game.spectator && !game.over) startFx(game.nations[pid].name, game.rogue ? (game.rogue.unify ? `난세 마지막 단계 · ${runEnd(game)}순 안에 천하통일` : `난세 ${game.rogue.lv}단계 · ${runEnd(game)}순 뒤 성 ${game.rogue.goal}곳`) : game.opts?.finalWar !== false && game.castles.filter((c) => c.owner === pid && c.kind !== 'pass').length < bossNeed(game) ? `도시 ${bossNeed(game)}곳을 모아 맹주가 되어라` : '천하를 하나로'); // 작은 나라에게는 첫 목표를
     return () => { clearFx(); resetMelee(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // 난세 도전의 고비: 큰 글씨가 지나간 뒤 설명 창
@@ -1690,7 +1690,7 @@ ${what}
     const idle = idleUnits(g, grid, pid), ldOf = (u) => gensOf(g, u.gens)[0]?.name || '부대', used = new Set();
     // 쉬는 부대에게 바로 치라고 하는 버튼
     const hitAct = (u, q) => ({ label: '치기', primary: true, tip: '이 부대에 바로 치라고 명령합니다', fn: () => act((s) => { const x = s.units.find((y) => y.id === u.id), r = x ? orderNew(s, grid, x, q.kind, q.x.id) : { ok: false, msg: '부대가 없습니다.' }; return r.ok ? { ok: true, msg: orderText(s, x, q.kind, q.x.id) } : r; }) });
-    if (g.final) { const f = g.final, c = g.castles[f.cap]; out.push({ id: 'final', sev: 'tip', icon: '⚔️', title: ((w) => (f.stage === 'war' ? `${w} — ${Math.max(0, f.until - g.turn)}순 남음` : `${w} ${Math.max(0, f.at - g.turn)}순 전`))(f.boss ? `${g.nations[f.head].name} ${f.even ? '결전' : '토벌'}` : '천하 결전'), sub: fixJosa(f.boss ? `${f.hq ? '적의 본진' : '적의 도읍'} ${c.name}을(를) 빼앗으면 천하의 주인` : `맹주의 도읍 ${c.name}을(를) 빼앗으면 천하통일`), go: () => pingTile(c.tile), act: { label: '보기', fn: () => setHudOpen(true) } }); }
+    if (g.final) { const f = g.final, c = g.castles[f.cap]; out.push({ id: 'final', sev: 'tip', icon: '⚔️', title: ((w) => (f.stage === 'war' ? `${w} — ${Math.max(0, f.until - g.turn)}순 남음` : `${w} ${Math.max(0, f.at - g.turn)}순 전`))(f.boss ? `${g.nations[f.head].name} ${f.even ? '결전' : '토벌'}` : '천하 결전'), sub: fixJosa(f.boss ? `${f.hq ? '적의 본진' : '적의 도읍'} ${c.name}을(를) 빼앗으면 천하의 주인` : `맹주의 도읍 ${c.name}을(를) 빼앗으면 천하통일`), go: () => pingTile(c.tile), act: { label: '보기', fn: () => setHudOpen(g.rogue ? 'fin' : true) } }); }
     if (earlyOk(g)) out.push({ id: 'early', sev: 'tip', icon: '⏳', title: '결전을 앞당길 수 있어요', sub: `목표 ${g.rogue.goal}곳을 채웠으니 여덟 순만 버티면 바로 승리`, act: { label: '보기', fn: () => setHudOpen(true) } });
     if (g.affair) out.push({ id: 'affair', sev: 'todo', icon: AFFAIRS[g.affair.id].icon, title: `사건: ${AFFAIRS[g.affair.id].name}`, sub: '이번 순이 끝나기 전에 골라 주세요', go: () => setAffairOpen(true) });
     // 위급: 내 성을 노리는 적
@@ -2696,8 +2696,8 @@ ${what}
               </div>
             );
           })()}
-          {game.rogue && !game.over && <RogueHud game={game} grid={grid} Modal={CModal} open={hudOpen} setOpen={setHudOpen} onCards={() => setCardOpen(true)} onFocus={pingTile} onEarly={() => act((s) => callLast(s, grid))} />}
-          {game.final && !game.over && <FinalHud game={game} Modal={CModal} open={hudOpen} setOpen={setHudOpen} onFocus={pingTile} onAssault={() => setAssaultOpen(true)} />}
+          {game.rogue && !game.over && <RogueHud game={game} grid={grid} Modal={CModal} open={hudOpen === true} setOpen={setHudOpen} onCards={() => setCardOpen(true)} onFocus={pingTile} onEarly={() => act((s) => callLast(s, grid))} />}
+          {game.final && !game.over && <FinalHud game={game} Modal={CModal} open={game.rogue ? hudOpen === 'fin' : !!hudOpen} setOpen={(v) => setHudOpen(v && game.rogue ? 'fin' : v)} onFocus={pingTile} onAssault={() => setAssaultOpen(true)} />}
           <Assault open={assaultOpen && !playing && !game.over} onClose={() => setAssaultOpen(false)} onGo={() => { setAssaultOpen(false); setSheet(false); }} game={game} grid={grid} act={act} />
           <div className={'h14-left' + (placeFort || sendFrom !== null || sendGen || founding || (selUnit && selUnit.nation === pid && !playing) ? ' below-hint' : '')}>
           {(() => {
@@ -2855,9 +2855,9 @@ ${what}
             const all = async () => { if (await uiConfirm(`밀린 특성 ${rest.length + 1}개를 모두 알아서 고를까요?\n가진 특성 올리기를 먼저, 없으면 등급이 높은 것을 익힙니다.`, { ok: '모두 맡기기' })) { act((s) => answerAll(s)); close(); } };
             const choose = (i) => { const x = opts[i]; if (x[2] || !full) done(i, null); else setOfferPick(i); };
             const more = (game.traitOffers || []).filter((x) => x.gid === o.gid).length - 1;
-            const step = MERIT_STEPS[(o.lv || 1) - 1];
+            const steps = stepsOf(gg), step = steps[(o.lv || 1) - 1];
             return (
-              <CModal open title={<>✨ {gg.name} — 새 특성 고르기<Help t={`공적(쓰러뜨린 적 병사 수·내정 담당 기간)이 ${MERIT_STEPS.map((v) => fmtTroops(v)).join('·')}에 이를 때마다 무작위 후보 3가지 중 하나를 고릅니다. 새 특성이나 가진 특성 한 단계 올리기가 섞여 나와요. 특성은 3개까지라, 가득 찼을 때 새 특성을 고르면 하나를 잊어야 합니다. 등급 Ⅰ→Ⅱ→Ⅲ으로 갈수록 효과가 커지고, 부대에서는 함께 간 장수 중 가장 높은 등급 하나가 적용돼요.`} /></>} onClose={close}>
+              <CModal open title={<>✨ {gg.name} — 새 특성 고르기<Help t={`${gg.band ? '내 장수단은 판을 넘어 공적이 쌓이고, 문턱을 넘을 때마다 능력치도 함께 자라 다음 판까지 남습니다. ' : ''}공적(쓰러뜨린 적 병사 수·내정 담당 기간)이 ${steps.slice(0, 5).map((v) => fmtTroops(v)).join('·')}에 이를 때마다 무작위 후보 3가지 중 하나를 고릅니다. 새 특성이나 가진 특성 한 단계 올리기가 섞여 나와요. 특성은 3개까지라, 가득 찼을 때 새 특성을 고르면 하나를 잊어야 합니다. 등급 Ⅰ→Ⅱ→Ⅲ으로 갈수록 효과가 커지고, 부대에서는 함께 간 장수 중 가장 높은 등급 하나가 적용돼요.`} /></>} onClose={close}>
                 <div className="offer-head"><Face g={gg} size={36} col={me.color} /><div><b>{gg.name}</b><small className="muted"> 공적 {fmtTroops(gg.merit || 0)}{step ? ` · ${fmtTroops(step)} 달성` : ''}{more > 0 ? ` · 남은 고르기 ${more}번` : ''}</small><div className="gen-line" style={{ marginTop: 2 }}><Traits g={gg} /></div></div></div>
                 {offerPick === null ? (
                   <>
