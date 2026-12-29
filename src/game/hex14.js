@@ -23,6 +23,7 @@ import { t14, castleGens, castleStats } from './hex14traits.js';
 import { rm } from './hex14mod.js';
 import { rogueTurn, rogueDay, cardDay, fixRogue } from './hex14rogue.js';
 import { bandDay } from './hex14band.js';
+import { siteDay } from './hex14sites.js';
 import { affairTurn } from './hex14affairs.js';
 import { marchDay } from './hex14march.js';
 import { roomyKeep } from './hex14odds.js';
@@ -866,7 +867,7 @@ export const commandCap = (s, gids) => {
   const mil = gs[0] && hasPolicy(s, gs[0].nation, 'military') ? 1.2 : 1; // 군비 확장: 지휘 한도 +20%
   return caps.length ? Math.round((caps[0] + caps.slice(1).reduce((a, c) => a + c * 0.5, 0)) * (mil + rm(s, gs[0].nation, 'cap'))) : 0;
 };
-export const speedOf = (s, u) => (gensOf(s, u.gens).some((g) => has(g, '기마')) ? 1.0 : 0.75) * (1 + t14(gensOf(s, u.gens), '신속')) * (1 + rm(s, u.nation, 'speed') + (hasPolicy(s, u.nation, 'post') ? 0.08 : 0)) * (u.siege ? 0.75 : 1) * (u.routed ? 1.2 : 1) * (u.dash > s.turn * DAYS + s.day ? 1.25 : 1) * (u.rush > s.turn * DAYS + s.day ? 2 : 1) * (u.gens.length === 1 && rm(s, u.nation, 'solo') ? 1.15 : 1) * (u.scout && u.troops <= SCOUT_LIGHT ? SCOUT_SPEED : 1) * (s.kmScale || 1); // 하루에 평지 0.75칸 (기마 1칸), 공성병기를 끌면 느림
+export const speedOf = (s, u) => (gensOf(s, u.gens).some((g) => has(g, '기마')) ? 1.0 : 0.75) * (1 + t14(gensOf(s, u.gens), '신속')) * (1 + rm(s, u.nation, 'speed') + (hasPolicy(s, u.nation, 'post') ? 0.08 : 0)) * (u.siege ? 0.75 : 1) * (u.routed ? 1.2 : 1) * (u.dash > s.turn * DAYS + s.day ? 1.25 : 1) * (u.rush > s.turn * DAYS + s.day ? 2 : 1) * (u.gens.length === 1 && rm(s, u.nation, 'solo') ? 1.15 : 1) * ((u.scout || u.siteBack) && u.troops <= SCOUT_LIGHT ? SCOUT_SPEED : 1) * (s.kmScale || 1); // 하루에 평지 0.75칸 (기마 1칸), 공성병기를 끌면 느림
 // 칸 하나를 지나는 데 드는 이동력. 날씨는 화면에 보이는 대로: 눈이 쌓인 만큼 최대 +45%, 젖은 만큼 최대 +18%, 불어난 강은 건너기 더 힘들고 꽁꽁 언 강은 그냥 건넘
 export const moveCost = (grid, from, to, s, u) => {
   if (grid.sea?.[to]) return u && (u.ships >= 3 || hasPolicy(s, u.nation, 'navy')) ? 1 / 1.25 : 1; // 바다는 평지만큼 (큰 선단·수군 육성은 빠름)
@@ -1033,7 +1034,7 @@ export function order(s, grid, u, kind, id) {
 }
 // 새 명령은 대기 중인 경유지를 지움
 export function orderNew(s, grid, u, kind, id) {
-  u.queue = []; delete u.scout; // 손수 명령하면 자동 정찰은 끝
+  u.queue = []; delete u.scout; delete u.siteBack; // 손수 명령하면 자동 정찰·기연 다녀오기는 끝
   return order(s, grid, u, kind, id);
 }
 
@@ -1530,7 +1531,7 @@ export function stepDay(s, grid) {
   heldAtNearest(s, grid);
   updateSeen(s, grid);
   for (const c of s.castles) c.troops = Math.max(0, Math.round(c.troops));
-  rogueDay(s); bandDay(s);
+  rogueDay(s); bandDay(s); siteDay(s, grid);
   finalDay(s);
 }
 

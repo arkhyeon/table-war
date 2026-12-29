@@ -6,6 +6,7 @@ import { createHex14, buildGrid, updateSeen } from './hex14.js';
 import { powerOf } from './hex14gov.js';
 import { setupRogue, goalOf, UNI_CITY } from './hex14rogue.js';
 import { lineUp } from './hex14extra.js';
+import { placeSites } from './hex14sites.js';
 
 export const ROGUE_DETAIL = 'coarse', ROGUE_NATIONS = 6;
 export const FOG_GOAL = 2; // 안개 판은 목표 성이 2곳 적음 (자동으로 60판씩 돌려 보니 이만큼 줄여야 모두 공개와 승률이 비슷함)
@@ -43,7 +44,8 @@ function scouted(s, grid) {
 }
 
 export function startRogue({ seed, scn, world }, pid, { lv, origin, pool, fog = false, band = null }) {
-  const s = setupRogue(createHex14(world, createGame(world, scn, seed, pid, optsOf(lv, fog))), { lv, origin, pool, band });
-  if (fog) { if (!s.rogue.unify) s.rogue.goal = Math.max(3, s.rogue.goal - FOG_GOAL); scouted(s, buildGrid(world)); } // 천하통일 판은 길어서 안개를 걷을 틈이 넉넉함
+  const s = setupRogue(createHex14(world, createGame(world, scn, seed, pid, optsOf(lv, fog))), { lv, origin, pool, band }), grid = buildGrid(world);
+  placeSites(s, grid); // 기연 여덟 곳
+  if (fog) { if (!s.rogue.unify) s.rogue.goal = Math.max(3, s.rogue.goal - FOG_GOAL); scouted(s, grid); } // 천하통일 판은 길어서 안개를 걷을 틈이 넉넉함
   return s;
 }

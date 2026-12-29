@@ -14,6 +14,7 @@ import { fmtTroops } from './format.js';
 import { DIFFICULTY } from './rules.js';
 import { RATES } from './band.js';
 import { joinBand, meetBoss } from './hex14band.js';
+import { siteMods } from './hex14sites.js';
 
 export const RUN = 48, CARD_EVERY = 6, CRISIS_AT = [10, 20, 30, 40], LEVELS = 5, LAST_LEN = 8;
 // 마지막 단계는 천하통일: 순을 채우는 대신, 성 UNI_CITY만큼(과 남은 나라들 힘의 UNI_POW배)을 모으면 온 천하와의 결전(hex14final.js)이 오고 맹주의 도읍을 빼앗으면 끝. 고비는 끝날 때까지 열 순마다
@@ -129,6 +130,7 @@ export function refresh(s) {
   add(ORIGINS[r.origin]?.m);
   for (const [id, n] of Object.entries(r.cards)) { const c = CARDS[id]; if (c && (!c.when || c.when(s))) add(c.m, n); }
   for (const k in SCHOOLS) { const n = schoolN(r, k); for (const [need, , , fx] of SCHOOLS[k].sets) if (n >= need) add(fx); }
+  for (const fx of siteMods(s)) add(fx); // 찾은 기연의 힘
   m.eat = Math.max(-0.7, m.eat || 0); m.draft = Math.max(-0.5, m.draft || 0);
   r.m = m;
 }
@@ -150,7 +152,7 @@ function tigers(s) {
   if (s.rogue) s.rogue.got = `${a.name}과(와) ${b.name}이(가) 서로 칼을 겨눕니다`;
 }
 // 내응: 우리 성에서 가장 가까운 적의 성(도읍·관문 빼고)이 성문을 엶. 안에 있던 장수는 제 나라로 돌아감
-function defect(s, grid) {
+export function defect(s, grid) {
   const my = mine(s), d = (c) => (grid ? Math.min(...my.map((m) => grid.dist(m.tile, c.tile))) : c.troops);
   const c = s.castles.filter((x) => x.owner !== null && x.owner !== s.playerId && enemy(s, s.playerId, x.owner) && !s.nations[x.owner]?.outlaw && !x.capital && x.kind !== 'pass').map((x) => [d(x), x]).sort((a, b) => a[0] - b[0])[0]?.[1];
   if (!c) { s.nations[s.playerId].gold += 60000; s.rogue.got = '열어 줄 성이 없어 금 6만을 대신 받았습니다'; return; }
@@ -189,7 +191,7 @@ function roll(s, not = [], best = 1) {
   while (out.length < k && (take((c) => out.filter((q) => CARDS[q].sch === c.sch).length < 2) || take(() => true)));
   return rng.shuffle(out);
 }
-const offer = (s, why, best) => { const o = roll(s, [], best); if (o.length) s.rogue.offers.push({ why, opts: o, best }); };
+export const offer = (s, why, best) => { const o = roll(s, [], best); if (o.length) s.rogue.offers.push({ why, opts: o, best }); };
 export function rerollCard(s) {
   const r = s.rogue, o = r.offers[0];
   if (!o || r.reroll <= 0) return { ok: false, msg: '다시 뽑을 수 없습니다.' };
@@ -256,7 +258,8 @@ export const levelInfo = (lv) => {
     ['🎁', '이기면', `상자에서 카드마다 장수 ${chance(0)} · 보물 ${chance(1)} · 점수 ×${1 + 0.25 * (lv - 1)}`],
   ];
 };
-export const nextCrisis = (s) => { const r = s.rogue; return r.ci < r.plan.length ? { id: r.plan[r.ci], in: (r.ci + 1) * 10 - s.turn, ...CRISES[r.plan[r.ci]] } : null; };
+// 치첸이트사의 달력으로 피해 가는 고비(r.skip: 차례 번호)는 빼고
+export const nextCrisis = (s) => { const r = s.rogue; let i = r.ci; while (r.skip?.includes(i)) i++; return i < r.plan.length ? { i, id: r.plan[i], in: (i + 1) * 10 - s.turn, ...CRISES[r.plan[i]] } : null; };
 
 // 우리 성을 노리는 무리 하나: 성에서 5~10칸 떨어진 땅에서 일어남
 function raid(s, grid, rng, near, troops, o) {
@@ -368,7 +371,11 @@ export function rogueTurn(s, grid) {
   refresh(s);
   // 고비의 순이 다 참
   if (r.cur && s.turn >= r.cur.until) { const C = CRISES[r.cur.id]; log(s, `✅ 고비 「${C.name}」을(를) 넘겼습니다.${endCrisis(s)}`, 'info', [pid]); }
-  if (r.ci < r.plan.length && s.turn === (r.ci + 1) * 10) { if (s.final) r.ci += 1; else startCrisis(s, grid, r.plan[r.ci]); } // 천하 결전 중에는 고비가 겹치지 않음
+  if (r.ci < r.plan.length && s.turn === (r.ci + 1) * 10) {
+    if (s.final) r.ci += 1; // 천하 결전 중에는 고비가 겹치지 않음
+    else if (r.skip?.includes(r.ci)) { const C = CRISES[r.plan[r.ci]]; r.ci += 1; r.clear += 1; tell(s, `🗓️ 고비 「${C.name}」을(를) 피해 감`, '치첸이트사의 달력이 일러 준 날에 미리 대비해, 아무 일 없이 지나갔습니다.', { site: 'chichen' }, 'info'); }
+    else startCrisis(s, grid, r.plan[r.ci]);
+  }
   // 연합·총공격 중인 나라는 계속 우리를 노림 (정전을 맺으면 빠짐)
   for (const id of r.cur?.foes || []) { const n = s.nations[id]; if (n.alive && !pactOf(s, id, pid)) { n.strat = 'coalition'; n.focus = pid; } }
   if (s.turn > 1 && (s.turn - 1) % CARD_EVERY === 0 && s.turn < runEnd(s)) offer(s, `${s.turn}순 천명`);

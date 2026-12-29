@@ -1024,6 +1024,21 @@ body:has(.cp-bg) .rg-hud .rg-card, body:has(.cp-bg) .h14-todo { display: none; }
 .ev-face small { font-size: 13px; font-weight: 700; color: #fff0d0; text-shadow: 0 1px 2px #000; }
 .event-card h3 { margin: 0 0 6px; font-size: 21px; }
 .ev-kind { font-size: 13px; font-weight: 700; color: #ff9d86; }
+/* 기연: 그림엽서 카드와 지도에서 눌렀을 때의 창 */
+.ev-kind.gold { color: #ffd66e; }
+.ev-post { display: block; width: calc(100% + 8px); height: auto; margin: 0 -4px 10px; border-radius: 8px; }
+.ev-at { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+.ev-say { font-size: 14px; line-height: 1.55; color: #d8ccb0; margin-bottom: 8px; }
+.ev-got { padding: 9px 12px; border-radius: 9px; background: #ffd66e1c; color: #ffe9b8; font-weight: 700; font-size: 15px; }
+.site-card h3 { margin: 8px 0 4px; } .site-card h3 small { font-weight: 400; font-size: 13px; }
+.st-pic { display: block; width: 100%; height: auto; border-radius: 9px; }
+.st-say { font-size: 14px; line-height: 1.5; color: #d8ccb0; }
+.st-gift { display: flex; align-items: baseline; gap: 9px; margin: 8px 0; padding: 8px 12px; border-radius: 9px; background: #ffd66e1c; } .st-gift small { flex: none; font-size: 13px; color: #cfae66; } .st-gift b { color: #ffe9b8; font-size: 15px; }
+.st-gift.got { background: #6fd37f1f; } .st-gift.got b { color: #c9f0cd; } .st-gift.got small { color: #8fce98; }
+.st-go { width: 100%; min-height: 46px; } .st-go small { font-weight: 400; margin-left: 6px; } div.st-go { min-height: 0; padding: 4px 0; text-align: center; font-size: 14px; }
+.st-warn { margin-top: 6px; font-size: 13px; color: #ffb09c; }
+.rg-sites { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .rg-sites button { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 4px 4px 6px; min-width: 0; text-align: center; } .rg-sites img { width: 100%; height: auto; border-radius: 6px; } .rg-sites b { font-size: 13px; line-height: 1.25; } .rg-sites small { font-size: 12px; line-height: 1.25; color: var(--muted); font-weight: 400; } .rg-sites .got b { color: #9fdca6; }
+
 .event-card.crisis h3 { color: #ffcfb6; font-size: 24px; }
 .ev-tx { font-size: 16px; line-height: 1.55; }
 .ev-note { margin: 8px 0 0; padding: 7px 10px; border-radius: 8px; background: #ffffff0d; font-size: 14px; line-height: 1.5; color: #e8dcc0; }

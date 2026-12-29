@@ -200,6 +200,8 @@ export class MapGL {
   canvasFb(S) { const gl = this.gl, mk = (n) => { const f = gl.createFramebuffer(), r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); if (n) gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.RGBA8, S, S); else gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, S, S); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, r); return f; }; return { ms: mk(Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0)), one: mk(0) }; }
   // 여러 번 겹쳐 그려도 더 짙어지지 않게 (그림자)
   union(fn) { this.flush(); const gl = this.gl; gl.blendEquation(gl.MAX); fn(); this.flush(); gl.blendEquation(gl.FUNC_ADD); }
+  // 이미 그린 것 밑으로 (그림자를 먼저 그리고 그 아래에 땅을 깔 때)
+  below(fn) { this.flush(); const gl = this.gl; gl.blendFunc(gl.ONE_MINUS_DST_ALPHA, gl.ONE); fn(); this.flush(); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
   erase(fn) { this.flush(); const gl = this.gl; gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); fn(); this.flush(); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
   // 투명도 칸만 바꿔 칠함 (색은 그대로): 지형 그림에 강 자리를 표시
   mark(fn) { this.flush(); const gl = this.gl, bk = this.bk; this.bk = false; gl.colorMask(false, false, false, true); gl.blendFunc(gl.ONE, gl.ZERO); fn(); this.flush(); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.colorMask(true, true, true, true); this.bk = bk; }
@@ -263,6 +265,14 @@ export class MapGL {
     const q = Math.max(8, Math.min(480, Math.ceil(2 ** (Math.ceil(Math.log2(w * this.m[0]) * 4) / 4)))), id = `g${key}|${q}`; let e = this.atl.get(id);
     if (!e) { if (this.ax + q + 2 > B) { this.ax = 0; this.ay += this.ah + 2; this.ah = 0; } if (this.ay + q + 2 > B) { this.flush(); this.clearAtlas(); } const X = this.ax, Y = this.ay, k = q / U; this.into({ t: this.at }, [[X, Y, q, q]], (px, py, a, b, S) => { this.m = [k, 0, 0, -k, X - px, S - Y + py]; this.exact = true; this.globalAlpha = 1; this.dash = []; this.lineCap = 'butt'; paint(this, U); this.exact = false; }); e = { u0: X / B, v0: Y / B, u1: (X + q) / B, v1: (Y + q) / B }; this.ax += q + 2; this.ah = Math.max(this.ah, q); this.atl.set(id, e); }
     { const i = 0.75 / B, d = (0.75 / q) * w; this.quad(x + d, y + d, w - d * 2, w - d * 2, e.u0 + i, e.v0 + i, e.u1 - i, e.v1 - i, [255, 255, 255, 1], this.globalAlpha, 1); } // 가장자리 한 점은 빼고: 판에서 옆 그림이 새어 나와 실선이 보였음
+  }
+  // 붓질 함수를 q×q(640까지) 그림 한 장으로 꺼냄: 창 안에 놓을 그림용. 지도 화면은 건드리지 않음
+  shot(U, paint, q) {
+    const gl = this.gl, T = { t: this.tex(1), w: q, h: q }, k = q / U; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, q, q, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    this.into(T, [[0, 0, q, q]], (px, py, a, b, S) => { this.m = [k, 0, 0, -k, -px, S + py]; this.exact = true; this.globalAlpha = 1; this.dash = []; this.lineCap = 'butt'; paint(this, U); this.exact = false; });
+    const d = new Uint8Array(q * q * 4); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fb.one); gl.readPixels(0, 0, q, q, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteTexture(T.t); if (this.cur === T) this.cur = null;
+    const cv = document.createElement('canvas'); cv.width = cv.height = q; const c = cv.getContext('2d'), im = c.createImageData(q, q), o = im.data;
+    for (let i = 0; i < d.length; i += 4) { const A = d[i + 3]; if (!A) continue; const f = 255 / A; o[i] = d[i] * f; o[i + 1] = d[i + 1] * f; o[i + 2] = d[i + 2] * f; o[i + 3] = A; } c.putImageData(im, 0, 0); return cv;
   }
   drawImage(img, x, y, w, h) { // 성·얼굴: 화면에 나올 크기로 줄여 담아 또렷하게
     const px = w * this.m[0], q = Math.max(8, Math.min(img.width * 1.5, 480, Math.ceil(2 ** (Math.ceil(Math.log2(px) * 4) / 4)))); let id = this.srcId.get(img); if (!id) this.srcId.set(img, (id = ++this.ids));

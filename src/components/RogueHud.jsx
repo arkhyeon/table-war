@@ -5,6 +5,7 @@ import { fmtTroops } from '../game/format.js';
 import { finalState } from '../game/hex14final.js';
 import { CARDS, CRISES, ORIGINS, SCHOOLS, RARE, RUN, LAST_LEN, uniNeed, CARD_EVERY, cityN, nextCrisis, schoolN, runEnd, earlyOk, earlyBonus } from '../game/hex14rogue.js';
 import { UNLOCKS } from '../game/achievements.js';
+import { SITES, siteKnown } from '../game/hex14sites.js';
 
 // 카드 갈래(풍·림·화·산)마다 다른 빛깔 (그림 자리 바탕)
 export const CardIcon = ({ c, bg }) => <span className={'cd-ic' + (c.rare > 1 && !bg ? ` r${c.rare}` : '')} style={{ background: bg || SCHOOLS[c.sch]?.color || '#7d6036' }}>{c.icon}</span>;
@@ -50,6 +51,8 @@ export function RogueHud({ game, grid, Modal, open, setOpen, onCards, onFocus, o
           <div className="cd-row"><CardIcon c={ORIGINS[r.origin]} /><span><b>{ORIGINS[r.origin].name}<small className="cd-k">출신</small></b><small>{ORIGINS[r.origin].desc}</small></span></div>
           {Object.entries(r.cards).map(([id, k]) => { const c = CARDS[id], off = c.when && !c.when(game); return <div key={id} className={'cd-row' + (off ? ' off' : '')}><CardIcon c={c} /><span><b>{c.name}{k > 1 ? ` ×${k}` : ''}<CardKind c={c} /></b><small>{k > 1 && c.m ? '한 장마다 ' : ''}{c.desc}{off ? ' (지금은 조건이 안 맞음)' : ''}</small></span></div>; })}
         </div>
+        {game.sites?.length > 0 && <><div className="rg-h">✨ 기연 <small className="muted">{game.sites.filter((x) => x.by).length}/{game.sites.length}곳 · 부대가 닿으면 힘을 얻어요</small></div>
+          <div className="rg-sites">{game.sites.map((x) => { const kn = siteKnown(game, x); return <button key={x.k} className={x.by ? 'got' : ''} onClick={() => { setOpen(false); onFocus(x.tile); }}><img src={`art:site|${x.k}|${kn ? 's' : 's0'}`} width={300} height={200} alt="" /><b>{x.by ? '✓ ' : ''}{kn ? SITES[x.k].name : '?'}</b><small>{!kn ? '안개 속' : SITES[x.as || x.k].gift.replace(/ \(.*\)/, '')}</small></button>; })}</div></>}
         <div className="rg-h">갈래 모으기 <small className="muted">같은 갈래 두 장·넉 장이면 덤이 붙어요</small></div>
         <SchoolList r={r} />
       </Modal>

@@ -1,7 +1,7 @@
 // ───────── 작은 3D 모형을 비스듬히 내려다본 그림을 그리는 도구 (성·관문·야전 시설) ─────────
 // 산·숲과 같은 쪽(왼쪽 위)에서 빛을 받고 오른쪽 아래로 그림자를 떨어뜨림
 // 좌표: x 오른쪽 · y 앞쪽(보는 사람 쪽) · z 위. 한 그림은 160×160, 땅의 가운데는 (80, 92)
-export const U = 160, OY = 92, CY = 0.58, CZ = 0.84, YAW = 0.62, STONE = 15, TILE = 16, PLAIN = 19;
+export const U = 160, OY = 92, CY = 0.58, CZ = 0.84, YAW = 0.62, STONE = 15, TILE = 16, PLAIN = 19, SOIL = 20; // SOIL: 땅과 같은 얼룩 (바위·흙벽·풀 언덕)
 const cs = Math.cos(YAW), sn = Math.sin(YAW), L = [-0.7, 0.14, 0.7];
 export const C = { wall: [206, 192, 164], dark: [168, 154, 130], plaster: [236, 226, 204], red: [158, 58, 42], tile: [84, 100, 120], gold: [214, 162, 48], wood: [134, 92, 52], earth: [176, 156, 118], thatch: [172, 140, 84], cloth: [232, 222, 198] };
 export let SN = 0, ZK = 1, LOW = false; // 지금 그리는 그림에 쌓인 눈 (0~1): 하늘을 보는 면일수록 하얗게
@@ -20,7 +20,7 @@ export function face(g, q, col, mode = PLAIN, uv = null, ao = null, two = false)
   const see = n[1] * CZ + n[2] * CY; if (see <= 0) { if (!two) return; n = n.map((v) => -v); }
   n = n.map((v) => v / l); col = iced(col, n[2]); const cc = q.map((_, i) => lit(col, n, ao ? ao[i] : 1));
   const p = q.map(P), t = uv || [[0, 0], [0, 0], [0, 0], [0, 0]]; g.room(6, 1);
-  for (const i of [0, 1, 2, 0, 2, 3]) g.v(p[i][0], p[i][1], t[i][0], t[i][1], cc[i], 1, mode, 0, 0);
+  const s = mode === SOIL ? 1 : 0; for (const i of [0, 1, 2, 0, 2, 3]) g.v(p[i][0], p[i][1], t[i][0], t[i][1], cc[i], 1, mode, s * p[i][0] / 6, s * p[i][1] / 4.6);
 }
 // 상자: 가운데 (x, y), 반너비 a(제 x축)·b(제 y축), 바닥 z, 높이 h. 성의 각도(YAW)로 돌려 세움
 export function box(g, x, y, z, a, b, h, col, mode = PLAIN, brick = 5, top = null, taper = 0, ang = 0) {
@@ -53,8 +53,9 @@ export function flag(g, x, y, z, h, col) {
   g.room(n * 6, 1); for (let i = 0; i < n; i++) { const A = at(i), B = at(i + 1); g.v(A[0], A[1], 0, 0, A[3], 1, PLAIN, 0, 0); g.v(B[0], B[1], 0, 0, B[3], 1, PLAIN, 0, 0); g.v(B[0], B[1] + B[2], 0, 0, B[3], 1, PLAIN, 0, 0); g.v(A[0], A[1], 0, 0, A[3], 1, PLAIN, 0, 0); g.v(B[0], B[1] + B[2], 0, 0, B[3], 1, PLAIN, 0, 0); g.v(A[0], A[1] + A[2], 0, 0, A[3], 1, PLAIN, 0, 0); }
 }
 // 땅에 떨어지는 그림자: [x, y, 반너비, 반깊이, 높이] 상자 또는 [[꼭짓점들], 높이] 여러모꼴들의 그림자를 한 겹으로 (겹쳐도 더 짙어지지 않게)
-export function shadows(g, list, al = 0.36) {
-  g.union(() => { for (const e of list) {
+// over = 이미 칠한 바닥 위에 드리울 때 (하나씩만)
+export function shadows(g, list, al = 0.36, over = false) {
+  (over ? (f) => f() : (f) => g.union(f))(() => { for (const e of list) {
     const poly = Array.isArray(e[0]), [x, y, a, b] = e, h = (poly ? e[1] : e[4]) * ZK, c = (poly ? e[0].map((p) => rot(...p)) : [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => rot(x + i * a, y + j * b))).map((p) => [p[0] * ZK, p[1] * ZK]), pts = []; const k = Math.min(1, Math.max(0.1, (U / 2 - 1.5 - Math.max(...c.map((p) => p[0]))) / (h * 0.72))); for (const [X, Y] of c) { pts.push([U / 2 + X, OY + Y * CY], [U / 2 + X + h * 0.72 * k, OY + Y * CY + h * 0.2 * k]); }
     pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]); const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]), half = (l) => { const s = []; for (const p of l) { while (s.length > 1 && cr(s.at(-2), s.at(-1), p) <= 0) s.pop(); s.push(p); } s.pop(); return s; }, hull = [...half(pts), ...half([...pts].reverse())];
     g.fillStyle = `rgba(22,22,40,${al})`; g.beginPath(); hull.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fill();
@@ -95,7 +96,7 @@ export function turn(g, x, y, z, prof, col, n = 14, mode = PLAIN, rep = n, vb = 
   for (let k = 0; k < m; k++) { const [r0, z0] = prof[k], [r1, z1] = prof[k + 1], dr = r1 - r0, dz = z1 - z0, l = Math.hypot(dr, dz) || 1, N0 = nm(k), N1 = nm(k + 1), g0 = z + z0 < 1 ? 0.72 : 1;
     for (let i = 0; i < n; i++) { const [c0, s0] = A[i], [c1, s1] = A[i + 1]; if ((s0 * ca + c0 * sa) * (dz / l) * CZ + (-dr / l) * CY <= 0) continue; // 한가운데가 돌아앉은 면
       const u0 = (i / n) * rep + 40, u1 = ((i + 1) / n) * rep + 40, v0 = 40 - z0 / vb, v1 = 40 - z1 / vb, P4 = [[c0, s0, r0, z0, N0, u0, v0, g0], [c1, s1, r0, z0, N0, u1, v0, g0], [c1, s1, r1, z1, N1, u1, v1, 1], [c0, s0, r1, z1, N1, u0, v1, 1]].map(([c, s, R, Z, N, u, v, ao]) => [P([X + c * R, Y + s * R, z + Z]), lit(iced(col, N[1]), [c * N[0], s * N[0], N[1]], ao), u, v]);
-      g.room(6, 1); for (const t of [0, 1, 2, 0, 2, 3]) { const [p, c, u, v] = P4[t]; g.v(p[0], p[1], u, v, c, 1, mode, 0, 0); } }
+      g.room(6, 1); for (const t of [0, 1, 2, 0, 2, 3]) { const [p, c, u, v] = P4[t]; g.v(p[0], p[1], u, v, c, 1, mode, mode === SOIL ? p[0] / 6 : 0, mode === SOIL ? p[1] / 4.6 : 0); } }
   }
 }
 // 기둥·둥근 탑 (top === 0 이면 윗면 없음)
