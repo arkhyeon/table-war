@@ -19,7 +19,7 @@ function teach(s, k) {
   for (const g of L) { if (g[k] >= 100) continue; g[k] = Math.min(100, g[k] + v); if (band) { g.up ||= {}; g.up[k] = (g.up[k] || 0) + v; } }
   return band ? `${L.map((g) => g.name).join('·')}의 ${NAME[k]}이(가) 1 올랐습니다. 이 판이 끝나도 남습니다.` : `우리 장수 모두 ${NAME[k]}이(가) ${v} 올랐습니다.`;
 }
-const lesson = (k) => ({ gift: `내 장수단 모두 ${NAME[k]} +1 (판이 끝나도 남음)`, run: (s) => teach(s, k) });
+const lesson = (k) => ({ gift: `장수단 ${NAME[k]} +1 (계속 남음)`, run: (s) => teach(s, k) });
 
 // name 이름 · at 어디·언제 · say 한 줄 이야기 · on 어울리는 땅 · gift 주는 것(지도에서 누르면 보임) · m 판 끝까지 이어지는 힘 · run 찾은 순간 한 번 (얻은 것을 글로 돌려줌)
 export const SITES = {
@@ -52,12 +52,12 @@ export const siteMods = (s) => (s.sites || []).filter((x) => x.by).map((x) => SI
 export const siteOpen = (s, x) => !x.by && siteKnown(s, x); // 눈에 띄었고 아직 닿지 않은 곳
 export const siteKnown = (s, x) => !!x.by || !fogOn(s) || !!s.seen?.[x.tile]; // 안개 속이면 아직 무엇인지 모름
 
-// 놓기: 걸어서 닿고 성에서 세 칸 넘게 떨어진 땅. 둘은 우리 도읍 가까이, 나머지는 서로 멀찍이. 자리마다 땅에 어울리는 것을 고름
+// 놓기: 걸어서 닿고 성에서 네 칸 넘게 떨어진 땅 (그림이 성과 겹치지 않게). 둘은 우리 도읍 가까이, 나머지는 서로 멀찍이. 자리마다 땅에 어울리는 것을 고름
 export function placeSites(s, grid) {
   const rng = makeRng(`sites:${s.seed}`), cap = home(s), K = grid.k || 1, d = new Int32Array(grid.N).fill(-1), q = [cap.tile]; d[cap.tile] = 0;
   for (let i = 0; i < q.length; i++) for (const j of grid.nb[q[i]]) if (d[j] < 0 && grid.passable(j)) { d[j] = d[q[i]] + 1; q.push(j); }
   const row = (t) => Math.floor(t / grid.cols), off = (t) => Math.min(...s.castles.map((c) => grid.dist(c.tile, t))), forts = new Set((s.forts || []).map((f) => f.tile));
-  const land = rng.shuffle(q.filter((t) => row(t) > 2 && row(t) < grid.rows - 3 && (grid.wrap || (t % grid.cols > 2 && t % grid.cols < grid.cols - 3)) && !grid.river[t] && !forts.has(t) && grid.nb[t].length === 6 && off(t) >= 3));
+  const land = rng.shuffle(q.filter((t) => row(t) > 2 && row(t) < grid.rows - 3 && (grid.wrap || (t % grid.cols > 2 && t % grid.cols < grid.cols - 3)) && !grid.river[t] && !forts.has(t) && grid.nb[t].length === 6 && off(t) >= 4));
   const out = [], left = new Set(Object.keys(SITES)), shore = (t) => grid.nb[t].some((j) => grid.water[j]), apart = (t, r) => out.every((x) => grid.dist(x.tile, t) >= r);
   const fit = (t, near) => { const L = rng.shuffle([...left].filter((k) => !near || !FAR.has(k))), sea = shore(t); return L.find((k) => SITES[k].sea && sea) || L.find((k) => !SITES[k].sea && SITES[k].on[0] === grid.terrain[t]) || L.find((k) => !SITES[k].sea && SITES[k].on.includes(grid.terrain[t])); };
   const put = (ok, r, near) => { for (const t of land) { if (!ok(d[t]) || !apart(t, r)) continue; const k = fit(t, near); if (k) { left.delete(k); out.push({ k, tile: t, by: 0 }); return true; } } return false; };

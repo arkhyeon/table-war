@@ -1032,6 +1032,8 @@ body:has(.cp-bg) .rg-hud .rg-card, body:has(.cp-bg) .h14-todo { display: none; }
 .ev-got { padding: 9px 12px; border-radius: 9px; background: #ffd66e1c; color: #ffe9b8; font-weight: 700; font-size: 15px; }
 .site-card h3 { margin: 8px 0 4px; } .site-card h3 small { font-weight: 400; font-size: 13px; }
 .st-pic { display: block; width: 100%; height: auto; border-radius: 9px; }
+@media (max-height: 740px) and (max-width: 760px) { .st-pic { width: 64%; margin: 0 auto; } }
+@media (max-height: 520px) { .ev-post { width: 150px; height: 79px; margin: 0 auto 6px; } .event-card .ev-say { display: none; } .ev-at { display: inline; margin-left: 8px; } .ev-got { padding: 6px 10px; } .st-pic { width: 52%; margin: 0 auto; } }
 .st-say { font-size: 14px; line-height: 1.5; color: #d8ccb0; }
 .st-gift { display: flex; align-items: baseline; gap: 9px; margin: 8px 0; padding: 8px 12px; border-radius: 9px; background: #ffd66e1c; } .st-gift small { flex: none; font-size: 13px; color: #cfae66; } .st-gift b { color: #ffe9b8; font-size: 15px; }
 .st-gift.got { background: #6fd37f1f; } .st-gift.got b { color: #c9f0cd; } .st-gift.got small { color: #8fce98; }
@@ -1270,7 +1272,7 @@ body:has(.cp-bg) .rg-hud .rg-card, body:has(.cp-bg) .h14-todo { display: none; }
 .help-ab small { display: block; padding-top: 6px; border-top: 1px solid var(--line); line-height: 1.45; }
 
 /* ── 난세 「내 장수단」: 만들기 · 꾸리기 · 얼굴 고르기 ── */
-.bd-make { display: flex; flex-direction: column; gap: 8px; }
+.bd-make { display: flex; flex-direction: column; gap: 8px; } @media (min-width: 700px) { .bd-make > .bd-card, .bd-make > .bd-foot, .bd-make > p, .bd-make > .setup-top { width: min(620px, 100%); align-self: center; } }
 .bd-say { margin: 0; font-size: 14px; line-height: 1.45; color: #cdbfa3; }
 .bd-card { display: flex; gap: 10px; padding: 9px 10px; border-radius: 10px; background: #241e19; border: 1px solid #7a6340; }
 .bd-card.star { border-color: #ffd257; box-shadow: 0 0 18px #ffb02c55; }
@@ -1284,6 +1286,8 @@ body:has(.cp-bg) .rg-hud .rg-card, body:has(.cp-bg) .h14-todo { display: none; }
 .bd-dice { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .bd-dice > span { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; align-items: center; padding: 1px 0 4px; border-radius: 8px; background: #17130f; }
 .bd-dice img { grid-column: 1 / -1; } .bd-dice small { font-size: 12.5px; color: var(--muted); } .bd-dice b { font-size: 17px; }
+.bd-dice > span { min-width: 0; }
+@media (max-width: 379px) { .bd-face { flex: 0 0 84px; width: 84px; } .bd-face img { width: 76px; height: 76px; } .bd-dice { gap: 3px; } .bd-dice img { width: 36px; height: 36px; } .bd-dice small { font-size: 11.5px; } .bd-dice b { font-size: 15.5px; } }
 .bd-dice .six { background: #3f2b10; } .bd-dice .six b { color: #ffd257; }
 .bd-dice .pop b { animation: bdPop 0.24s ease-out; }
 @keyframes bdPop { from { transform: scale(1.7); } to { transform: none; } }

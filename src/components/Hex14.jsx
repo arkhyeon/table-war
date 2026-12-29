@@ -1325,13 +1325,15 @@ ${what}
     for (const [kind, id, x0, y0, x1, y1] of H.t) if (at.some((X) => X >= x0 && X <= x1) && wy >= y0 && wy <= y1) { const o = kind === 'castle' ? game.castles[id] : U(id); if (o) return { type: kind, o }; }
     const fv = fogOn(game) ? sightOf(game, grid) : null, kn = (o, t2) => !fv || o === pid || fv[t2] || game.seen?.[t2]; // 안개 속은 눌러도 잡히지 않게
     let bc = null, dc = 1e9; for (const c of game.castles) { if (!kn(c.owner, c.tile) || !(c.tile === t || inC(c))) continue; const [x, y] = grid.center(c.tile), d = Math.min(...at.map((X) => Math.hypot(X - x, wy - y))); if (d < dc) { dc = d; bc = c; } }
+    let bs = null, ds = Math.max(Math.min(grid.size, 25 * q) * 1.6, 20 * q); for (const x of game.sites || []) { const [cx, y] = grid.center(x.tile), d = Math.min(...at.map((X) => Math.hypot(X - cx, wy - y + grid.size * 0.4))); if (d < ds || x.tile === t) { ds = d; bs = x; } }
     if (near && nd === 0 && bc?.tile !== t) return { type: 'unit', o: near };
+    if (bs && bc && !near && bc.tile !== t && (bs.tile === t || ds < dc)) return { type: 'site', o: bs }; // 성 곁의 기연: 손가락에 더 가까운 쪽
     if (bc) return { type: 'castle', o: bc };
     if (near) return { type: 'unit', o: near };
     let bf = null, df = Math.max(Math.min(grid.size, 25 * q) * 1.3, 15 * q);
     for (const f of game.forts || []) { if (!kn(f.owner, f.tile) || (!game.spectator && !fortSeen(game, f, pid))) continue; const [x, y] = grid.center(f.tile), d = Math.min(...at.map((X) => Math.hypot(X - x, wy - y + grid.size * 0.4))); if (d < df || f.tile === t) { df = d; bf = f; } }
     if (bf) return { type: 'fort', o: bf };
-    { let bs = null, ds = Math.max(Math.min(grid.size, 25 * q) * 1.6, 20 * q); for (const x of game.sites || []) { const [cx, y] = grid.center(x.tile), d = Math.min(...at.map((X) => Math.hypot(X - cx, wy - y + grid.size * 0.4))); if (d < ds || x.tile === t) { ds = d; bs = x; } } if (bs) return { type: 'site', o: bs }; }
+    if (bs) return { type: 'site', o: bs };
     // 작게 볼 때: 손가락이 성에서 조금 벗어나도 (16점 안)
     for (const c of game.castles) { if (!kn(c.owner, c.tile)) continue; const [x, y] = grid.center(c.tile), d = Math.min(...at.map((X) => Math.hypot(X - x, wy - y))); if (d < Math.max(16 * q, grid.size * 0.95) && d < dc) { dc = d; bc = c; } }
     return bc ? { type: 'castle', o: bc } : null;
@@ -1930,8 +1932,8 @@ ${what}
   useEffect(() => {
     const el = wrap.current, v = view.current; if (!el || !v || !isPhone()) return;
     if (!sheet) { const L = lift.current; lift.current = null; if (L && !cam.current && v.k === L.k && Math.hypot(v.x - L.x, v.y - L.y1) * v.k < 3) glide(L.x, L.y0); return; }
-    if (!sel || (sel.type !== 'castle' && sel.type !== 'unit')) return;
-    const tile = sel.type === 'castle' ? game.castles[sel.id]?.tile : game.units.find((u) => u.id === sel.id)?.tile; if (tile == null) return;
+    if (!sel || (sel.type !== 'castle' && sel.type !== 'unit' && sel.type !== 'site')) return;
+    const tile = sel.type === 'castle' ? game.castles[sel.id]?.tile : sel.type === 'site' ? game.sites?.find((x) => x.k === sel.id)?.tile : game.units.find((u) => u.id === sel.id)?.tile; if (tile == null) return;
     const [a, b] = roomY(), y = grid.center(tile)[1], at = (y - (cam.current || v).y) * v.k;
     if (at > a + 30 && at < b - 46) return;
     const y0 = lift.current ? lift.current.y0 : v.y, y1 = y - (a + b) / 2 / v.k; lift.current = { x: v.x, y0, y1, k: v.k }; glide(v.x, y1);
@@ -2563,11 +2565,13 @@ ${what}
                 <li>🤝 의형제: 한 부대에서 오래 함께 싸운 장수들은 의형제가 됩니다(셋까지). 같은 부대면 공격·방어 +8%.</li>
                 <li>📜 사건: 떠돌이 의원, 유민, 옛 무덤 같은 일이 가끔 찾아옵니다. 그 순이 끝나기 전에 고르세요. 미뤄 두면 할 일 목록에 남고, 끝까지 고르지 않으면 그냥 지나갑니다. 얻은 효과가 얼마나 남았는지는 세력 창에 나와요.</li>
                 <li>🃏 난세 도전의 카드는 풍·림·화·산 네 갈래입니다. 같은 갈래가 두 장, 넉 장 모이면 덤이 붙어요. 목표를 채운 뒤에는 위쪽 난세 줄을 눌러 마지막 결전을 앞당겨 부를 수 있습니다.</li>
+                <li>🎲 난세의 장수단: 주사위로 만든 셋이 판을 넘어 함께 갑니다. 공적이 쌓이면 능력치가 오르고, 사로잡혀도 3순이면 빠져나와요. 판에서 얻은 장수는 그 판에서만 함께 싸우고, 판이 끝나면 상자에서 그 가운데 누군가가 장수단에 들어올 수 있습니다. 뛰어난 사람일수록 드물게 나와요.</li>
+                <li>✨ 기연: 난세의 땅에는 세계유산 여덟 곳이 숨어 있습니다. 부대가 닿으면 저마다 다른 힘을 얻어요. 안개 속 금빛 「?」나 그림을 누르면 부대를 보낼 수 있습니다.</li>
                 <li>🕯️ 장수는 해마다 나이를 먹고 60세 무렵부터 세상을 떠날 수 있습니다.</li>
                 <li>👑 군주가 사로잡히거나 죽으면 통솔+정치가 가장 높은 장수가 잇고 사기가 꺾입니다. 이을 사람이 없으면 나라가 무너집니다.</li>
                 <li>🏗️ 도시 시설은 도시마다 세 칸(도읍 네 칸, 관문 두 칸)이고 한 단계가 한 칸입니다. {Object.values(BUILDINGS).map((b) => `${b.icon} ${b.name}(${b.fx(1)})`).join(' · ')}. 한 가지를 3단계까지 올리면 덤이 붙어요. 도시마다 <b>특산</b>이 있어 맞는 시설은 효과가 1.5배예요.</li>
                 <li>⛺🗼🚧🕳️ 부대를 고르면 그 자리에 야전 시설을 지을 수 있습니다. {Object.values(FORTS).map((f) => `${f.name}: ${f.desc}`).join(' · ')}. 적 시설은 부대로 눌러 부숩니다.</li>
-                <li>⚙️ 공성병기(들판 어디서든 부대로 만들기, 금 5천)는 성벽을 5배(비 오면 3.5배)로 깎지만 느려지고 들판 싸움에 약하며(공격 −20%·받는 피해 +35%) 함락하면 부서집니다. 장수 여럿 부대는 「✂️ 나누기」로 언제든 갈라 협공할 수 있습니다.</li>
+                <li>⚙️ 공성병기(들판 어디서든 부대로 만들기, 금 5천)는 성벽을 5배(비 오면 3.5배)로 깎지만 느려지고 들판 싸움에 약하며(공격 −20%·받는 피해 +35%) 함락하면 부서집니다. 장수 여럿 부대는 「✂️ 나누기」로 언제든 갈라 협공하고, 맞붙은 부대는 「🤝 합치기」로 하나가 됩니다. 무력·통솔·지력이 저마다 뛰어난 장수를 섞으면 더 셉니다.</li>
                 <li>🌊 얕은 바다(뭍에서 3칸)는 어느 부대나, 깊은 바다는 항구 도시에서 나온 부대만 건넙니다.</li>
                 <li>➕ 부대를 고르고 「이어서 명령」을 켜면 누르는 곳이 차례로 경유지가 됩니다(망루 부수고 → 성 치고 → 이동). 성을 함락해도 경유지가 남으면 수비병만 남기고 계속 갑니다.</li>
                 <li>🚚 도시 패널에서 장수 없이 병력만 내 다른 성으로 보낼 수 있습니다(길 길이만큼 걸림).</li>
