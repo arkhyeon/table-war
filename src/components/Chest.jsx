@@ -18,7 +18,7 @@ const pct = (v) => `${Math.round(v * 100)}%`;
 function Front({ q }) {
   if (q.t === 'none') return <><img src="art:blank" alt="" className="ch-pic" width={104} height={82} /><b className="ch-no">꽝</b><small>마른 잎뿐…</small></>;
   const g = gradeCard(q); if (q.t === 'item') { const I = ITEMS[q.k]; return <><u className={`r${g}`}>{RANK[g]}</u><span className="ch-it">{I.icon}</span><b>{I.name}</b><small className="ch-ef">{itemText(q.k)}</small><small>알맞은 장수가 지님</small></>; }
-  return <><u className={`r${g}`}>{RANK[g]}</u><img src={portraitURL(q.m, g > 2 ? '#ffcf5a' : g > 1 ? '#8fc0f5' : '#a8977a')} alt="" className="ch-pic" width={88} height={88} /><b>{q.m.name}</b><small className="hl">{KINDS[kindOf(q.m)][0]}</small><span className="ch-st">{STATS.map((s) => <i key={s}>{lab[s][0]}<b>{q.m[s]}</b></i>)}</span><span className="ch-tr">{q.m.tr.slice(0, 2).map((t) => <Trait key={t[0]} t={[t[0], Math.min(2, t[1])]} />)}</span></>;
+  return <><u className={`r${g}`}>{RANK[g]}</u><img src={portraitURL(q.m, g > 2 ? '#ffcf5a' : g > 1 ? '#8fc0f5' : '#a8977a')} alt="" className={'ch-pic' + (q.m.name.length > 6 ? ' lo' : '')} width={88} height={88} /><b className={q.m.name.length > 6 ? 'lo' : ''}>{q.m.name}</b><small className="hl">{KINDS[kindOf(q.m)][0]}</small><span className="ch-st">{STATS.map((s) => <i key={s}>{lab[s][0]}<b>{q.m[s]}</b></i>)}</span><span className="ch-tr">{q.m.tr.slice(0, 2).map((t) => <Trait key={t[0]} t={[t[0], Math.min(2, t[1])]} />)}</span></>;
 }
 
 // ── 판이 끝난 뒤 여는 상자: 덜컹이며 번쩍 → 카드 석 장 → 하나씩 뒤집기 ──
