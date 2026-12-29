@@ -1,6 +1,6 @@
 // 싸우기 전에 어림하기: 성을 치면 어떻게 될지(승산·며칠·잃을 병사), 포위된 성이 며칠 버틸지, 들판 싸움이 어떨지.
 // 실제 싸움(hex14.js stepDay)과 같은 식을 운(±10%·일기토) 없이, 전법과 계략은 하루 평균으로 쳐서 하루씩 돌려 봄. 판은 바꾸지 않음
-import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, DEF14, ARROW } from './hex14.js';
+import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, siegeCost, DEF14, ARROW } from './hex14.js';
 import { weatherAt, groundAt, fireMult, tacMean, tacRate, seeRate, plotPow, ace, lineUp, PLOT, DIG } from './hex14extra.js';
 import { isOutlaw } from './hex14outlaw.js';
 import { pathDays } from './hex14reach.js';
@@ -128,7 +128,8 @@ export function party(s, grid, u, c) {
 export function oddsFor(s, grid, u, kind, id) {
   if (kind === 'unit') { const t = s.units.find((x) => x.id === id); return t ? foeOdds(s, grid, u, t) : null; }
   const c = s.castles[id]; if (!c || !enemy(s, u.nation, c.owner)) return null;
-  const us = party(s, grid, u, c), r = siegeOdds(s, grid, us, c); return r && { ...r, pals: us.length - 1 };
+  const eng = c.dur > 300 && s.nations[u.nation].gold >= siegeCost(s, u.nation); // 공성병기를 만들기로 하고 나간 부대: 출진 창과 같은 셈으로 (지도에 나가자마자 승산이 낮아 보이던 것)
+  const us = party(s, grid, u, c).map((x) => (x.eng && eng ? { ...x, siege: true } : x)), r = siegeOdds(s, grid, us, c); return r && { ...r, pals: us.length - 1 };
 }
 // 명령을 기다리는 부대가 지금 치면 「유리」한 것: 닷새 안에 닿는 적 부대(내 성에 붙은 적 먼저)나 여드레 안의 적 성. only: 이 부대들 가운데서만
 export function unitStrike(s, grid, u, only = null, skip = null, eng = false) { // skip: 빼고 볼 성 · eng: 성 앞에서 공성병기를 만든다고 침

@@ -126,13 +126,15 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
     }, 30);
   }, [tut, ready, scn, seed]); // eslint-disable-line react-hooks/exhaustive-deps
   const nameOf = (n) => names[n.id] || n.name;
-  const nationRef = useRef(null);
+  const nationRef = useRef(null), again = useRef(null), toNation = () => nationRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  useEffect(() => { if (!ready || again.current !== scn.id) return undefined; again.current = null; const t = setTimeout(toNation, 80); return () => clearTimeout(t); }, [ready, scn]); // 지도와 나라 목록이 다 뜬 뒤 한 번 더 (그 전에는 내릴 자리가 모자라 덜 내려감)
   const pick = (id) => {
+    again.current = id === scn.id ? null : id;
     setScnId(id);
     setPlayer(0);
     setNames({});
     // 시나리오를 고르면 바로 나라 고르기로 (시나리오 목록이 길어 한참 내려야 했음)
-    setTimeout(() => nationRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+    setTimeout(toNation, 120);
   };
 
   const open = (d, msg) => { setStarting(true); setTimeout(() => { if (!onResume(d)) { setStarting(false); setBox(null); setError(msg); } }, 60); };
@@ -292,6 +294,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
                 nations={preview.nations.map((n) => ({ ...n, name: nameOf(n) }))}
                 selected={preview.nations[pid]?.capital}
                 me={pid}
+                wide={scn.group === 'world' || scn.scope === 'world'}
                 onClick={(rid) => {
                   const o = preview.regions[rid].owner;
                   if (o !== null) setPlayer(o);
@@ -322,7 +325,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
         </div>
         <div className="row start-bar">
           <span className="muted start-sel" key={`${scn.id}:${pid}:${hexCount ? 1 : 0}`}>
-            <b style={{ color: 'var(--text)' }}>{scn.name}</b> · 선택: <b style={{ color: 'var(--text)' }}>{preview && nameOf(preview.nations[pid])}</b>
+            {scn.name} · <b style={{ color: 'var(--text)' }}>{preview && nameOf(preview.nations[pid])}</b>{preview && castlesOf(pid) !== null && <> · 🏯 {castlesOf(pid)}성</>}{preview && rankOf(pid) && <> · <b style={{ color: rankOf(pid).color }}>{rankOf(pid).name}</b></>}
           </span>
           <button disabled={!ready} onClick={() => start(true)} title="모든 나라를 컴퓨터가 진행">
             👁️ 관전으로 시작

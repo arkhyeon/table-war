@@ -73,11 +73,11 @@ export function settle(s) {
   if (news.length) save(KEY, ach);
   const f0 = meta.fame, gain = again ? 0 : s.rogue ? Math.max(1, Math.round(sc.score / 100)) : w && !s.famed ? 40 : 0;
   const bk = s.rogue ? `난세 ${s.rogue.lv}단계` : `${s.scenarioId}:${me.name}`, old = meta.best[bk];
-  const record = !again && (!old || sc.score > old.score);
+  const better = !again && (!old || sc.score > old.score), record = better && (!!old || w || !!s.rogue); // 처음 해 보고 진 판에 「최고 기록!」이라고 하지 않음
   if (!again) {
     meta.fame += gain; meta.runs += 1; meta.wins += w ? 1 : 0;
     if (s.rogue && w) meta.top = Math.max(meta.top, s.rogue.lv);
-    if (record) meta.best[bk] = { score: sc.score, grade: sc.grade, turn: s.turn, nation: me.name, win: w };
+    if (better) meta.best[bk] = { score: sc.score, grade: sc.grade, turn: s.turn, nation: me.name, win: w };
     meta.done = [...meta.done, id].slice(-60);
     save(META, meta);
   }

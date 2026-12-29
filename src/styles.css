@@ -77,6 +77,7 @@ h1, h2, h3, h4 { margin: 0 0 8px; }
 .nation-item.sel { border-color: var(--accent); background: #3a3426; }
 .nation-item { gap: 8px; align-items: baseline; } .nation-item > small { flex: 0 0 auto; white-space: nowrap; } .nation-item > span { min-width: 0; }
 .ni-ruler { display: block; white-space: nowrap; line-height: 1.4; }
+.nation-item { flex-wrap: wrap; gap: 0 8px; } .nation-item > span { flex: 1 1 auto; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ni-ruler { display: inline; margin-left: 2px; } /* 이름·연필·군주를 한 줄에, 나머지는 들어가면 그 옆에, 길면 다음 줄에 (긴 이름이면 연필만 아랫줄로 떨어지던 것) */
 
 /* 게임 화면 */
 .game { display: grid; grid-template-rows: auto 1fr; height: 100%; }

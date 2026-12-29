@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import CModal from './CModal.jsx';
 import Roles, { usedBy } from './Roles.jsx';
 import Slider from './Slider.jsx';
@@ -17,7 +17,7 @@ import { pref, setPref } from '../prefs.js';
 // 병사가 모자라면 이 창에서 바로 징병: 뽑은 병사는 함께 나가고(한도를 넘는 몫은 성에 남음), 금은 출진 단추를 누를 때 나감
 const K = 1000, low = (v) => Math.max(0, Math.floor(v / K) * K), up = (v) => Math.ceil(v / K) * K, some = (v) => Math.max(Math.min(v, 5 * K), low(v / 2)); // some: 처음 권하는 징병 — 뽑을 수 있는 만큼의 절반 (5천은 되게)
 export default function SortieSheet({ open, onClose, castle, game, grid, pid, gens, row, act, toast, onDone, aim0 = null }) {
-  const [ids, setIds] = useState([]), [own, setOwn] = useState(0), [dr, setDr] = useState(0), [aim, setAim] = useState(null), [top, setTop] = useState([]), [march, setMarch] = useState(() => pref('march', false)), [engPick, setEngPick] = useState(null); // march: 연속 진격으로 내보냄 (마지막에 고른 대로 기억) · top: 알아서 골라 준 장수 — 목록 맨 위로 (하나씩 눌러 고칠 때는 줄이 뛰지 않게 그대로) · own: 성에 있던 병사 가운데 데려갈 몫, dr: 여기서 새로 뽑을 병사
+  const [ids, setIds] = useState([]), [own, setOwn] = useState(0), [dr, setDr] = useState(0), [aim, setAim] = useState(null), [top, setTop] = useState([]), [march, setMarch] = useState(() => pref('march', false)), [engPick, setEngPick] = useState(null), back = useRef(null); // march: 연속 진격으로 내보냄 (마지막에 고른 대로 기억) · top: 알아서 골라 준 장수 — 목록 맨 위로 (하나씩 눌러 고칠 때는 줄이 뛰지 않게 그대로) · own: 성에 있던 병사 가운데 데려갈 몫, dr: 여기서 새로 뽑을 병사
   const see = useMemo(() => { const v = fogOn(game) || troopsHidden(game) ? sightOf(game, grid) : null; return (t) => !v || !!v[t]; }, [game, grid]);
   // 둘레의 위험: 6칸 안을 돌아다니는 적 부대 + 8칸 안 적 성 가운데 가장 센 곳 (보이는 것만)
   const danger = useMemo(() => {
@@ -58,10 +58,11 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
   const oddsOf = (x) => { const a = odds1(x, false), eng = engOf(x, a), o = eng ? odds1(x, true) : a; return o && { ...o, eng }; };
   const nameOf = (x) => { if (x.kind === 'castle') return game.castles[x.id].name; const u = game.units.find((q) => q.id === x.id); return `${gensOf(game, u.gens)[0]?.name || (u.outlaw ? u.outlaw : '적')} 부대`; };
   const od = cur && oddsOf(cur), left = castle.troops + d - n, weak = danger.foes > 0 && left < danger.foes, thin = cur && (left < 1500 || (left < 5000 && left + 500 < holdBack(game, grid, castle, cur.kind === 'unit' ? cur.id : null)));
-  // 「징병」을 켜면: 목표가 있으면 유리해질 만큼, 없으면 뽑을 수 있는 만큼의 절반(지휘 한도까지). 성이 비어 위험하면 지킬 몫도 더 뽑음
+  // 「징병」을 켜면: 목표가 있으면 유리해질 만큼, 없으면 뽑을 수 있는 만큼의 절반(지휘 한도까지). 성이 비어 위험하면 지킬 몫도 더 뽑음 — 이미 고른 병력은 줄이지 않음 (근처 적이 우리 온 병력보다 많으면 0으로 떨어지던 것)
   const guard = Math.max(500, weak ? danger.foes : 0, thin ? Math.min(5000, holdBack(game, grid, castle, cur.kind === 'unit' ? cur.id : null)) : 0);
-  const draftOn = () => { const goal = Math.min(low(cap), cur && od?.need > n ? up(od.need) : n + some(dm)), D = Math.max(K, Math.min(dm, up(Math.max(0, goal - n) + Math.max(0, guard - left)) || 5 * K)); setDr(D); setOwn(Math.min(goal, low(castle.troops + D - guard)) - D); };
-  const wish = !d && cur && od?.need > n && od.need <= Math.min(cap, castle.troops + dm - 500) ? up(od.need - n) : 0; // 이만큼 뽑으면 유리해짐
+  const draftOn = () => { const goal = Math.min(low(cap), cur && od?.need > n ? up(od.need) : n + some(dm)), more = Math.max(0, goal - n), D = Math.max(K, Math.min(dm, up(more + Math.max(0, guard - left)) || 5 * K)), to = n + Math.min(more, D) - D; back.current = [own, to]; setDr(D); setOwn(to); };
+  const draftOff = () => { const b = back.current; back.current = null; setDr(0); if (b && b[1] === own) setOwn(b[0]); }; // 켰다가 바로 끄면 켜기 전 병력으로
+  const wish = !d && cur && od?.need > n && od.need <= Math.min(cap, castle.troops + dm - 500) && up(od.need - n) <= dm ? up(od.need - n) : 0; // 이만큼 뽑으면 유리해짐
   const aimName = cur ? nameOf(cur).replace(/ 부대$/, '') : '';
   const many = game.castles.filter((c) => c.owner === pid).length >= 3, on3 = many && march && cur?.kind === 'castle'; // 성이 셋은 되어야 의미가 있음
   const go = () => {
@@ -82,20 +83,20 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
           <button className={'so-aim' + (cur || look ? '' : ' on')} onClick={() => setAim(null)}><b>지도에서 고르기</b><small>나간 뒤 정함</small></button>
           {foes.map((x) => { const o = oddsOf(x), g = o && GRADES[o.g]; return (
             <button key={x.kind + x.id} className={'so-aim' + (cur === x ? ' on' : '')} onClick={() => { setAim({ kind: x.kind, id: x.id }); if (cur !== x) setEngPick(null); }}>
-              <b>{x.kind === 'unit' ? '⚔️' : '🏯'} {nameOf(x)}</b><small>{x.days <= 1 ? '바로 앞' : x.at ? `${x.at} 앞 ${x.days}일` : `${x.days}일 거리`}{g ? <> · <i style={{ color: g.c }}>{g.t}</i>{o.eng ? ' ⚙️' : ''}</> : x.kind === 'castle' ? ' · 수비 모름' : ''}</small>
+              <b>{x.kind === 'unit' ? '⚔️' : '🏯'} {nameOf(x)}</b><small>{x.days <= 1 ? '바로 앞' : x.at ? `${x.at} 앞 ${x.days}일` : `${x.days}일 거리`}{g ? <> · <i style={{ color: g.c }}>{g.t}</i>{o.eng ? ' ⚙️' : ''}</> : x.kind === 'castle' && n >= K ? ' · 수비 모름' : ''}</small>
             </button>); })}
           {eyes && <button className={'so-aim' + (look ? ' on' : '')} onClick={() => { setAim({ kind: 'scout' }); if (!look) { const g = gens.filter((x) => !jobOf(x) && !x.ruler).sort((a, b) => a.war + a.lead - b.war - b.lead)[0]; if (g) setIds([g.id]); setDr(0); setOwn(K); setTimeout(() => document.querySelector('.cmodal .pick-row.on')?.scrollIntoView({ block: 'nearest' }), 60); } }}><b>🧭 정찰</b><small>안개 밝히기</small></button>}
         </div>
       )}
-      {(cur || look || weak || !d) && <div className={'so-line' + (cur && od ? '' : weak ? ' bad' : '')}>
+      {(cur || look || weak || !d) && <div className={'so-line' + (cur && od ? '' : weak && n >= K ? ' bad' : '')}>
         {look ? <span>{n > SCOUT_LIGHT ? `${fmtTroops(SCOUT_LIGHT)} 이하로 보내면 1.5배 빨리 다녀요` : '스스로 다니며 지도를 밝혀요. 센 적은 피하고, 다 보면 돌아옵니다'}</span>
           : cur && od ? <span><b style={{ color: GRADES[od.g].c }}>{GRADES[od.g].t}</b> — {od.days === null ? (cur.kind === 'castle' ? `이 병력으로는 빼앗기 어려워요${od.need ? ` (${fmtTroops(od.need)}이면 유리)` : ''}` : '이 병력으로는 지기 쉬워요') : `${cur.kind === 'castle' ? '빼앗는 데' : '이기는 데'} 약 ${od.days}일, 병사 ${fmtTroops(Math.round(od.loss / 100) * 100)}쯤 잃음`}{od.hit ? <> · <b className="bad">옆 {game.castles[od.hit.id].name}의 {fixJosa(`${fmtTroops(od.hit.n)}이(가)`)} 덮칠 수 있음</b></> : ''}{od.days === null ? '' : `${od.g === 'good' ? '' : od.need > n ? ` · ${fmtTroops(od.need)}이면 넉넉함` : od.near ? ' · 구하러 올 적이 가까움' : ''}`}{od.pals ? ` · 먼저 간 ${od.pals}부대와 함께` : ''}{thin ? <> · <b className="bad">성이 비어 위험</b></> : ''}{od.sure === false && game.turn - od.turn >= 2 ? ` · ${game.turn - od.turn}순 전에 본 성이라 수비를 넉넉히 셈` : ''}</span>
-          : weak ? <span>⚠️ 남는 수비 {fmtTroops(left)} — 근처 적 부대 {fmtTroops(danger.foes)}보다 적어 성을 빼앗길 수 있어요</span>
+          : weak && n >= K ? <span>⚠️ 남는 수비 {fmtTroops(left)} — 근처 적 부대 {fmtTroops(danger.foes)}보다 적어 성을 빼앗길 수 있어요</span>
               : !foes.length && n >= K && pals.length ? <span>{fixJosa(`가까이에 칠 적이 없어요. ${pals.join('·')}은(는) 약조한 나라예요`)}</span>
-              : <span>{n < K ? (dm >= K ? '성에 병사가 모자라요. 「징병하기」를 켜면 바로 뽑아 나갈 수 있어요' : draftLeft14(game, castle) >= K ? '병사가 모자라고 징병할 금도 없어요' : '병사가 모자라요') : n > safe(ids) ? (left < 3000 ? '성이 거의 비어요. 적이 오면 위험해요' : '성에 남는 병력이 적어요') : '성을 지킬 병력은 남겨 뒀어요'}</span>}
+              : <span>{n < K ? (max >= K ? '데려갈 병력을 아래에서 정해 주세요' : dm >= K ? '성에 병사가 모자라요. 「징병하기」를 켜면 바로 뽑아 나갈 수 있어요' : draftLeft14(game, castle) >= K ? '병사가 모자라고 징병할 금도 없어요' : '병사가 모자라요') : n > safe(ids) ? (left < 3000 ? '성이 거의 비어요. 적이 오면 위험해요' : '성에 남는 병력이 적어요') : '성을 지킬 병력은 남겨 뒀어요'}</span>}
       </div>}
       {((cur && engOk(cur)) || dm >= K) && <div className="so-togs">
-        {dm >= K && <button className={'so-eng so-dr' + (d ? ' on' : wish ? ' hint' : '')} aria-pressed={!!d} title={`이 성에서 병사를 뽑아 함께 데려갑니다. 1천 명에 금 ${fmtGold(K * dcost)}, 뽑은 만큼 인구가 줄어요. 금은 출진할 때 나갑니다`} onClick={() => (d ? setDr(0) : draftOn())}><i>{d ? '✓' : ''}</i><span><b>💂 {d ? `${fmtTroops(d)} 징병` : '징병하기'}</b><small>{d ? `금 ${fmtGold(d * dcost)}` : wish ? `${fmtTroops(wish)} 뽑으면 유리` : `${fmtTroops(dm)}까지`}</small></span></button>}
+        {dm >= K && <button className={'so-eng so-dr' + (d ? ' on' : wish ? ' hint' : '')} aria-pressed={!!d} title={`이 성에서 병사를 뽑아 함께 데려갑니다. 1천 명에 금 ${fmtGold(K * dcost)}, 뽑은 만큼 인구가 줄어요. 금은 출진할 때 나갑니다`} onClick={() => (d ? draftOff() : draftOn())}><i>{d ? '✓' : ''}</i><span><b>💂 {d ? `${fmtTroops(d)} 징병` : '징병하기'}</b><small>{d ? `금 ${fmtGold(d * dcost)}` : wish ? `${fmtTroops(wish)} 뽑으면 유리` : `${fmtTroops(dm)}까지`}</small></span></button>}
         {cur && engOk(cur) && <button className={'so-eng' + (od?.eng ? ' on' : '')} aria-pressed={!!od?.eng} title="성 앞에 닿으면 공성병기를 만들어 성벽을 다섯 배로 깎습니다. 그때 금이 나가요" onClick={() => setEngPick(!od?.eng)}><i>{od?.eng ? '✓' : ''}</i><span><b>⚙️ 공성병기</b><small>성벽 5배 · 금 {fmtGold(cost)}</small></span></button>}
       </div>}
       {d > 0 && <div className="so-drs"><small>징병</small><Slider min={K} max={dm} step={K} value={d} onChange={(v) => setDr(Math.max(K, low(v)))} style={{ flex: 1 }} /><button className="xs" disabled={d >= dm} onClick={() => setDr(dm)}>최대</button></div>}

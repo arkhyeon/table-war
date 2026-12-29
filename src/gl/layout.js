@@ -68,7 +68,7 @@ function inlineItems(n) {
 const items = (n) => (n._ip === SELF.pass ? n._it : ((n._ip = SELF.pass), (n._it = inlineItems(n))));
 // 두 조각 사이에서 줄을 바꿔도 되는가
 const brk = (a, b) => {
-  if (a.t === 'g' && b.t === 'g') { if ((a.nw && b.nw) || (a.sp && b.g === '·')) return false; return canBreak(a.g, b.g, b.cs.wb); } // 가운뎃점으로 줄을 시작하지 않게
+  if (a.t === 'g' && b.t === 'g') { if ((a.nw && b.nw) || (a.sp && b.g === '·') || a.g === '\u00a0' || b.g === '\u00a0') return false; return canBreak(a.g, b.g, b.cs.wb); } // 가운뎃점으로 줄을 시작하지 않게
   if (b.t === 'g' && b.sp) return false;
   const nw = (x) => (x.t === 'g' ? x.nw : x.cs.ws === 'nowrap'); return !(nw(a) && nw(b));
 };

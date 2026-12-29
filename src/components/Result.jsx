@@ -76,13 +76,13 @@ export default function Result({ game, onExit, onContinue }) {
       <div className={'res ' + tone}>
         <div className="res-body">
           <div className="res-art">
-            <div className="ra-score"><small>점수</small><b><Count to={r.score} wait={2300} /></b>{r.record ? <em>최고 기록!</em> : <i>최고 {r.best.toLocaleString()}</i>}</div>
+            <div className="ra-score"><small>점수</small><b><Count to={r.score} wait={2300} /></b>{r.record ? <em>최고 기록!</em> : r.best > 0 && <i>최고 {r.best.toLocaleString()}</i>}</div>
             {king ? <span className="ev-face"><img src={portraitURL(king, me.color)} alt="" width={84} height={84} /><small>{king.ruler ? '♛ ' : ''}{king.name}</small></span> : <span className="ev-ic">🏯</span>}
             <span className={`res-grade g${r.grade}`} aria-label={`등급 ${r.grade}`}>{r.grade}</span>
           </div>
           <div className="res-head"><h2>{title}</h2><span>{me.name} · {rg ? Math.min(runEnd(game), game.turn - 1) : game.turn}순 · 성 {n}곳{rg && !rg.unify ? ` (목표 ${rg.goal})` : ''}</span>
             {r.win && rg?.unify && <small>온 천하가 내 장수단 앞에 무릎을 꿇었습니다. 난세의 끝을 보았습니다!</small>}
-            {!r.win && !o.held && !other && <small>나라를 잃었지만 겪은 만큼 명성이 남습니다.</small>}
+            {!r.win && !o.held && !other && <small>{r.fame[1] > r.fame[0] ? '나라를 잃었지만 겪은 만큼 명성이 남습니다.' : '다음 판에는 가장 센 이웃과 정전부터 맺고, 빈틈이 난 성 하나를 노려 보세요.'}</small>}
             {r.win && !rg && !o.final && <small>성의 80%를 차지했습니다. 남은 나라까지 계속 싸울 수도 있습니다.</small>}
             {r.win && o.boss && <small>{fixJosa(`${o.boss}을(를) 무너뜨려 천하의 주인이 되었습니다. 이어서 남은 나라까지 통일할 수도 있습니다.`)}</small>}
           </div>

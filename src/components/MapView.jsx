@@ -35,13 +35,15 @@ function riverCurve(pts, amp, seed) {
   return cur;
 }
 
-export default function MapView({ world, regions, nations, selected, me, onClick, home }) {
+export default function MapView({ world, regions, nations, selected, me, onClick, wide }) { // wide: 온 세계 지도 (폰에서는 한 지역만 크게 보여 줌)
   const clipId = 'land' + useId().replace(/:/g, '');
   const svgRef = useRef(null);
   const [vb, setVb] = useState([0, 0, world.W, world.H]);
   const drag = useRef(null);
 
-  // 처음 화면: 세로로 긴 화면(폰)이면 높이에 맞춰 꽉 채움
+  const cap = me != null && nations[me]?.capital != null ? world.regions[nations[me].capital] : null; // 고른 나라의 도읍
+  const keep = ([x, y, w, h]) => [w >= world.W ? (world.W - w) / 2 : Math.max(0, Math.min(world.W - w, x)), h >= world.H ? (world.H - h) / 2 : Math.max(0, Math.min(world.H - h, y)), w, h];
+  // 처음 화면: 가로로 긴 화면(PC)은 폭에 맞춰 꽉 채우고, 세로로 긴 화면(폰)은 높이에 맞추고 고른 나라를 가운데에 (온 세계 지도면 둘레만 크게)
   const fitView = () => {
     const el = svgRef.current;
     const rect = el?.getBoundingClientRect();
@@ -53,12 +55,21 @@ export default function MapView({ world, regions, nations, selected, me, onClick
     }
     if (!rect || !rect.width) return [0, 0, world.W, world.H];
     const ar0 = rect.height / rect.width;
-    if (ar0 <= world.H / world.W) { const h = world.W * ar0, cy = world.regions[home]?.cy ?? world.H / 2; return [0, Math.max(0, Math.min(world.H - h, cy - h / 2)), world.W, h]; } // 가로로 긴 화면(PC): 폭에 맞춰 꽉 채움
-    const w = world.H * (rect.width / rect.height);
-    const cx = home !== null && home !== undefined && world.regions[home] ? world.regions[home].cx : world.W / 2;
-    return [Math.max(0, Math.min(world.W - w, cx - w / 2)), 0, w, world.H];
+    const cx = cap?.cx ?? world.W / 2, cy = cap?.cy ?? world.H / 2;
+    if (ar0 <= world.H / world.W) return keep([0, cy - (world.W * ar0) / 2, world.W, world.W * ar0]);
+    const w = Math.min(world.H / ar0, wide ? world.W * 0.34 : world.W), h = w * ar0; return keep([cx - w / 2, cy - h / 2, w, h]);
   };
-  useEffect(() => setVb(fitView()), [world]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 지도가 바뀌면 처음 화면으로. 다른 나라를 골랐는데 화면 밖(또는 끝)이면 그 나라로 미끄러짐
+  const shown = useRef(null), fly = useRef(0);
+  const glide = (to) => { cancelAnimationFrame(fly.current); const from = vb, t0 = performance.now(), step = (t) => { const k = Math.min(1, Math.max(0, (t - t0) / 320)), e = 1 - (1 - k) ** 3; setVb(to.map((v, i) => from[i] + (v - from[i]) * e)); if (k < 1) fly.current = requestAnimationFrame(step); }; fly.current = requestAnimationFrame(step); };
+  useEffect(() => {
+    if (shown.current !== world) { shown.current = world; cancelAnimationFrame(fly.current); setVb(fitView()); return; }
+    if (!cap) return; const [x, y, w, h] = vb, fx = (cap.cx - x) / w, fy = (cap.cy - y) / h;
+    if (fx < 0.14 || fx > 0.86 || fy < 0.14 || fy > 0.86) glide(keep([cap.cx - w / 2, cap.cy - h / 2, w, h]));
+  }, [world, me]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => cancelAnimationFrame(fly.current), []);
+  // ⤢: 온 지도 ↔ 고른 나라 둘레
+  const whole = () => { const r = svgRef.current?.getBoundingClientRect(), a = fitView(), h = world.W * (r?.width ? r.height / r.width : world.H / world.W), all = keep([0, (world.H - h) / 2, world.W, h]); glide(Math.abs(vb[2] - a[2]) < 1 && a[2] < world.W - 1 ? all : a); };
 
   // 정적 레이어
   const statics = useMemo(() => {
@@ -125,6 +136,7 @@ export default function MapView({ world, regions, nations, selected, me, onClick
   const pointers = useRef(new Map());
   const pinch = useRef(null);
   const onPointerDown = (e) => {
+    cancelAnimationFrame(fly.current);
     pointers.current.set(e.pointerId, [e.clientX, e.clientY]);
     if (pointers.current.size === 2) {
       const [[ax, ay], [bx, by]] = [...pointers.current.values()];
@@ -248,7 +260,7 @@ export default function MapView({ world, regions, nations, selected, me, onClick
         <span className="zoom-lv" title="전체 지도 대비 확대 배율">×{(world.W / vb[2]).toFixed(1)}</span>
         <button className="zoom-btn" onClick={() => zoom(1 / 1.5)}>＋</button>
         <button className="zoom-btn" onClick={() => zoom(1.5)}>－</button>
-        <button onClick={() => setVb(fitView())}>⤢</button>
+        <button aria-label="온 지도 보기 / 고른 나라 보기" onClick={whole}>⤢</button>
       </div>
     </div>
   );
