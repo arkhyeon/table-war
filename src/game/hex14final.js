@@ -81,7 +81,7 @@ export const capHold = (s, c) => (s.final?.cap === c.id && s.final.stage === 'wa
 // 배수의 진: 그 성의 수비는 조금 더 버팀
 export const stand = (s, c) => (capHold(s, c) ? 0.2 : 0);
 // 성을 지키는 장수: 쉬는 장수 가운데 가장 잘 지킬 사람을 불러 세움 (싸우러 나가지 않음 → hex14ai fighters)
-const holder = (g) => g.lead + g.intel * 0.3 + (g.traits || []).reduce((a, [t, l]) => a + ({ 수성: 40, 철벽: 30, 궁술: 20 }[t] || 0) * l, 0);
+const holder = (g) => g.lead + g.war * 0.4 + g.intel * 0.4 + (g.traits || []).reduce((a, [t, l]) => a + ({ 수성: 40, 철벽: 30, 궁술: 20 }[t] || 0) * l, 0);
 export function setLord(s) {
   const f = s.final, c = f && s.castles[f.cap]; if (!c || !f.ids.includes(c.owner)) return null; const now = s.generals[f.lord];
   if (now?.status === 'active' && now.castle === c.id && now.nation === c.owner && now.unit == null) return now;

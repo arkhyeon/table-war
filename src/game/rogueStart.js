@@ -5,6 +5,7 @@ import { createGame } from './setup.js';
 import { createHex14, buildGrid, updateSeen } from './hex14.js';
 import { powerOf } from './hex14gov.js';
 import { setupRogue, goalOf } from './hex14rogue.js';
+import { lineUp } from './hex14extra.js';
 
 export const ROGUE_DETAIL = 'coarse', ROGUE_NATIONS = 6;
 export const FOG_GOAL = 2; // 안개 판은 목표 성이 2곳 적음 (자동으로 60판씩 돌려 보니 이만큼 줄여야 모두 공개와 승률이 비슷함)
@@ -21,7 +22,7 @@ export function rogueChoices(seed0, lv) {
     const cities = h.castles.filter((c) => c.kind !== 'pass');
     const list = h.nations.filter((n) => n.alive).map((n) => {
       const my = cities.filter((c) => c.owner === n.id), land = cities.filter((c) => comp[c.tile] === comp[my[0]?.tile]);
-      const gens = Object.values(h.generals).filter((g) => g.nation === n.id && g.status === 'active').sort((a, b) => b.ruler - a.ruler || b.war + b.lead - a.war - a.lead);
+      const all = Object.values(h.generals).filter((g) => g.nation === n.id && g.status === 'active'), king = all.filter((g) => g.ruler), gens = [...king, ...lineUp(all.filter((g) => !g.ruler), king)]; // 군주와, 군주에게 모자란 능력을 채워 주는 장수부터
       return { id: n.id, name: n.name, color: n.color, castles: my.length, land: land.length, foes: new Set(land.map((c) => c.owner).filter((o) => o !== null && o !== n.id)).size, power: powerOf(h, n.id), gens: gens.map((g) => ({ id: g.id, name: g.name, pool: g.pool, war: g.war, lead: g.lead, intel: g.intel, pol: g.pol, ruler: g.ruler, traits: g.traits })) };
     }).filter((x) => x.castles && x.land >= 14 && x.foes >= 2).sort((a, b) => a.power - b.power).slice(0, 3);
     if (list.length >= 3) return { seed, scn, world, list, cities: cities.length, goal: goalOf(cities.length, lv) };

@@ -47,18 +47,20 @@ export function startScout(s, grid, u) {
   u.queue = []; go(s, grid, u, false);
   return { ok: true, msg: `🧭 ${gensOf(s, u.gens)[0]?.name} 부대가 안개 속을 살피러 갑니다. 센 적은 피하고, 다 보면 돌아와요` };
 }
-// 그 성에서 정찰 보낼 장수: 맡은 일 없고 싸움이 가장 약한 사람부터 (임금은 맨 나중)
+// 싸움에 가장 덜 아쉬운 장수부터: 무력·통솔·지력 가운데 가장 높은 것이 낮은 사람
+const use = (g) => Math.max(g.war, g.lead, g.intel) + (g.war + g.lead + g.intel) / 100;
+// 그 성에서 정찰 보낼 장수: 맡은 일 없고 싸움에 가장 덜 아쉬운 사람부터 (임금은 맨 나중)
 export function scoutFrom(s, c) {
-  const busy = new Set(Object.values(c.jobs || {})), w = (x) => (x.ruler ? 1e4 : 0) + (busy.has(x.id) ? 1e3 : 0) + x.war + x.lead;
+  const busy = new Set(Object.values(c.jobs || {})), w = (x) => (x.ruler ? 1e4 : 0) + (busy.has(x.id) ? 1e3 : 0) + use(x);
   return Object.values(s.generals).filter((g) => g.castle === c.id && g.nation === c.owner && g.status === 'active' && g.unit == null).sort((a, b) => w(a) - w(b))[0] || null;
 }
-// 정찰 보내기 추천: 장수가 셋 이상이고 넉넉한 성에서, 맡은 일 없고 싸움이 가장 약한 장수 하나
+// 정찰 보내기 추천: 장수가 셋 이상이고 넉넉한 성에서, 맡은 일 없고 싸움에 가장 덜 아쉬운 장수 하나
 export function scoutPick(s, grid) {
   if (!canScout(s) || s.units.some((u) => u.nation === s.playerId && u.scout)) return null; let best = null;
   for (const c of s.castles) {
     if (c.owner !== s.playerId || c.founding || c.troops < 5000 || s.units.some((u) => enemy(s, s.playerId, u.nation) && grid.dist(u.tile, c.tile) <= 4)) continue;
     const busy = new Set(Object.values(c.jobs || {})), gs = Object.values(s.generals).filter((g) => g.castle === c.id && g.nation === s.playerId && g.status === 'active' && g.unit == null); if (gs.length < 3) continue;
-    const g = gs.filter((x) => !x.ruler && !busy.has(x.id)).sort((a, b) => a.war + a.lead - b.war - b.lead)[0]; if (g && (!best || gs.length > best.n)) best = { c, g, n: gs.length };
+    const g = gs.filter((x) => !x.ruler && !busy.has(x.id)).sort((a, b) => use(a) - use(b))[0]; if (g && (!best || gs.length > best.n)) best = { c, g, n: gs.length };
   }
   return best && scoutAim(s, grid, { id: -1, nation: s.playerId, gens: [best.g.id], tile: best.c.tile, troops: SCOUT_TROOPS })?.kind === 'look' ? best : null;
 }

@@ -55,7 +55,7 @@ export default function RogueSetup({ onStart, onClose, setBusy, run, onResume })
         {ch?.list.map((n, i) => (
           <button key={n.id} className={'rs-opt rs-nat' + (pick === i ? ' sel' : '')} onClick={() => setPick(i)}>
             <span className="rs-nt"><span className="chip" style={{ background: n.color }} /><b>{n.name}</b><small className="muted">🏯 {n.castles}성 · 병력 {fmtTroops(n.power)} · 이웃 {n.foes}나라</small></span>
-            <span className="rs-gens">{n.gens.slice(0, 3).map((g) => <span key={g.id}><img src={portraitURL(g, n.color)} alt="" width={50} height={50} /><b>{g.ruler ? '♛' : ''}{g.name}</b><small>무{g.war} 통{g.lead}</small><small className="hl">{(g.traits || []).slice(0, 1).map(tlabel).join(' ')}</small></span>)}</span>
+            <span className="rs-gens">{n.gens.slice(0, 3).map((g) => <span key={g.id}><img src={portraitURL(g, n.color)} alt="" width={50} height={50} /><b>{g.ruler ? '♛' : ''}{g.name}</b><small>무{g.war} 통{g.lead} 지{g.intel}</small><small className="hl">{(g.traits || []).slice(0, 1).map(tlabel).join(' ')}</small></span>)}</span>
           </button>
         ))}
       </div>

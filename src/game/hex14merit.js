@@ -78,6 +78,7 @@ export function meritTurn(s) {
 const WIT = new Set(['책략', '천기', '매복', '화공', '보좌', '공병']); // 싸움터의 꾀: 지력이 높으면 문관에게도 어울림
 export function traitFit(g, k) {
   const d = ((g.war || 0) + (g.lead || 0) - (g.intel || 0) - (g.pol || 0)) / 80, cl = (v) => Math.max(0.2, Math.min(1.6, v));
+  if (k === '책략') return (g.intel || 0) >= 70 ? 1.6 : 0.1; // 계략은 지력이 가장 높은 장수의 것이라, 지력 낮은 장수에게는 쓸모가 없음
   if (WIT.has(k)) return Math.max(cl(1 + d), (g.intel || 0) >= 75 ? 1.3 : 0.2);
   return cl(T14[k].cat === 'mil' ? 1 + d : 1 - d);
 }

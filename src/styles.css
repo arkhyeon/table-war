@@ -1235,3 +1235,21 @@ body:has(.cp-bg) .rg-hud .rg-card, body:has(.cp-bg) .h14-todo { display: none; }
 /* 난세: 결전 앞당기기 */
 .rg-early { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; border: 1px solid #ffcf5a77; background: #ffcf5a14; } .rg-early span { display: flex; flex-direction: column; gap: 3px; } .rg-early b { font-size: 15px; color: #ffdf9a; } .rg-early small { font-size: 13px; line-height: 1.5; } .rg-early button { min-height: 44px; }
 @media (max-width: 374px) { .unit-hint .uh-lb { display: none; } .setup-opts { font-size: 13px; gap: 0 4px; } .nation-item { padding-left: 10px; padding-right: 10px; gap: 4px; } .nation-item > small { font-size: 11.5px; } }
+
+/* 부대·성의 세 힘: 무력 = 공격 · 통솔 = 방어 · 지력 = 계략 (100이 보통) */
+.roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 6px 0; }
+.roles > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); line-height: 1.3; }
+.roles b { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.roles b i { font-style: normal; font-size: 15px; font-weight: 800; }
+.roles .hi b i { color: #f0c24b; }
+.roles .lo b i { color: #ff9a86; }
+.roles small { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-use { background: rgba(240, 194, 75, 0.2); border-radius: 4px; padding: 0 3px; }
+.stats[data-tip] { text-decoration: underline dotted #ffffff40; text-underline-offset: 3px; }
+.stat-tiles.tri { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fac-jobs em { font-style: normal; display: flex; justify-content: space-between; gap: 4px; }
+.fac-jobs em i { font-style: normal; font-weight: 700; color: #9fd6a3; }
+.help-ab { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.03); }
+.help-ab > div:not(.sec-h) { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 6px; padding: 5px 0; border-top: 1px solid var(--line); line-height: 1.45; }
+.help-ab b { color: var(--text); }
+.help-ab small { display: block; padding-top: 6px; border-top: 1px solid var(--line); line-height: 1.45; }

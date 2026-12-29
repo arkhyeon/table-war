@@ -4,6 +4,7 @@ import { log, order, orderNew, sortie, gensOf, nearestCastle, idleUnits, enemy, 
 import { unitStrike, strikeFrom, roomyKeep, holdBack, bestGens, knownGuard, siegeOdds, wouldBe, party } from './hex14odds.js';
 import { pathDays } from './hex14reach.js';
 import { stages, roads, finalLeft } from './hex14final.js';
+import { might } from './hex14extra.js';
 import { fmtTroops } from './format.js';
 
 const nameOf = (s, u) => gensOf(s, u.gens)[0]?.name || '';
@@ -65,13 +66,13 @@ export function planGens(s, grid, max = 8) {
   const near = new Map(mine.map((c) => [c.id, Math.min(...foes.map((x) => grid.dist(x.tile, c.tile)))])), at = new Map(mine.map((c) => [c.id, []])), S = stages(s, grid); // S: 결전지 (있으면 그리로만)
   for (const g of Object.values(s.generals)) if (g.nation === pid && g.status === 'active' && g.unit == null) at.get(g.castle)?.push(g);
   const front = (S.length ? S : mine.filter((c) => near.get(c.id) <= 6 * k && c.kind !== 'pass' && !besieged(s, grid, c))).map((c) => ({ c, n: at.get(c.id).length + s.units.filter((u) => u.nation === pid && u.transfer && u.order?.kind === 'castle' && u.order.id === c.id).length })).filter((x) => x.n < 3).sort((a, b) => a.n - b.n || b.c.troops - a.c.troops);
-  const rear = mine.filter((c) => (S.length ? !S.includes(c) && !besieged(s, grid, c) : near.get(c.id) > 6 * k) && c.troops >= 3000 && !s.units.some((u) => enemy(s, pid, u.nation) && grid.dist(u.tile, c.tile) <= (S.length ? 3 : 6) * k)).flatMap((c) => at.get(c.id).slice().sort((a, b) => b.war + b.lead - a.war - a.lead).slice(0, S.length && near.get(c.id) > 6 * k ? undefined : -1).filter((g) => !g.ruler && g.war + g.lead >= 120).map((g) => ({ g, c })));
+  const rear = mine.filter((c) => (S.length ? !S.includes(c) && !besieged(s, grid, c) : near.get(c.id) > 6 * k) && c.troops >= 3000 && !s.units.some((u) => enemy(s, pid, u.nation) && grid.dist(u.tile, c.tile) <= (S.length ? 3 : 6) * k)).flatMap((c) => at.get(c.id).slice().sort((a, b) => might([b]) - might([a])).slice(0, S.length && near.get(c.id) > 6 * k ? undefined : -1).filter((g) => !g.ruler && might([g]) >= 0.85).map((g) => ({ g, c })));
   // 병력이 적은데 장수만 몰린 전선 성에서도, 병력은 많은데 이끌 장수가 없는 성으로 나눔 (병사 5백만 데리고 감)
-  const spareF = S.length ? [] : mine.filter((c) => near.get(c.id) <= 6 * k && !rear.some((x) => x.c === c) && !besieged(s, grid, c)).flatMap((c) => at.get(c.id).slice().sort((a, b) => b.war + b.lead - a.war - a.lead).slice(0, c.troops < 12000 ? -1 : -2).filter((g) => !g.ruler && g.war + g.lead >= 120).map((g) => ({ g, c, few: true })));
+  const spareF = S.length ? [] : mine.filter((c) => near.get(c.id) <= 6 * k && !rear.some((x) => x.c === c) && !besieged(s, grid, c)).flatMap((c) => at.get(c.id).slice().sort((a, b) => might([b]) - might([a])).slice(0, c.troops < 12000 ? -1 : -2).filter((g) => !g.ruler && might([g]) >= 0.85).map((g) => ({ g, c, few: true })));
   const out = [], used = new Map(); // used: 그 성에서 이미 떼어 준 병력
   for (let pass = 0; pass < 3 && out.length < max; pass++) for (const F of front) {
     if (F.n !== pass || out.length >= max) continue;
-    const pick = (L) => L.map((x) => [grid.dist(x.c.tile, F.c.tile) - (x.g.war + x.g.lead) / 8, x]).filter(([, x]) => x.c !== F.c && grid.dist(x.c.tile, F.c.tile) <= 40 * k).sort((a, b) => a[0] - b[0])[0]?.[1], r = pick(rear) || (pass === 0 && F.c.troops >= 15000 ? pick(spareF) : null); if (!r) continue;
+    const pick = (L) => L.map((x) => [grid.dist(x.c.tile, F.c.tile) - might([x.g]) * 18, x]).filter(([, x]) => x.c !== F.c && grid.dist(x.c.tile, F.c.tile) <= 40 * k).sort((a, b) => a[0] - b[0])[0]?.[1], r = pick(rear) || (pass === 0 && F.c.troops >= 15000 ? pick(spareF) : null); if (!r) continue;
     if (r.few) { spareF.splice(spareF.indexOf(r), 1); F.n++; out.push({ g: r.g.id, from: r.c.id, to: F.c.id, amt: 1000 }); continue; }
     const spare = r.c.troops - (used.get(r.c.id) || 0) - Math.max(r.c.capital ? 5000 : 2000, S.length ? roomyKeep(s, grid, r.c) : 0), amt = Math.max(1000, Math.min(20000, Math.floor(spare / 1000) * 1000));
     rear.splice(rear.indexOf(r), 1); used.set(r.c.id, (used.get(r.c.id) || 0) + amt); F.n++; out.push({ g: r.g.id, from: r.c.id, to: F.c.id, amt });

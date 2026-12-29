@@ -81,7 +81,7 @@ function spawnOne(s, grid, rng, oid, cities, cap) {
   const tier = troops >= 15000 ? 3 : troops >= 10000 ? 2 : 1;
   s.generals[gid] = { id: gid, name, war: 72 + Math.floor(rng() * 20), lead: 62 + Math.floor(rng() * 20), intel: 20 + Math.floor(rng() * 20), pol: 10 + Math.floor(rng() * 15), traits: [['맹장', tier], [KIND_TRAIT[kind], tier]], boss, kind, nation: oid, castle: null, unit: null, status: 'active' };
   const uid = s.nextUnit++;
-  s.units.push({ id: uid, nation: oid, gens: [gid], troops, max: troops, morale: 90, tile: spot, path: [], order: null, mp: 0, home: null, wait: 0, cd: 0, navy: kind === '해적', ships: kind === '해적' || undefined, outlaw: kind });
+  s.units.push({ id: uid, nation: oid, gens: [gid], troops, max: troops, morale: 90, tile: spot, path: [], order: null, mp: 0, home: null, wait: 0, navy: kind === '해적', ships: kind === '해적' || undefined, outlaw: kind });
   s.generals[gid].unit = uid;
   const victims = owned.filter((c) => grid.dist(c.tile, spot) <= 8).map((c) => c.owner);
   // 안개 속 못 본 성의 이름이 소식으로 새지 않게, 우리에게 알릴 땐 가까운 우리 성 이름으로

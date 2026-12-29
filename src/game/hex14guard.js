@@ -5,6 +5,7 @@ import { fixJosa } from './josa.js';
 import { fmtTroops } from './format.js';
 import { log, enemy, sortie, order, commandCap, districtTiles, sendTroops } from './hex14.js';
 import { powerOf, pactOf, addRel, bordering } from './hex14gov.js';
+import { lineUp } from './hex14extra.js';
 import { lordOf, vassalsOf } from './hex14vassal.js';
 
 const cities = (s, nid) => s.castles.filter((c) => c.owner === nid && c.kind !== 'pass').length;
@@ -34,8 +35,8 @@ function relief(s, grid, helper, foeUnits) {
   for (const f of foeUnits.slice().sort((a, b) => a.troops - b.troops)) {
     const from = s.castles.filter((c) => c.owner === helper && c.troops >= 9000 && grid.dist(c.tile, f.tile) <= 14 * k).sort((a, b) => grid.dist(a.tile, f.tile) - grid.dist(b.tile, f.tile)).slice(0, 4);
     for (const c of from) {
-      const gs = Object.values(s.generals).filter((g) => g.castle === c.id && g.nation === helper && g.status === 'active' && g.unit == null).sort((a, b) => b.lead + b.war - a.lead - a.war);
-      const ids = gs.slice(0, Math.min(2, Math.max(1, gs.length - 1))).map((g) => g.id);
+      const gs = Object.values(s.generals).filter((g) => g.castle === c.id && g.nation === helper && g.status === 'active' && g.unit == null); // 하나는 성에 남김
+      const ids = lineUp(gs).slice(0, Math.min(2, Math.max(1, gs.length - 1))).map((g) => g.id);
       const amt = Math.min(commandCap(s, ids), c.troops * 0.55);
       if (!ids.length || amt < f.troops * 0.5) continue;
       const r = sortie(s, grid, c.id, ids, amt);

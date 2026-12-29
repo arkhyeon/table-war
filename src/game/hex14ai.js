@@ -7,6 +7,8 @@ import { aiBuild, aiForts } from './hex14build.js';
 import { aiPolicy } from './hex14policy.js';
 import { lordOf } from './hex14vassal.js';
 import { DIFFICULTY } from './rules.js';
+import { castleGens, castleStats } from './hex14traits.js';
+import { lineUp, might } from './hex14extra.js';
 import { makeRng } from './rng.js';
 import { sortie, order, nearestCastle, commandCap, gensOf, draft14, draftMax14, enemy, buildSiege, SIEGE_COST, sendTroops, summonGeneral, roomOf, draftCost, findPath, absDay, besieged } from './hex14.js';
 
@@ -203,12 +205,16 @@ export function stockOf(s, nid) {
   stockMemo.m.set(nid, v);
   return v;
 }
+// 장수 능력까지 친 부대의 힘 (세 능력이 모두 70인 장수 하나 = 1): 약한 장수뿐이면 함부로 덤비지 않고, 능력이 고루 갖춰지면 더 큰 성도 노림
+const grip = (gs) => Math.max(0.65, Math.min(1.4, might(gs)));
+// 성을 지키는 장수의 통솔까지 친 수비 (장수가 없는 성 = 병사 수 그대로)
+const firm = (s, c) => { const L = genIdx && genIdx.s === s ? (genIdx.m.get(c.id) || []).filter((g) => g.castle === c.id && g.status === 'active' && g.nation === c.owner) : castleGens(s, c); return L.length ? castleStats(L).def / castleStats([]).def : 1; };
 export function fighters(s, c) {
   const pool = genIdx && genIdx.s === s ? genIdx.m.get(c.id) || [] : Object.values(s.generals);
   const gs = pool.filter((g) => g.castle === c.id && g.status === 'active' && g.id !== s.final?.lord); // 결전의 성을 맡은 장수는 나가지 않음
   if (gs.length <= 1) return gs;
   const keeper = gs.slice().sort((a, b) => b.pol - a.pol)[0];
-  return gs.filter((g) => g !== keeper || g.war + g.lead >= 170).sort((a, b) => b.war * 1.2 + b.lead - b.pol * 0.3 - (a.war * 1.2 + a.lead - a.pol * 0.3));
+  return lineUp(gs.filter((g) => g !== keeper || g.war + g.lead >= 170)); // 무력·통솔·지력이 서로 채워지게 앞에서부터
 }
 
 // 성 주변 위협: 6칸 안 적 부대 병력 합
@@ -346,7 +352,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       const c = s.castles[u.order.id];
       const ours = s.units.filter((x) => x.nation === nid && x.order?.kind === 'castle' && x.order.id === c.id).reduce((a, x) => a + x.troops, 0);
       if (u.troops < 1500) { // 한번 나섰으면 잔병이 될 때까지 밀어붙임 (수비가 늘었다고 내빼지 않음)
-        const t = u.troops >= 1500 ? tgt(u.tile, u.troops) : null;
+        const t = u.troops >= 1500 ? tgt(u.tile, u.troops * grip(gensOf(s, u.gens))) : null;
         if (t && t.id !== c.id) order(s, grid, u, 'castle', t.id);
         else if (home) order(s, grid, u, 'castle', home.id);
         continue;
@@ -364,7 +370,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       const guard = c.troops + s.units.filter((x) => x.nation === c.owner && grid.dist(x.tile, c.tile) <= 3 * grid.k).reduce((a, x) => a + x.troops, 0);
       const ours = s.units.filter((x) => x.nation === nid && x.order?.kind === 'castle' && x.order.id === c.id).reduce((a, x) => a + x.troops, 0);
       if (agg < 0.5 && guard * (c.dur > c.maxDur * 0.3 ? 1.5 : 1) > ours * 2.2) { // 병력이 넘치면 수비가 불어나도 밀어붙임
-        const t = tgt(u.tile, u.troops);
+        const t = tgt(u.tile, u.troops * grip(gensOf(s, u.gens)));
         if (t && t.id !== c.id) { order(s, grid, u, 'castle', t.id); continue; }
         if (grid.dist(u.tile, c.tile) > 3 * grid.k) { order(s, grid, u, 'castle', home.id); continue; }
       }
@@ -376,7 +382,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     const o = u.order;
     const bad = !o || (o.kind === 'castle' && !enemy(s, nid, s.castles[o.id].owner) && o.id !== home?.id) || (o.kind === 'unit' && !s.units.some((x) => x.id === o.id)) || (o.kind === 'tile' && !u.path.length);
     if (bad || !u.path.length) {
-      const t = tgt(u.tile, u.troops);
+      const t = tgt(u.tile, u.troops * grip(gensOf(s, u.gens)));
       if (t) order(s, grid, u, 'castle', t.id);
       else if (home) order(s, grid, u, 'castle', home.id);
     }
@@ -513,7 +519,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     if (scope) gs.sort((a, b) => b.war - a.war);
     const gids = gs.slice(0, Math.min(n.strat === 'blitz' || smart(s, nid) ? 3 : 2, gs.length)).map((g) => g.id);
     const troops = Math.min(commandCap(s, gids), spare);
-    const t = tgt(c.tile, troops);
+    const t = tgt(c.tile, troops * grip(gensOf(s, gids)));
     if (!t) continue;
     // 성벽이 두꺼운 성을 칠 때는 금이 넉넉하면 공성병기를 끌고 감 (속공은 더 쉽게)
     const r = sortie(s, grid, c.id, gids, troops); // 공성병기는 끌고 가지 않고 성 앞에서 만듦 (느려지지 않게)
@@ -534,7 +540,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       const spare = Math.floor((c.troops - Math.max(2500, c.troops * P.reserve * 0.8 * (1 - 0.5 * agg), foeCastle * 0.4 * (1 - 0.5 * agg), th * 1.2, keepOf(c))) / 1000) * 1000;
       const gids = gs.slice(0, Math.min(3, gs.length)).map((g) => g.id);
       const troops = Math.min(commandCap(s, gids), spare);
-      if (troops >= 5000) ready.push({ c, gids, troops });
+      if (troops >= 5000) ready.push({ c, gids, troops, eff: troops * grip(gensOf(s, gids)) });
     }
     if (ready.length >= 2) {
       const stall = stallOf(s, n);
@@ -546,11 +552,11 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
         .sort((a, b) => (b.owner === focus) - (a.owner === focus) || a.troops - b.troops);
       for (const x of cands.slice(0, 4 + Math.round(4 * agg))) {
         if (ops <= 0 || ready.length < 2) break;
-        const guard = (x.troops + (x.owner === null ? 0 : s.units.filter((u) => u.nation === x.owner && grid.dist(u.tile, x.tile) <= 3 * grid.k).reduce((a, u) => a + u.troops, 0))) * (x.dur > x.maxDur * 0.3 ? 1.5 : 1);
+        const guard = (x.troops * firm(s, x) + (x.owner === null ? 0 : s.units.filter((u) => u.nation === x.owner && grid.dist(u.tile, x.tile) <= 3 * grid.k).reduce((a, u) => a + u.troops, 0))) * (x.dur > x.maxDur * 0.3 ? 1.5 : 1);
         // 가까운 성 넷까지 힘을 모음 (셋으론 장수 많은 대국 거점 성을 못 넘었음)
         const near = ready.filter((r) => grid.dist(r.c.tile, x.tile) <= (14 + 4 * agg) * grid.k).sort((a, b) => grid.dist(a.c.tile, x.tile) - grid.dist(b.c.tile, x.tile)).slice(0, 4 + Math.round(2 * agg));
         const ours = s.units.filter((u) => u.nation === nid && u.order?.kind === 'castle' && u.order.id === x.id).reduce((a, u) => a + u.troops, 0);
-        if (near.length < 2 || near.reduce((a, r) => a + r.troops, 0) + ours < guard * need) continue;
+        if (near.length < 2 || near.reduce((a, r) => a + r.eff, 0) + ours < guard * need) continue;
         const dOf = (r) => grid.dist(r.c.tile, x.tile), far = Math.max(...near.map(dOf));
         for (const r of near) {
           const wait = smart(s, nid) ? Math.min(12, Math.floor(((far - dOf(r)) / grid.k) * 1.3)) : 0;
@@ -743,7 +749,7 @@ function pickTarget(s, grid, nid, from, troops, P = STRATS.expand, focus = null,
     const d = grid.dist(c.tile, from);
     if (d > 20 * grid.k) continue;
     if (!neutral && frontier(s, grid, nid, c) === Infinity) continue; // 남의 나라 땅 너머 성은 노리지 않음
-    const guard = c.troops + unitGuard(s, grid, c);
+    const guard = c.troops * firm(s, c) + unitGuard(s, grid, c);
     // 이미 그 성으로 가는 우리 부대와 힘을 합침
     const ours = oursM.get(c.id) || 0;
     const stall = stallOf(s, n); // 교착이 길수록 과감해짐
@@ -771,7 +777,7 @@ export function aiIdle(s, grid) {
     if ((u.troops < u.max * 0.3 || u.morale < 25) && home) { order(s, grid, u, 'castle', home.id); continue; }
     const wars = new Set();
     for (const x of s.units) if (x.nation === u.nation && x.order?.kind === 'castle') { const o = s.castles[x.order.id]?.owner; if (o !== null && o !== undefined && o >= 0 && o !== u.nation) wars.add(o); }
-    const t = pickTarget(s, grid, u.nation, u.tile, u.troops, STRATS[n.strat || 'expand'], n.focus ?? null, wars, null, stockOf(s, u.nation));
+    const t = pickTarget(s, grid, u.nation, u.tile, u.troops * grip(gensOf(s, u.gens)), STRATS[n.strat || 'expand'], n.focus ?? null, wars, null, stockOf(s, u.nation));
     if (t) order(s, grid, u, 'castle', t.id);
     else if (home) order(s, grid, u, 'castle', home.id);
   }

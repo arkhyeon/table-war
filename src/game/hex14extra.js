@@ -121,54 +121,99 @@ export function groundWords(s, grid, tile) {
 export const fireMult = (s, grid, tile) => { const k = grid ? weatherAt(s, grid, tile) : s.weather?.kind, g = grid ? groundAt(s, grid, tile) : { snow: 0, wet: 0 }; return ({ wind: 1.6, rain: 0.5, snow: 0.7 })[k] * (k !== 'rain' && g.wet > 0.5 ? 0.8 : 1) || (g.wet > 0.5 || g.snow > 0.5 ? 0.75 : 1); };
 
 // ── 고유 전법: 이름난 장수만 쓰는 전법 ──
-// kind: atk(큰 피해) · fire(불, 옆 적까지·날씨 영향) · shout(주변 적 사기↓·발 묶음) · guard(이틀 동안 받는 피해 절반) · scare(적 사기 크게↓)
+// kind: 무력 — atk(큰 피해) · shout(주변 적 사기↓·발 묶음) / 통솔 — guard(사흘 동안 받는 피해 −40%) / 지력 — fire(불, 옆 적까지·날씨 영향) · scare(적 사기 크게↓)
 export const UNIQUE = {
   관우: ['청룡언월', 'atk', 3.0, 15], 장비: ['장판교 일갈', 'shout', 1.6, 22], 조운: ['단기돌파', 'atk', 2.6, 12], 마초: ['금마돌격', 'atk', 2.7, 12],
   황충: ['백보천양', 'atk', 2.5, 8], 여포: ['무쌍', 'atk', 3.2, 18], 장료: ['위진합비', 'atk', 2.6, 18], 허저: ['나의투구', 'atk', 2.4, 10],
   전위: ['쌍철극', 'atk', 2.5, 10], 손책: ['소패왕', 'atk', 2.5, 12], 감녕: ['백기야습', 'atk', 2.3, 16], 태사자: ['신궁', 'atk', 2.3, 8],
   하후돈: ['발시담목', 'atk', 2.4, 14], 하후연: ['신속', 'atk', 2.2, 8], 위연: ['자오곡', 'atk', 2.3, 10], 서황: ['장구직입', 'atk', 2.3, 10],
-  제갈량: ['팔진', 'guard', 1.6, 10], 사마의: ['신산', 'scare', 1.8, 25], 주유: ['적벽화공', 'fire', 2.6, 15], 육손: ['이릉화공', 'fire', 2.4, 15],
-  방통: ['연환계', 'fire', 2.0, 12], 곽가: ['유책', 'scare', 1.6, 20], 순욱: ['왕좌지재', 'guard', 1.4, 8], 가후: ['이간', 'scare', 1.5, 22],
-  조조: ['난세의 간웅', 'scare', 2.0, 20], 손권: ['강동의 주인', 'guard', 1.5, 8], 유비: ['인덕', 'guard', 1.4, 6], 원소: ['사세삼공', 'atk', 1.8, 8],
+  제갈량: ['팔진', 'guard', 1.6, 10], 사마의: ['신산', 'scare', 1.8, 28], 주유: ['적벽화공', 'fire', 2.6, 8], 육손: ['이릉화공', 'fire', 2.4, 8],
+  방통: ['연환계', 'fire', 2.3, 8], 곽가: ['유책', 'scare', 1.6, 24], 순욱: ['왕좌지재', 'guard', 1.4, 8], 가후: ['이간', 'scare', 1.5, 26],
+  조조: ['난세의 간웅', 'scare', 2.0, 24], 손권: ['강동의 주인', 'guard', 1.5, 8], 유비: ['인덕', 'guard', 1.4, 6], 원소: ['사세삼공', 'atk', 1.8, 8],
   여몽: ['백의도강', 'atk', 2.2, 12], 노숙: ['연합', 'guard', 1.3, 6], 등애: ['음평 기습', 'atk', 2.4, 15], 강유: ['일신시담', 'atk', 2.4, 12],
   // 세계 시나리오의 이름난 장수
   한니발: ['칸나에 포위', 'atk', 3.0, 25], 스키피오: ['자마의 계략', 'atk', 2.4, 15], 나폴레옹: ['아우스터리츠', 'atk', 2.8, 22], 넬슨: ['트라팔가르', 'atk', 2.6, 15],
-  웰링턴: ['역사면 방어', 'guard', 1.6, 8], 쿠투조프: ['초토화', 'scare', 1.6, 22], 칭기즈칸: ['기마 포위', 'atk', 2.8, 20], 수부타이: ['우회 기동', 'atk', 2.6, 18],
+  웰링턴: ['역사면 방어', 'guard', 1.6, 8], 쿠투조프: ['초토화', 'scare', 1.6, 26], 칭기즈칸: ['기마 포위', 'atk', 2.8, 20], 수부타이: ['우회 기동', 'atk', 2.6, 18],
   '오다 노부나가': ['삼단 철포', 'atk', 2.6, 15], '다케다 신겐': ['풍림화산', 'atk', 2.5, 15], '우에스기 겐신': ['차륜진', 'atk', 2.6, 15], 이순신: ['학익진', 'atk', 3.0, 25],
   을지문덕: ['살수 수공', 'atk', 2.8, 20], 연개소문: ['비도술', 'atk', 2.3, 12], 이세민: ['현무문', 'atk', 2.4, 12], 이정: ['육화진', 'guard', 1.5, 8],
-  살라딘: ['하틴의 갈증', 'scare', 1.8, 22], 리처드: ['사자심왕', 'atk', 2.6, 15], 잔다르크: ['오를레앙의 깃발', 'scare', 1.6, 20], 티무르: ['절름발이 정복자', 'atk', 2.6, 18],
+  살라딘: ['하틴의 갈증', 'scare', 1.8, 26], 리처드: ['사자심왕', 'atk', 2.6, 15], 잔다르크: ['오를레앙의 깃발', 'scare', 1.6, 24], 티무르: ['절름발이 정복자', 'atk', 2.6, 18],
 };
 export const uniqueOf = (g) => UNIQUE[g.name] || null;
 
-// 오늘 부대 u가 쓸 전법: 고유 전법이 있으면 먼저(25%), 없으면 능력 70 이상으로 돌격·일제사격·화계
-const BASIC = { war: ['돌격', 'atk', 2.2, 8], lead: ['일제사격', 'atk', 1.8, 5], intel: ['화계', 'fire', 1.6, 10] };
-// 같은 장수라도 형세에 맞는 전법을 고름: 비 온 강가의 수공, 눈밭의 야습, 산의 낙석, 밀릴 때의 방원진, 사기가 꺾였을 때의 독려
+// ── 능력마다 맡은 일 ── 무력 = 세게 들이침(돌격·일제사격) · 통솔 = 덜 맞고 버팀(방원진·독려) · 지력 = 계략(화계·수공·낙석·기습, 성에서는 땅굴·화공)
+// 전법은 능력마다 따로 나오고 따로 쉼(사흘). 능력이 70은 되어야 나오고, 높을수록 잦음 (70 → 하루 10%, 100 → 40%)
+const BASIC = { war: ['돌격', 'atk', 2, 6], lead: ['방원진', 'guard', 1, 3], intel: ['화계', 'fire', 1.6, 4] };
+// 기록에 적을 그림
+export const TAC_ICON = { atk: '⚔️', shout: '⚔️', guard: '🛡️', cheer: '🛡️', fire: '🔥', water: '🌊', rock: '⛰️', snow: '❄️', scare: '🧠', dig: '🕳️' };
+export const slotOf = (kind) => (kind === 'atk' || kind === 'shout' ? 'war' : kind === 'guard' || kind === 'cheer' ? 'lead' : 'intel');
+export const tacRate = (v) => (v < 70 ? 0 : Math.min(0.4, (v - 60) / 100));
+export const ace = (gs, k) => gs.reduce((m, g) => (g[k] > (m?.[k] ?? 0) ? g : m), null); // 그 능력이 가장 높은 장수
+// 계략의 피해 = √(내 병사 × 적 병사) × PLOT × 전법 배율 × 지력 비. 내 병사 수가 아니라 두 군대의 크기로 정해져, 병사가 적어도 큰 군대에 통함 (서로 1만이면 화계 한 번 ≈ 하루 싸움만큼)
+export const PLOT = 0.018;
+export const GUARD = 0.4, DIG = 0.08; // 방원진을 친 동안 덜 맞는 몫 · 땅굴 한 번에 무너지는 성벽 (서로 지력이 같을 때)
+export const plotPow = (a, d) => Math.max(0.5, Math.min(2, a / d)); // 지력 비 (40 + 지력, 책략 특성 포함)
+export const plotDmg = (n, m, mult, pow) => Math.sqrt(Math.max(0, n) * Math.max(0, m)) * PLOT * mult * pow;
+// 간파: 받는 쪽의 지력 75 이상 장수가 돌격과 계략을 꿰뚫음 (우리 부대에 지력 높은 장수가 있으면 덜 들킴). 진을 치거나 북돋우는 통솔의 전법은 막지 못함
+export const seeRate = (sage, mine) => (sage >= 75 ? Math.max(0, Math.min(0.5, (sage - mine) / 100 + 0.1)) : 0);
+// 같은 장수라도 형세에 맞는 전법을 고름: 평지의 돌격과 험한 땅의 일제사격, 사기가 꺾였을 때의 독려, 비 온 강가의 수공, 눈밭의 야습, 산의 낙석
 function basicOf(s, u, g, k, grid, tgt) {
   if (!grid || !tgt) return BASIC[k];
   const tr = grid.terrain[tgt.tile], flat = tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA;
-  if (k === 'war') return flat && t14([g], '기마') ? ['기마돌격', 'atk', 2.4, 10] : BASIC.war;
-  if (k === 'lead') return u.morale < 40 ? ['독려', 'cheer', 1.3, 0] : u.troops < tgt.troops * 0.65 ? ['방원진', 'guard', 1, 3] : BASIC.lead;
+  if (k === 'war') return !flat ? ['일제사격', 'atk', 1.9, 5] : t14([g], '기마') ? ['기마돌격', 'atk', 2.2, 8] : BASIC.war;
+  if (k === 'lead') return u.morale < 45 ? ['독려', 'cheer', 1, 0] : BASIC.lead;
   if (rm(s, u.nation, 'fire')) return BASIC.intel;
   const e = groundAt(s, grid, tgt.tile), hill = tr === T.HILLS || tr === T.MOUNTAIN, river = grid.river[tgt.tile] || grid.nb[tgt.tile].some((j) => grid.river[j]);
-  if (e.snow >= 0.55) return ['설야 기습', 'snow', 1.9, 12];
-  if (river && e.wet >= 0.3) return ['수공', 'water', 2.1, 12];
-  if (hill && fireMult(s, grid, tgt.tile) < 1.1) return ['낙석', 'rock', 1.9, 9];
+  if (e.snow >= 0.55) return ['설야 기습', 'snow', 1.8, 5];
+  if (river && e.wet >= 0.3) return ['수공', 'water', 2.1, 4];
+  if (hill && fireMult(s, grid, tgt.tile) < 1.1) return ['낙석', 'rock', 1.9, 3];
   return BASIC.intel;
 }
+// 오늘 부대 u가 쓸 전법 하나: 고유 전법이 있으면 먼저(25%), 없으면 무력·통솔·지력마다 가장 높은 장수가 한 번씩 (둘 넘게 나오면 능력이 높은 쪽)
 export function tacticOf(s, u, rng, grid, tgt) {
-  let best = null; const more = 1 + rm(s, u.nation, 'tac'), hot = rm(s, u.nation, 'fire') ? 1.5 : 1;
-  for (const g of gensOf(s, u.gens)) {
-    const un = uniqueOf(g);
-    if (un && rng() < 0.25) { const [name, kind, mult, morale] = un; return { g, name, kind, mult, morale, unique: true }; }
-    for (const k of ['war', 'lead', 'intel']) {
-      const v = g[k];
-      if (v < 70) continue;
-      const ch = Math.min(0.4, (v - 60) / 100) * more * (k === 'intel' ? hot : 1);
-      if (rng() < ch && (!best || v > best.v)) { const [name, kind, mult, morale] = basicOf(s, u, g, k, grid, tgt); best = { g, v, name, kind, mult, morale }; }
-    }
+  let best = null; const gs = gensOf(s, u.gens), rest = u.cds || {}, more = 1 + rm(s, u.nation, 'tac'), hot = rm(s, u.nation, 'fire') ? 1.5 : 1;
+  for (const g of gs) { const un = uniqueOf(g), k = un && slotOf(un[1]); if (un && !(rest[k] > 0) && rng() < 0.25) return { g, k, name: un[0], kind: un[1], mult: un[2], morale: un[3], unique: true }; }
+  for (const k of ['war', 'lead', 'intel']) {
+    if (rest[k] > 0) continue; const g = ace(gs, k), v = g?.[k] || 0;
+    if (rng() < tacRate(v) * more * (k === 'intel' ? hot : 1) && (!best || v > best.v)) { const [name, kind, mult, morale] = basicOf(s, u, g, k, grid, tgt); best = { g, k, v, name, kind, mult, morale }; }
   }
   return best;
 }
+// 하루 평균으로 친 전법 (승산을 어림할 때): strike = 치는 힘의 배율 · hold = 맞는 피해의 배율 · plot = 계략 피해(√(병사×병사)에 곱함) · scare = 하루에 꺾는 사기
+export function tacMean(s, grid, x, y, a, d) {
+  const gs = gensOf(s, x.gens), o = { strike: 1, hold: 1, plot: 0, scare: 0 }; if (!gs.length) return o;
+  const veil = rm(s, x.nation, 'veil'), more = 1 + rm(s, x.nation, 'tac'), hot = rm(s, x.nation, 'fire'), see = veil ? 0 : seeRate(ace(gensOf(s, y.gens), 'intel')?.intel || 0, ace(gs, 'intel').intel), f0 = fireMult(s, grid, y.tile), pow = plotPow(a.wit, d.wit);
+  for (const k of ['war', 'lead', 'intel']) {
+    const g = ace(gs, k), un = gs.map(uniqueOf).find((z) => z && slotOf(z[1]) === k), q = un ? 0.25 : 0, p = Math.min(1, tacRate(g[k]) * more * (k === 'intel' && hot ? 1.5 : 1)), all = q + (1 - q) * p; if (!all) continue;
+    const r = (k === 'lead' ? 1 : 1 - see) / (2 + q / all + 1 / all);
+    for (const [w, t, own] of [[q / all, un, 1], [1 - q / all, basicOf(s, x, g, k, grid, y)]]) {
+      if (!w) continue; const n = r * w; o.scare += n * t[3] * (veil ? 2 : 1) * (k === 'intel' ? pow : 1);
+      if (k === 'war') o.strike += n * (t[2] - 1); else if (t[1] === 'guard') o.hold -= n * GUARD * (own ? 3 : 2);
+      else if (k === 'intel') o.plot += n * PLOT * t[2] * (t[1] === 'scare' ? 0.5 : 1) * pow * (t[1] === 'fire' ? (hot ? Math.max(1, f0) * (1 + hot) : f0) * (1 + t14([g], '화공') / 2) : 1);
+    }
+  }
+  return o;
+}
+// ── 함께 나갈 장수 고르기 ── 무력(공격)·통솔(방어)·지력(계략)이 서로 채워질수록 셈
+// might: 세 능력이 모두 70인 장수 하나를 1로 친 부대의 힘 (같은 힘을 내는 병사 수로 재어 맞춤: 하나만 100이면 1.2, 셋이 나눠 맡으면 2.1)
+const often = (v) => { const p = tacRate(v); return p ? 1 / (2 + 1 / p) : 0; };
+export function might(gs) {
+  if (!gs.length) return 0; const v = (k) => gs.reduce((a, g) => Math.max(a, g[k] || 0), 0), w = v('war'), l = v('lead'), i = v('intel'), aid = 1 + 0.08 * Math.min(2, gs.length - 1) + (gs.length > 1 ? t14(gs.slice(1), '보좌') : 0);
+  const atk = (((40 + w) / 110) * (aid + t14(gs, '명장') + t14(gs, '맹장')) * (1 + often(w))) / (1 - t14(gs, '위압')), def = (((40 + l) / 110) * aid * (1 + t14(gs, '매복'))) / (1 - 2 * GUARD * often(l));
+  return Math.sqrt((atk * def) / 1.16) * (1 + (1.34 * often(i) * (40 + i) * (1 + t14(gs, '책략'))) / 110) * Math.pow((40 + i) / 110, 0.1) / 1.11;
+}
+// 가장 센 장수부터, 그다음은 더했을 때 부대가 가장 세지는 장수 순으로 (have: 이미 고른 장수)
+export function lineUp(list, have = []) {
+  const L = list.slice(), out = []; while (L.length && have.length + out.length < 3) { let b = 0, bv = -1; L.forEach((g, i) => { const v = might([...have, ...out, g]); if (v > bv) { bv = v; b = i; } }); out.push(L.splice(b, 1)[0]); }
+  return [...out, ...L.map((g) => [might([g]), g]).sort((a, b) => b[0] - a[0]).map((x) => x[1])];
+}
+// 성을 칠 때의 계략: 성벽이 있으면 땅굴(비 온 강가면 물길을 돌리는 수공), 무너졌으면 화공 (불 고유 전법이 있으면 그것)
+export function siegePlot(s, u, rng, grid, c) {
+  if (u.cds?.intel > 0) return null; const gs = gensOf(s, u.gens), g = ace(gs, 'intel'), hot = rm(s, u.nation, 'fire') ? 1.5 : 1;
+  if (!g || rng() >= tacRate(g.intel) * (1 + rm(s, u.nation, 'tac')) * (c.dur > 0 ? 1 : hot)) return null;
+  if (c.dur > 0) return { g, ...(wetRiver(s, grid, c.tile) ? { name: '수공', kind: 'water', wall: 1.4 } : { name: '땅굴', kind: 'dig', wall: 1 }) };
+  const un = gs.map(uniqueOf).find((x) => x?.[1] === 'fire'); return { g, name: un?.[0] || '화공', kind: 'fire', mult: un?.[2] || 1.6, unique: !!un };
+}
+const wetRiver = (s, grid, t) => groundAt(s, grid, t).wet >= 0.3 && (grid.river[t] || grid.nb[t].some((j) => grid.river[j]));
 
 // ── 일기토: 무력 75 이상 대장끼리 붙으면 가끔 ──
 export function maybeDuel(s, u, t, rng) {

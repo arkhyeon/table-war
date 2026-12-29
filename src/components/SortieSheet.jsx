@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import CModal from './CModal.jsx';
+import Roles, { usedBy } from './Roles.jsx';
 import Slider from './Slider.jsx';
-import { sortie, orderNew, commandCap, gensOf, fogOn, sightOf, troopsHidden, enemy, findPath, siegeCost, draft14, draftMax14, draftLeft14, draftCost, noteDraft } from '../game/hex14.js';
+import { sortie, orderNew, commandCap, gensOf, fogOn, sightOf, troopsHidden, enemy, findPath, siegeCost, unitStats, draft14, draftMax14, draftLeft14, draftCost, noteDraft } from '../game/hex14.js';
 import { ROLES, jobGen } from '../game/hex14gov.js';
 import { foeDistances, pathDays } from '../game/hex14reach.js';
 import { siegeOdds, foeOdds, wouldBe, bestGens, party, holdBack, knownGuard, RANK, GRADES } from '../game/hex14odds.js';
@@ -96,7 +97,7 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
         {cur && engOk(cur) && <button className={'so-eng' + (od?.eng ? ' on' : '')} aria-pressed={!!od?.eng} title="성 앞에 닿으면 공성병기를 만들어 성벽을 다섯 배로 깎습니다. 그때 금이 나가요" onClick={() => setEngPick(!od?.eng)}><i>{od?.eng ? '✓' : ''}</i><span><b>⚙️ 공성병기</b><small>성벽 5배 · 금 {fmtGold(cost)}</small></span></button>}
       </div>}
       {d > 0 && <div className="so-drs"><small>징병</small><Slider min={K} max={dm} step={K} value={d} onChange={(v) => setDr(Math.max(K, low(v)))} style={{ flex: 1 }} /><button className="xs" disabled={d >= dm} onClick={() => setDr(dm)}>최대</button></div>}
-      <div className="so-num"><span>병력 <b>{fmtTroops(n)}</b><small> / 한도 {fmtTroops(cap)}</small></span><span className={(cur ? thin : weak) ? 'bad' : ''}>남는 수비 <b>{fmtTroops(left)}</b></span></div>
+      <div className="so-num"><span title="거느릴 수 있는 병사는 통솔로 정해집니다: 가장 높은 장수가 5천 + 통솔×500, 나머지는 그 절반씩">병력 <b>{fmtTroops(n)}</b><small> / 한도 {fmtTroops(cap)}</small></span><span className={(cur ? thin : weak) ? 'bad' : ''}>남는 수비 <b>{fmtTroops(left)}</b></span></div>
       <Slider min={0} max={max} step={K} value={n} onChange={(v) => setAmt(low(v))} style={{ width: '100%' }} />
       <div className="so-btns">
         <button disabled={max < 2 * K} onClick={() => setAmt(low(max / 2))}>절반</button>
@@ -106,16 +107,18 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
       </div>
     </div>
   );
+  const used = usedBy(gensOf(game, ids)); // 고른 장수들 가운데 어느 능력을 누가 맡나
   return (
     <CModal open={open} title={<>⚔️ {castle.name} 출진</>} onClose={onClose} foot={foot}>
-      <div className="so-head"><span>함께 나갈 장수 <b className="hl">{ids.length}</b>/3명</span>{gens.length > 1 && <button className="xs" title="맡은 일이 없는 장수 가운데 무력·통솔이 높은 3명 (성을 지킬 병력은 남김)" onClick={() => { const g = best(3); setTop(g); pick(g); }}>강한 {Math.min(3, gens.length)}명</button>}</div>
+      <div className="so-head"><span>함께 나갈 장수 <b className="hl">{ids.length}</b>/3명</span>{gens.length > 1 && <button className="xs" title="공격(무력)·방어(통솔)·계략(지력)이 서로 채워지는 셋을 고릅니다. 내정을 맡지 않은 장수부터 (성을 지킬 병력은 남김)" onClick={() => { const g = best(3); setTop(g); pick(g); }}>강한 {Math.min(3, gens.length)}명</button>}</div>
+      {ids.length > 0 && <Roles gens={gensOf(game, ids)} v={unitStats(game, me)} />}
       {[...gens].sort((a, b) => top.includes(b.id) - top.includes(a.id)).map((g) => (
         <label key={g.id} className={'pick-row' + (ids.includes(g.id) ? ' on' : '')}>
           <input type="checkbox" checked={ids.includes(g.id)} onChange={(e) => {
             if (!e.target.checked) return pick(ids.filter((x) => x !== g.id));
             if (ids.length >= 3) return toast('한 부대에는 장수 3명까지예요. 다른 장수를 먼저 빼 주세요.');
             pick([...ids, g.id]);
-          }} />{row(g)}
+          }} />{row(g, ids.length > 1 && ids.includes(g.id) ? used : null)}
         </label>
       ))}
     </CModal>

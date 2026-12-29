@@ -249,7 +249,7 @@ function raid(s, grid, rng, near, troops, o) {
   for (const tile of spots) {
     const gid = `boss_${s.turn}_${tile}`, uid = s.nextUnit++;
     const g = { id: gid, war: 80, lead: 75, intel: 40, pol: 20, nation: oid, castle: null, unit: uid, status: 'active', boss: null, traits: [], ...o };
-    const u = { id: uid, nation: oid, gens: [gid], troops, max: troops, morale: 100, tile, path: [], order: null, mp: 0, home: null, wait: 0, cd: 0, outlaw: '도적', hunt: s.playerId };
+    const u = { id: uid, nation: oid, gens: [gid], troops, max: troops, morale: 100, tile, path: [], order: null, mp: 0, home: null, wait: 0, outlaw: '도적', hunt: s.playerId };
     s.generals[gid] = g; s.units.push(u);
     if (order(s, grid, u, 'castle', near.id).ok) return u;
     s.units.pop(); delete s.generals[gid];

@@ -1,10 +1,10 @@
 // 싸우기 전에 어림하기: 성을 치면 어떻게 될지(승산·며칠·잃을 병사), 포위된 성이 며칠 버틸지, 들판 싸움이 어떨지.
-// 실제 싸움(hex14.js stepDay)과 같은 식을 운(±10%·전법·일기토)만 빼고 하루씩 돌려 봄. 판은 바꾸지 않음
-import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, DEF14 } from './hex14.js';
-import { weatherAt, groundAt } from './hex14extra.js';
+// 실제 싸움(hex14.js stepDay)과 같은 식을 운(±10%·일기토) 없이, 전법과 계략은 하루 평균으로 쳐서 하루씩 돌려 봄. 판은 바꾸지 않음
+import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, DEF14, ARROW } from './hex14.js';
+import { weatherAt, groundAt, fireMult, tacMean, tacRate, seeRate, plotPow, ace, lineUp, PLOT, DIG } from './hex14extra.js';
 import { isOutlaw } from './hex14outlaw.js';
 import { pathDays } from './hex14reach.js';
-import { t14, castleGens } from './hex14traits.js';
+import { t14, castleGens, castleStats } from './hex14traits.js';
 import { rm } from './hex14mod.js';
 import { stand } from './hex14final.js';
 import { bl, lv, topOf } from './hex14build.js';
@@ -32,17 +32,22 @@ export function knownGuard(s, grid, c, pid = s.playerId) {
 }
 // 성 하나를 부대 여럿이 함께 칠 때: 하루씩 깎아 봄 → 빼앗는 데 걸리는 날(못 뺏으면 null)과 잃는 병사
 export function siegeSim(s, grid, us, c, K, max = 45) {
-  const cg = K.sure ? castleGens(s, c) : [], guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0) + stand(s, c), iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall'), under = rm(s, c.owner, 'under');
-  const wet = weatherAt(s, grid, c.tile) === 'rain', L = us.map((u) => { const gs = gensOf(s, u.gens); return { n: u.troops, a: (unitStats(s, u).atk / 100) * afloat(s, grid, u), w: (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: 1 - t14(gs, '노련'), from: u.from || 0 }; });
+  // 성을 지키는 장수의 능력: 통솔 = 수비병 · 무력 = 화살 · 지력 = 계략 막기와 야습 (못 본 성은 장수가 없다고 침)
+  const cg = K.sure ? castleGens(s, c) : [], cs = castleStats(cg), sage = ace(cg, 'intel'), guardT = (1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0) + stand(s, c)) * cs.def, iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall'), under = rm(s, c.owner, 'under');
+  const every = (p) => (p > 0 ? 1 / (2 + 1 / Math.min(1, p)) : 0), f0 = fireMult(s, grid, c.tile); // 하루 평균 몇 번 (한 번 쓰면 사흘을 쉼)
+  const wet = weatherAt(s, grid, c.tile) === 'rain', L = us.map((u) => { const gs = gensOf(s, u.gens), st = unitStats(s, u), g = ace(gs, 'intel'), veil = rm(s, u.nation, 'veil'), hot = rm(s, u.nation, 'fire'), see = veil || !sage ? 0 : seeRate(sage.intel, g?.intel || 0), p = tacRate(g?.intel || 0) * (1 + rm(s, u.nation, 'tac')), pow = plotPow(st.wit, cs.wit);
+    return { n: u.troops, a: (st.atk / 100) * afloat(s, grid, u), w: (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: (1 - t14(gs, '노련')) * cs.atk * (110 / st.def), from: u.from || 0,
+      dig: every(p) * (1 - see) * DIG * pow * c.maxDur, burn: every(p * (hot ? 1.5 : 1)) * (1 - see) * PLOT * 1.6 * pow * (hot ? Math.max(1, f0) * (1 + hot) : f0), raid: sage ? every(tacRate(sage.intel) * (1 + rm(s, c.owner, 'tac'))) * (1 - seeRate(g?.intel || 0, sage.intel)) * PLOT * 1.6 * plotPow(cs.wit, st.wit) : 0 }; });
   const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
   while (day < max && T0 > 0) {
     day++; if (day % 10 === 5) { if (K.fix) dur = Math.min(c.maxDur, Math.max(0, dur) + K.fix); if (K.grow) T0 += K.grow; } // 순이 바뀔 때마다 성벽을 고치고 병사를 새로 뽑음
     const on = L.filter((x) => x.n > 300 && x.from < day), sum = on.reduce((a, x) => a + x.n, 0); if (!sum) { if (L.some((x) => x.n > 300)) continue; break; }
     for (const x of on) {
-      const walled = dur > 0; dur -= (x.n * 0.004 * x.a * x.w) / iron; if (dur <= 0 && wallDay === null) wallDay = day;
-      T0 -= (x.n * 0.012 * x.a * (walled ? 0.35 : 1.8)) / guardT; if (T0 <= 0) break;
-      x.n -= T0 * 0.012 * (walled ? 1.4 : 1) * (bow + (T0 < sum ? under : 0)) * x.k * (x.n / sum);
+      const walled = dur > 0; dur -= (x.n * 0.004 * x.a * x.w) / iron + (walled ? x.dig : 0); if (dur <= 0 && wallDay === null) wallDay = day;
+      T0 -= (x.n * 0.012 * x.a * (walled ? 0.35 : 1.8)) / guardT + (walled ? 0 : x.burn * Math.sqrt(x.n * T0)); if (T0 <= 0) break;
+      x.n -= T0 * ARROW * (walled ? 1.4 : 1) * (bow + (T0 < sum ? under : 0)) * x.k * (x.n / sum);
     }
+    if (T0 > 0) { const big = on.reduce((m, x) => (x.n > m.n ? x : m)); if (big.raid && big.n > 0) big.n -= big.raid * Math.sqrt(T0 * big.n); }
   }
   const left = L.reduce((a, x) => a + Math.max(0, x.n), 0);
   return { days: T0 <= 0 ? day : null, wallDay, left, loss: start - left, start, guard: Math.max(0, T0) };
@@ -80,8 +85,8 @@ export function needTroops(s, grid, u, c, K = mended(s, c, knownGuard(s, grid, c
 }
 // 성에서 이 장수들과 병력으로 나간다고 치면 (아직 나가지 않은 부대)
 export const wouldBe = (s, c, gens, troops) => ({ nation: c.owner, gens, troops, max: troops, morale: 80, tile: c.tile, ships: lv(c, 'shipyard') || undefined, atkB: (hasPolicy(s, c.owner, 'military') ? 1.08 : 1) * (topOf(c, 'barracks') ? 1.08 : 1), navy: !!c.port, fresh: true });
-// 데리고 나갈 만한 장수 k명: 맡은 내정이 없는 장수를 먼저, 그다음 무력+통솔 (농업·상업 담당이 말없이 빠지지 않게)
-export const bestGens = (s, c, k) => { const jobs = new Set(Object.keys(ROLES).map((r) => jobGen(s, c, r)?.id)); return Object.values(s.generals).filter((g) => g.castle === c.id && g.nation === c.owner && g.status === 'active' && g.unit == null).sort((a, b) => jobs.has(a.id) - jobs.has(b.id) || b.war + b.lead - a.war - a.lead).slice(0, k).map((g) => g.id); };
+// 데리고 나갈 만한 장수 k명: 맡은 내정이 없는 장수를 먼저 (농업·상업 담당이 말없이 빠지지 않게), 그 안에서 무력·통솔·지력이 서로 채워지게
+export const bestGens = (s, c, k) => { const jobs = new Set(Object.keys(ROLES).map((r) => jobGen(s, c, r)?.id)); const L = Object.values(s.generals).filter((g) => g.castle === c.id && g.nation === c.owner && g.status === 'active' && g.unit == null), a = lineUp(L.filter((g) => !jobs.has(g.id))).slice(0, k); return [...a, ...lineUp(L.filter((g) => jobs.has(g.id)), a)].slice(0, k).map((g) => g.id); };
 // 포위된 성이 며칠 버틸지 (지금 붙어서 치는 적만, 30일 넘으면 null)
 export function holdDays(s, grid, c, foes) {
   const near = (u) => s.units.some((x) => x.nation === c.owner && !x.dead && grid.dist(x.tile, u.tile) <= 6); // 도적 떼는 곁에 우리 부대가 있으면 성을 놓아두고 그쪽으로 덤빔
@@ -94,16 +99,16 @@ export function fieldOdds(s, grid, u, t, pals = []) {
     const a = unitStats(s, x), d = unitStats(s, y), g = gensOf(s, x.gens), yg = gensOf(s, y.gens), tr = grid.terrain[y.tile];
     const tb = (big) => (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(g, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(g, '산악') : 0) + (big ? t14(g, '추격') : t14(g, '돌격') + rm(s, x.nation, 'under')) + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, y.tile).snow >= 0.5 ? t14(g, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(g, '화공') : 0) + (weatherAt(s, grid, y.tile) !== 'clear' ? t14(g, '천기') : 0) + cardHit(s, grid, x, y)) * (mazeOn(s, x, x.tile) ? 0.8 : 1) / (1 - t14(g, '위압')) / (1 + t14(yg, '매복'));
     const camp = (s.forts || []).some((f) => f.tile === y.tile && f.kind === 'camp' && f.owner === y.nation && !f.left);
-    return { k: ((x.siege ? 0.8 : 1) * 0.03 * (a.atk / d.def) * afloat(s, grid, x) * (x.atkB || 1) * (camp ? 0.7 : 1) * (y.siege ? 1.35 : 1)) / (DEF14[tr] || 1) / afloat(s, grid, y), tb, back: 0.012 * (d.atk / a.def) * (1 - t14(g, '노련')) / (1 + t14(g, '매복')), calm: 1 - t14(yg, '고무') };
+    return { k: ((x.siege ? 0.8 : 1) * 0.03 * (a.atk / d.def) * afloat(s, grid, x) * (x.atkB || 1) * (camp ? 0.7 : 1) * (y.siege ? 1.35 : 1)) / (DEF14[tr] || 1) / afloat(s, grid, y), tb, tac: tacMean(s, grid, x, y, a, d), back: 0.012 * (d.atk / a.def) * (1 - t14(g, '노련')) / (1 + t14(g, '매복')), calm: 1 - t14(yg, '고무') };
   };
   const U = [u, ...pals].map((x) => ({ u: x, A: one(x, t), B: one(t, x), n: x.troops, m: x.morale, from: x.from || 0 })), start = U.reduce((q, x) => q + x.n, 0); let b = t.troops, mb = t.outlaw ? 100 : t.morale, day = 0;
   const down = (n, m, x) => n <= 300 || (m <= 5 && !x.outlaw && !(x.nation === s.playerId && n >= (x.max || x.troops) * 0.5));
   while (day < 60 && !down(b, mb, t)) {
     const live = U.filter((x) => !down(x.n, x.m, x.u)), on = live.filter((x) => x.from <= day); if (!live.length) break; day++; if (!on.length) continue;
-    const b0 = b, hit = on[0], n0 = hit.n, pin = 1 + 0.3 * (on.length - 1), x = on.reduce((q, v) => q + v.n * v.A.k * v.A.tb(v.n > b0) * (0.6 + v.m / 250), 0) * pin, y = b0 * hit.B.k * hit.B.tb(b0 > n0) * (0.6 + mb / 250);
-    b -= x + n0 * hit.B.back; mb -= (x / Math.max(1, b0)) * 60 * hit.A.calm + (on.length > 1 ? 5 : 0) - 1; if (t.outlaw) mb = 100;
+    const b0 = b, hit = on[0], n0 = hit.n, pin = 1 + 0.3 * (on.length - 1), x = on.reduce((q, v) => q + v.n * v.A.k * v.A.tb(v.n > b0) * (0.6 + v.m / 250) * v.A.tac.strike + v.A.tac.plot * Math.sqrt(v.n * b0), 0) * pin * hit.B.tac.hold, y = (b0 * hit.B.k * hit.B.tb(b0 > n0) * (0.6 + mb / 250) * hit.B.tac.strike + hit.B.tac.plot * Math.sqrt(n0 * b0)) * hit.A.tac.hold;
+    b -= x + n0 * hit.B.back; mb -= ((x / Math.max(1, b0)) * 60 + on.reduce((q, v) => q + v.A.tac.scare, 0)) * hit.A.calm + (on.length > 1 ? 5 : 0) - 1; if (t.outlaw) mb = 100;
     for (const v of on) v.n -= (v === hit ? y : 0) + (b0 * v.A.back) / on.length;
-    hit.m -= (y / Math.max(1, n0)) * 60 * hit.B.calm - 1;
+    hit.m -= ((y / Math.max(1, n0)) * 60 + hit.B.tac.scare) * hit.B.calm - 1;
   }
   const lose = U.every((x) => down(x.n, x.m, x.u)), win = down(b, mb, t) && !lose, a = U.reduce((q, x) => q + Math.max(0, x.n), 0), left = a / Math.max(1, start);
   return { days: win ? Math.max(1, day - (u.from || 0)) : null, left: a, loss: start - a, start, g: win ? (left > 0.75 ? 'good' : left > 0.55 ? 'fair' : 'hard') : lose ? 'no' : 'hard' };

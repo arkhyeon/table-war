@@ -18,7 +18,7 @@ export const T14 = {
   // ── 무관: 들판 싸움 ──
   명장: { cat: 'mil', val: [0.06, 0.12, 0.2], desc: (v) => `공격 +${p(v)}` },
   맹장: { cat: 'mil', val: [0.05, 0.1, 0.17], desc: (v) => `공격 +${p(v)}, 일기토 위력 +${Math.round(v * 60)}` },
-  책략: { cat: 'mil', val: [0.035, 0.065, 0.11], desc: (v) => `공격·방어 +${p(v)}` },
+  책략: { cat: 'mil', val: [0.1, 0.2, 0.33], desc: (v) => `계략의 힘 +${p(v)}, 적의 계략에도 그만큼 덜 당함` },
   위압: { cat: 'mil', val: [0.09, 0.19, 0.3], desc: (v) => `적 방어 −${p(v)}` },
   매복: { cat: 'mil', val: [0.085, 0.17, 0.29], desc: (v) => `방어 +${p(v)}` },
   기마: { cat: 'mil', val: [0.07, 0.2, 0.36], desc: (v) => `이동 빠름(평지 하루 1칸), 평원·사막·동토 공격 +${p(v)}` },
@@ -70,5 +70,8 @@ export function t14(gens, id) {
 }
 // 성에 머무는 (부대에 없는) 그 나라 장수들
 export const castleGens = (s, c) => Object.values(s.generals).filter((g) => g.castle === c.id && g.status === 'active' && g.nation === c.owner && (g.unit === null || g.unit === undefined));
+// 성을 지키는 힘 (능력 70 = 1): 무력 = 성에서 쏘는 화살 · 통솔 = 수비병이 버티는 힘 · 지력 = 계략을 막는 힘. 장수가 없거나 약해도 성을 맡은 관리가 무력·통솔 60, 지력 50은 해 줌
+export const GARRISON = { war: 60, lead: 60, intel: 50 };
+export const castleStats = (gs) => { const v = (k) => gs.reduce((m, g) => Math.max(m, g[k] || 0), GARRISON[k]); return { atk: (40 + v('war')) / 110, def: (40 + v('lead')) / 110, wit: (40 + v('intel')) * (1 + t14(gs, '책략')) }; };
 // 나라 전체에서 가장 높은 값
 export const nationT = (s, nid, id) => t14(Object.values(s.generals).filter((g) => g.nation === nid && g.status === 'active'), id);
