@@ -1,4 +1,5 @@
 // 화면 나무: 브라우저 DOM 대신 쓰는 칸들. 화면 코드가 쓰는 만큼만 DOM과 같은 이름의 기능을 둠
+import { fixJosa } from '../game/josa.js';
 import { Sheet, matches, compiled, parseDecl, expand, color, len, view, splitTop } from './css.js';
 
 const UA = `
@@ -22,7 +23,8 @@ export const dirty = (k = 2) => { if (k >= 2) SELF.dirtyStyle = true; if (k >= 1
 export function initSheet(text) { SELF.sheet = new Sheet(text, UA); }
 
 class ClassList { constructor(n) { this.n = n; } contains(c) { return this.n.cls.has(c); } add(...c) { for (const x of c) this.n.cls.add(x); this.n.reclass(); } remove(...c) { for (const x of c) this.n.cls.delete(x); this.n.reclass(); } toggle(c, on = !this.n.cls.has(c)) { if (on) this.n.cls.add(c); else this.n.cls.delete(c); this.n.reclass(); return on; } }
-export class TextNode { constructor(t) { this.text = String(t); this.parent = null; } get textContent() { return this.text; } set nodeValue(t) { this.text = String(t); dirty(); } }
+const say = (t) => { const s = String(t); return s.includes(')') && /이\(가\)|을\(를\)|은\(는\)|과\(와\)|\(으\)로/.test(s) ? fixJosa(s) : s; }; // 화면에 나가는 글은 조사를 앞 글자에 맞춤
+export class TextNode { constructor(t) { this.text = say(t); this.parent = null; } get textContent() { return this.text; } set nodeValue(t) { this.text = say(t); dirty(); } }
 export class Node {
   constructor(tag) {
     this.tag = tag; this.id = ''; this.cls = new Set(); this.attrs = {}; this.children = []; this.parent = null;

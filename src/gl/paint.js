@@ -160,7 +160,7 @@ function field(n, d) { // 입력칸·미끄럼막대·네모칸
   if (ty === 'select') { const o = n.querySelectorAll('option').find((q) => String(q.attrs.value) === String(n.value)); s = o ? o.textContent : ''; line(M, '▾', n.w - 18, by, c.fs, 400, [214, 178, 104, 1], al, { C }); }
   s = String(s); if (!s && a.placeholder) { s = a.placeholder; col = [150, 146, 134, 1]; }
   const Q = rectM(M, pl, 0, n.w - pl * 2, n.h); Q.push(0); const CC = cut(C, Q); const E = n.edit; let off = 0;
-  if (E) { const w = (t) => { let q = 0; for (const g of graphemes(t)) q += gw(f, g); return q; }, v = String(a.value ?? ''), x0 = w(v.slice(0, E.a)), x1 = w(v.slice(0, E.b)); off = Math.max(0, x1 - (n.w - pl * 2 - 4)); if (E.a !== E.b) G.add(M, pl + x0 - off, by - f.asc, x1 - x0, f.asc + f.desc, 0, [224, 176, 79, 0.35], al, NOO, CC, 0); else if (Math.floor(now / 530) % 2 === 0) G.add(M, pl + x1 - off, by - f.asc, 1.5, f.asc + f.desc, 0, [255, 224, 150, 1], al, NOO, CC, 0); SELF.moving = SELF.moving || 'slow'; }
+  if (E) { const w = (t) => { let q = 0; for (const g of graphemes(t)) q += gw(f, g); return q; }, v = String(a.value ?? ''), x0 = w(v.slice(0, E.a)), x1 = w(v.slice(0, E.b)); off = Math.max(0, x1 - (n.w - pl * 2 - 4)); E.hit = (px) => { let q = pl - off, i = 0; for (const g of graphemes(v)) { const gx = gw(f, g); if (px < q + gx / 2) break; q += gx; i += g.length; } return i; }; if (E.a !== E.b) G.add(M, pl + x0 - off, by - f.asc, x1 - x0, f.asc + f.desc, 0, [224, 176, 79, 0.35], al, NOO, CC, 0); else if (Math.floor(now / 530) % 2 === 0) G.add(M, pl + x1 - off, by - f.asc, 1.5, f.asc + f.desc, 0, [255, 224, 150, 1], al, NOO, CC, 0); SELF.moving = SELF.moving || 'slow'; }
   line(M, s, pl - off, by, c.fs, c.fw, col, al, { C: CC });
 }
 export function paint(g) {

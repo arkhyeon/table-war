@@ -7,6 +7,7 @@ import { log, order, sortie, findPath, fogOn, gensOf, nearestCastle, enemy } fro
 import { pathDays } from './hex14reach.js';
 import { freshItem, giveItem, itemName, itemText } from './hex14items.js';
 import { scoutFrom, SCOUT_TROOPS } from './hex14scout.js';
+import { wouldBe } from './hex14odds.js';
 import { refresh, offer, defect, nextCrisis } from './hex14rogue.js';
 
 export const SITE_N = 8, FAR = new Set(['troy', 'chichen', 'star']); // FAR: 도읍 바로 곁에는 놓지 않음 (첫 순부터 너무 큰 힘)
@@ -84,14 +85,21 @@ export function siteDay(s, grid) {
 // 「부대 보내기」: 들에 있고 할 일 없는(또는 살피러 다니는) 부대나, 성에서 싸움에 덜 아쉬운 장수 하나에 병사 1천 — 걸어서 빨리 닿는 쪽
 export function sitePlan(s, grid, x) {
   const pid = s.playerId; let best = null; const see = (o) => { if (o.days < (best?.days ?? 1e9)) best = o; };
-  const days = (u) => { const path = findPath(s, grid, u.tile, x.tile, pid); return path?.length ? pathDays(s, grid, { path, mp: 0, ...u }, path) : null; };
-  for (const u of s.units) if (u.nation === pid && !u.dead && !u.routed && !u.transfer && !u.march && (!u.order || u.scout) && !s.units.some((e) => enemy(s, pid, e.nation) && grid.dist(e.tile, u.tile) <= 2)) { const n = days(u); if (n) see({ u, days: n, name: gensOf(s, u.gens)[0]?.name }); }
-  for (const c of mine(s).sort((a, b) => grid.dist(a.tile, x.tile) - grid.dist(b.tile, x.tile)).slice(0, 4)) { const g = scoutFrom(s, c); if (!g || c.founding || c.troops < SCOUT_TROOPS + 1000) continue; const n = days({ id: -1, tile: c.tile, nation: pid, gens: [g.id], troops: SCOUT_TROOPS, siteBack: 1 }); if (n) see({ c, g, days: n, name: g.name }); }
+  const days = (u) => { const path = findPath(s, grid, u.tile, x.tile, pid, !!u.navy); return path?.length ? [pathDays(s, grid, { path, mp: 0, ...u }, path), path] : []; };
+  for (const u of s.units) if (u.nation === pid && !u.dead && !u.routed && !u.transfer && !u.march && (!u.order || u.scout) && !s.units.some((e) => enemy(s, pid, e.nation) && grid.dist(e.tile, u.tile) <= 2)) { const [n, path] = days(u); if (n) see({ u, path, days: n, name: gensOf(s, u.gens)[0]?.name }); }
+  for (const c of mine(s).sort((a, b) => grid.dist(a.tile, x.tile) - grid.dist(b.tile, x.tile)).slice(0, 4)) { const g = scoutFrom(s, c); if (!g || c.founding || c.troops < SCOUT_TROOPS + 1000) continue; const [n, path] = days({ ...wouldBe(s, c, [g.id], SCOUT_TROOPS), id: -1, siteBack: 1 }); if (n) see({ c, g, path, days: n, name: g.name }); }
   return best;
+}
+// 못 보내는 까닭 (기연 카드에 보임)
+export function siteWhy(s, grid, x) {
+  const L = mine(s).filter((c) => !c.founding).sort((a, b) => grid.dist(a.tile, x.tile) - grid.dist(b.tile, x.tile)).slice(0, 4);
+  if (!L.some((c) => findPath(s, grid, c.tile, x.tile, s.playerId, !!c.port)?.length)) return '걸어갈 길이 없어요';
+  const G = L.filter((c) => scoutFrom(s, c)); if (!G.length) return '가까운 성에 보낼 장수가 없어요';
+  return G.some((c) => c.troops >= SCOUT_TROOPS + 1000) ? '지금은 보낼 수 없어요' : '가까운 성에 병사가 모자라요';
 }
 export function sendToSite(s, grid, k) {
   const x = s.sites?.find((q) => q.k === k), P = x && !x.by && sitePlan(s, grid, x); if (!P) return { ok: false, msg: '지금은 보낼 부대나 걸어갈 길이 없습니다.' };
-  let u = P.u, back = 0; if (!u) { const r = sortie(s, grid, P.c.id, [P.g.id], SCOUT_TROOPS); if (!r.ok) return r; u = r.unit; back = P.c.id + 1; }
-  delete u.scout; u.queue = []; const o = order(s, grid, u, 'tile', x.tile); if (!o.ok) return o; if (back) u.siteBack = back;
+  let u = P.u, back = 0; if (!u) { const r = sortie(s, grid, P.c.id, [P.g.id], SCOUT_TROOPS, false, x.tile); if (!r.ok) return r; u = r.unit; back = P.c.id + 1; }
+  delete u.scout; u.queue = []; const o = order(s, grid, u, 'tile', x.tile); if (!o.ok) return o; if (back) u.siteBack = back; if (P.path[0] === u.tile) u.path = P.path.slice(1); // 카드에 보인 바로 그 길로 (날수가 달라지지 않게)
   return { ok: true, unit: u, msg: `✨ ${P.name} 부대가 ${siteKnown(s, x) ? `「${SITES[k].name}」` : '수상한 빛'}을(를) 찾아 떠납니다 (${pathDays(s, grid, u) || P.days}일쯤)` };
 }

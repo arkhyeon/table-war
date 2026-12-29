@@ -197,7 +197,7 @@ export function tacMean(s, grid, x, y, a, d) {
 // might: 세 능력이 모두 70인 장수 하나를 1로 친 부대의 힘 (같은 힘을 내는 병사 수로 재어 맞춤: 하나만 100이면 1.2, 셋이 나눠 맡으면 2.1)
 const often = (v) => { const p = tacRate(v); return p ? 1 / (2 + 1 / p) : 0; };
 export function might(gs) {
-  if (!gs.length) return 0; const v = (k) => gs.reduce((a, g) => Math.max(a, g[k] || 0), 0), w = v('war'), l = v('lead'), i = v('intel'), aid = 1 + 0.08 * Math.min(2, gs.length - 1) + (gs.length > 1 ? t14(gs.slice(1), '보좌') : 0);
+  if (!gs.length) return 0; const v = (k) => gs.reduce((a, g) => Math.max(a, g[k] || 0), 0), w = v('war'), l = v('lead'), i = v('intel'), aid = 1 + 0.08 * Math.min(2, gs.length - 1) + (gs.length > 1 ? t14(gs, '보좌') : 0);
   const atk = (((40 + w) / 110) * (aid + t14(gs, '명장') + t14(gs, '맹장')) * (1 + often(w))) / (1 - t14(gs, '위압')), def = (((40 + l) / 110) * aid * (1 + t14(gs, '매복'))) / (1 - 2 * GUARD * often(l));
   return Math.sqrt((atk * def) / 1.16) * (1 + (1.34 * often(i) * (40 + i) * (1 + t14(gs, '책략'))) / 110) * Math.pow((40 + i) / 110, 0.1) / 1.11;
 }

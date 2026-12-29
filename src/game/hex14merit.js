@@ -59,6 +59,8 @@ export function meritCreditCastle(cg, amt) {
   g.merit = (g.merit || 0) + Math.round(amt);
 }
 
+// 공적이 문턱을 넘은 만큼 단을 올림
+export const meritUp = (s, g) => { while (nextMerit(g) !== null && g.merit >= nextMerit(g)) { g.meritLv = (g.meritLv || 0) + 1; grant(s, g); } };
 // 순마다: 내정 담당 공적 + 문턱을 넘은 장수에게 후보
 export function meritTurn(s) {
   for (const c of s.castles) {
@@ -70,7 +72,7 @@ export function meritTurn(s) {
   if (s.castles.some((c) => c.bld?.academy)) for (const g of Object.values(s.generals)) if (g.status === 'active' && g.castle != null) { const c = s.castles[g.castle]; if (c?.bld?.academy && c.owner === g.nation) g.merit = (g.merit || 0) + Math.round(800 * bl(c, 'academy') * (hasPolicy(s, g.nation, 'talent') ? 1.3 : 1)); }
   for (const g of Object.values(s.generals)) {
     if (g.status !== 'active' || !g.merit || g.boss) continue;
-    while (nextMerit(g) !== null && g.merit >= nextMerit(g)) { g.meritLv = (g.meritLv || 0) + 1; grant(s, g); }
+    meritUp(s, g);
   }
   if (!s.handGens && s.traitOffers?.length) answerAll(s); // 직접 고르던 때(옛 저장)에 밀린 것
   tidyItems(s);

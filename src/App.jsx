@@ -91,8 +91,9 @@ function App() {
     if (!scn || save.state?.mode !== 'hex14') return false; // 예전 지역 모드 저장은 더 이상 열지 않음
     const world = generateWorld(scn, save.seed, save.state.opts?.detail || 'normal', save.state.mapV || 1);
     // 지도 크기가 바뀐(업데이트 전) 저장은 칸 수가 달라 불러올 수 없음
-    if (save.state.owner?.length !== buildGrid(world).N) return false;
-    start(world, scn, normalizeHex14(save.state));
+    const grid = buildGrid(world);
+    if (save.state.owner?.length !== grid.N) return false;
+    start(world, scn, normalizeHex14(save.state, grid));
     return true;
   };
 

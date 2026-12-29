@@ -6,6 +6,7 @@ import { makeRng } from './rng.js';
 import { log } from './hex14.js';
 import { giveItem, itemsOf } from './hex14items.js';
 import { freshName } from './hex14hire.js';
+import { meritUp, answerAll } from './hex14merit.js';
 import { STATS, growStats, outMen, packChest, menOf } from './band.js';
 
 export const ESCAPE = 3; // 사로잡힌 뒤 이만큼 지나면 빠져나옴 (순)
@@ -52,6 +53,7 @@ export function growMan(s, g) {
 // 판이 끝남: 장수단에 적고 상자를 꾸림. 판마다 한 번만 부름
 export function leaveBand(s, band, how) {
   const b = s.rogue?.band; if (!b) return null; bandDay(s); const rows = [];
+  for (const id of b.ids) if (s.generals[id]) meritUp(s, s.generals[id]); if (s.traitOffers?.length) answerAll(s); // 순 중간에 끝난 판: 마지막에 세운 공적으로 넘은 단과 못 고른 특성까지 마저
   for (const id of b.ids) {
     const g = s.generals[id], m = band.men.find((x) => x.k === g?.band); if (!m) continue; const was = m.lv || 0, tr0 = JSON.stringify(m.tr || []);
     for (const k of STATS) m[k] = Math.min(99, m[k] + (g.up?.[k] || 0));

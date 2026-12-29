@@ -30,6 +30,7 @@ export default function EditableName({ value, onSave, max = 16 }) {
     <span className="row" style={{ gap: 4, display: 'inline-flex' }} onClick={(e) => e.stopPropagation()}>
       <input
         autoFocus
+        data-all=""
         value={text}
         maxLength={max}
         onChange={(e) => setText(e.target.value)}

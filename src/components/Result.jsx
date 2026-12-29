@@ -66,6 +66,7 @@ const icOf = (k) => ROW_IC.find(([re]) => re.test(k))?.[1] || '⭐';
 export default function Result({ game, onExit, onContinue }) {
   const [band, setBand] = useState(() => (game.result.band ? loadBand() : null)), [box, setBox] = useState(false), chest = band?.chest; // chest: 아직 안 연 보물 상자
   const r = game.result, me = game.nations[game.playerId], o = game.over, rg = game.rogue, n = cityN(game);
+  useEffect(() => { if (rg && r.win && rg.lv < LEVELS) setPref('rogueLv', rg.lv + 1); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- 이긴 뒤 메인 화면으로 나가도 다음 단계가 골라져 있게
   const other = o.winner !== null && o.winner !== game.playerId ? game.nations[o.winner]?.name : null;
   const title = r.win ? (rg ? (rg.unify ? '천하통일!' : `난세 ${rg.lv}단계 승리!`) : o.boss ? '천하 제패!' : '천하통일!') : o.held ? '끝까지 버팀' : other ? `${other} 천하통일` : '나라가 무너짐', tone = r.win ? 'win' : o.held ? 'held' : 'lost';
   const king = Object.values(game.generals).find((g) => g.nation === game.playerId && g.status === 'active' && g.ruler) || game.generals[r.heroes[0]];
@@ -108,7 +109,7 @@ export default function Result({ game, onExit, onContinue }) {
         <div className="res-btns">
           {r.win && !rg && (!o.final || o.boss) && <button onClick={onContinue}>{o.boss ? '이어서 천하통일까지' : '계속 진행'}</button>}
           <button onClick={() => onExit()}>메인 화면</button>
-          {chest ? <button className="primary res-chest" onClick={() => setBox(true)}>🎁 보물 상자 열기</button> : rg && (r.win && rg.lv < LEVELS ? <button className="primary" onClick={() => { setPref('rogueLv', rg.lv + 1); onExit('rogue'); }}>{rg.lv + 1}단계 도전 ▶</button> : <button className="primary" onClick={() => onExit('rogue')}>한 판 더 ▶</button>)}
+          {chest ? <button className="primary res-chest" onClick={() => setBox(true)}>🎁 보물 상자 열기</button> : rg && (r.win && rg.lv < LEVELS ? <button className="primary" onClick={() => onExit('rogue')}>{rg.lv + 1}단계 도전 ▶</button> : <button className="primary" onClick={() => onExit('rogue')}>한 판 더 ▶</button>)}
         </div>
       </div>
       {box && chest && <Chest band={band} setBand={setBand} onClose={() => setBox(false)} />}

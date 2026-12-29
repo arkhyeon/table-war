@@ -34,10 +34,11 @@ import { scoutDay, SCOUT_LIGHT, SCOUT_SPEED } from './hex14scout.js';
 // 칸 배열(주인·관할)은 Int16Array로 둠: 일반 배열은 structuredClone을 거치면 다시 복사할 때 몇 배 느려짐 (하루마다 상태를 복사하므로)
 // 저장(JSON)할 땐 보통 배열로 쓰고, 불러올 땐 다시 Int16Array로
 if (!Int16Array.prototype.toJSON) Object.defineProperty(Int16Array.prototype, 'toJSON', { value() { return Array.from(this); }, configurable: true });
-export function normalizeHex14(s) {
+export function normalizeHex14(s, grid = null) {
   if (s?.mode !== 'hex14') return s;
   if (s.owner && !(s.owner instanceof Int16Array)) s.owner = Int16Array.from(s.owner, (v) => (v === null || v === undefined ? -1 : v));
   if (s.district && !(s.district instanceof Int16Array)) s.district = Int16Array.from(s.district, (v) => (v === null || v === undefined ? -1 : v));
+  if (grid && s.district && s.castles && !s.trimD) { s.district = Int16Array.from(trimDistricts(grid, s.district, s.castles)); s.trimD = 1; } // 예전 저장: 길쭉이 뻗은 관할을 한 번 다듬음
   if (s.seen && !(s.seen instanceof Uint8Array)) s.seen = Uint8Array.from(s.seen);
   fixRogue(s);
   // 이름이 바뀐 특성: 「사막」 → 「풍토」
@@ -603,10 +604,24 @@ function districts(grid, cities, landOwner = null) {
   spread(null);
   return own;
 }
+// 관할 다듬기: 세 칸 너비가 안 되게 길쭉이 뻗은 땅은 곁의 성이 맡음 (지도에 색 관이 뻗은 것처럼 보이지 않게). 다듬으면 너무 작아지는 관할은 그대로 둠
+export function trimDistricts(grid, own, cities) {
+  const keep = new Uint8Array(grid.N), size = new Map(), left = new Map(), add = (m, k) => m.set(k, (m.get(k) || 0) + 1), hold = (t) => { keep[t] = 1; for (const x of grid.nb[t]) if (own[x] === own[t]) keep[x] = 1; };
+  cities.forEach((c, i) => { if (own[c.tile] === i) hold(c.tile); });
+  for (let t = 0; t < grid.N; t++) if (own[t] >= 0 && grid.nb[t].every((x) => own[x] === own[t] || !grid.passable(x))) hold(t);
+  for (let t = 0; t < grid.N; t++) if (own[t] >= 0) { add(size, own[t]); if (keep[t]) add(left, own[t]); }
+  const next = Array.from(own), q = []; for (let t = 0; t < grid.N; t++) if (own[t] >= 0) { if (keep[t] || (left.get(own[t]) || 0) < size.get(own[t]) * 0.6) q.push(t); else next[t] = -1; }
+  for (let k = 0; k < q.length; k++) for (const x of grid.nb[q[k]]) if (own[x] >= 0 && next[x] < 0) { next[x] = next[q[k]]; q.push(x); }
+  for (let t = 0; t < grid.N; t++) if (own[t] >= 0 && next[t] < 0) next[t] = own[t];
+  // 잘록한 목이 잘려 두 덩이로 나뉜 관할은 처음 모양으로 되돌림
+  for (let n = 0; n < 3; n++) { let cut = false; const seen = new Uint8Array(grid.N); cities.forEach((c, i) => { if (own[c.tile] !== i || next[c.tile] !== i) return; const r = [c.tile]; seen[c.tile] = 1; for (let k = 0; k < r.length; k++) for (const x of grid.nb[r[k]]) if (next[x] === i && !seen[x]) { seen[x] = 1; r.push(x); } });
+    const bad = new Set(); for (let t = 0; t < grid.N; t++) if (next[t] >= 0 && !seen[t]) bad.add(next[t]); for (let t = 0; t < grid.N; t++) if (bad.has(own[t]) && next[t] !== own[t]) { next[t] = own[t]; cut = true; } if (!cut) break; }
+  return next;
+}
 
 // 새 도시가 생기면 관할 구역을 다시 나눔
 export function redistrict(s, grid) {
-  s.district = Int16Array.from(districts(grid, s.castles, (i) => s.owner?.[i] ?? -1));
+  s.district = Int16Array.from(trimDistricts(grid, districts(grid, s.castles, (i) => s.owner?.[i] ?? -1), s.castles));
 }
 
 // ── 새 판: 기존 게임 설정(나라·장수·지역 병력)을 칸 지도와 도시로 옮김 ──
@@ -692,6 +707,7 @@ export function createHex14(world, base) {
   const owner = new Int16Array(grid.N).fill(-1); // 칸 주인(-1 = 없음). 숫자 배열이라 날마다 상태를 복사할 때 빠름
   // 단, 그 칸의 지역이 실제로 그 나라 땅(역사 강역)일 때만 — 성이 드문 빈 땅(사막·초원)까지 통째로 칠해지지 않게. 나머지는 시간이 지나며 넓어짐
   for (let i = 0; i < grid.N; i++) if (grid.passable(i)) owner[i] = landOwner(i);
+  const shape = trimDistricts(grid, district, castles); for (let i = 0; i < grid.N; i++) if (shape[i] !== district[i] && owner[i] >= 0) owner[i] = castles[shape[i]].owner ?? -1; // 다듬은 칸은 새로 맡은 성의 나라 땅
   for (const c of castles) owner[c.tile] = c.owner === null ? -1 : c.owner;
   // 항구: 바닷길이 3칸 안에 닿는 도시
   // 둘레 n칸 안에 조건에 맞는 칸이 있나 (지도 전체를 훑지 않고 이웃을 따라 n겹만 봄)
@@ -727,7 +743,7 @@ export function createHex14(world, base) {
   const nations = base.nations.map((n) => ({ id: n.id, name: n.name, color: n.color, alive: n.alive && castles.some((c) => c.owner === n.id), isPlayer: n.isPlayer, gold: n.gold, horde: !!n.horde, pools: n.pools || [] }));
   const st = {
     mode: 'hex14', version: 14, mapV: world.mapV, scenarioId: base.scenarioId, seed: base.seed, opts: base.opts, playerId: base.playerId, spectator: base.spectator,
-    startYear: getScenario(base.scenarioId)?.startYear ?? 200, turn: 1, day: 0, nations, generals, castles, owner, district: Int16Array.from(district), units: [], nextUnit: 1, log: [], fx: [], rs: base.rs || 1, over: null,
+    startYear: getScenario(base.scenarioId)?.startYear ?? 200, turn: 1, day: 0, nations, generals, castles, owner, district: Int16Array.from(shape), trimD: 1, units: [], nextUnit: 1, log: [], fx: [], rs: base.rs || 1, over: null,
   };
   initGov(st, makeRng(`gov0:${base.seed}`)); ensureTraits(st);
   st.traitW = mapTraitWeights(st, grid); // 공적 특성 후보를 지도에 맞게 (사막·동토가 없는 지도엔 「풍토」가 덜 나옴)
@@ -773,7 +789,8 @@ export const log = (s, text, kind = 'info', nations = []) => {
   if (s.log.length > 200) s.log.length = 200;
 };
 export const gensOf = (s, ids) => ids.map((id) => s.generals[id]).filter(Boolean);
-const leader = (s, u) => gensOf(s, u.gens).reduce((a, b) => (b.lead + b.war > a.lead + a.war ? b : a), { name: '?', lead: -1, war: -1 });
+const leader = (s, u) => gensOf(s, u.gens)[0] || { name: '?' }; // 부대의 이름과 얼굴: 맨 앞 장수
+export const headFirst = (s, ids) => { const k = ids.findIndex((id) => s.generals[id]?.ruler); return k > 0 ? [ids[k], ...ids.filter((_, i) => i !== k)] : ids; }; // 군주가 함께 나가면 늘 군주의 부대
 const has = (g, t) => t14([g], t) > 0;
 // 의술: 잃은 병사 가운데 이만큼은 다쳤을 뿐이라 쉬면 돌아옴
 // 의원: 우리 성의 의원에서 10칸 안이면 단계마다 10%가 다쳤다 돌아옴 (가장 좋은 의원 하나)
@@ -787,7 +804,7 @@ export const unitStats = (s, u) => {
   // 부장 보좌: 부장 하나마다 공격·방어 +8% (둘까지). 같은 장수를 겹치기보다 서로 다른 능력이 채워질 때 훨씬 세짐
   const aid = 1 + 0.08 * Math.min(2, Math.max(0, gs.length - 1));
   // 특성: 명장·맹장 공격↑, 책략 계략↑, 보좌는 부장일 때만
-  const aide = gs.length > 1 ? t14(gs.slice(1), '보좌') : 0;
+  const aide = gs.length > 1 ? t14(gs, '보좌') : 0;
   const ta = 1 + aide + t14(gs, '명장') + t14(gs, '맹장') + t14(gs, '고무') / 3 + rm(s, u.nation, 'atk'), td = Math.max(0.3, 1 + aide + rm(s, u.nation, 'def')); // 고무: 북돋운 병사가 더 세게 침
   const team = (gs.length > 1 && bonded(gs) ? 1 + BOND : 1) * (gs.length >= 3 ? 1 + rm(s, u.nation, 'trio') : 1); // 의형제 · 카드 「삼군」
   const hit = aid * ta * team * (gs.length === 1 ? 1 + rm(s, u.nation, 'solo') : 1);
@@ -852,7 +869,7 @@ export const canMerge = (s, grid, u, o) => !!u && !!o && u !== o && !u.dead && !
 export function mergeUnits(s, grid, u, o) {
   if (!canMerge(s, grid, u, o)) return { ok: false, msg: '붙어 있는 부대끼리, 장수 셋과 지휘 한도 안에서만 합칠 수 있습니다.' };
   const n = u.troops + o.troops, gs = lineUp(gensOf(s, [...u.gens, ...o.gens])), cds = { ...o.cds, ...u.cds };
-  Object.assign(u, { morale: (u.morale * u.troops + o.morale * o.troops) / n, troops: n, max: (u.max || 0) + (o.max || 0), gens: gs.map((g) => g.id), mp: Math.min(u.mp, o.mp), siege: u.siege || o.siege, navy: u.navy || o.navy, ships: Math.max(+u.ships || 0, +o.ships || 0) || undefined });
+  Object.assign(u, { morale: (u.morale * u.troops + o.morale * o.troops) / n, troops: n, max: (u.max || 0) + (o.max || 0), gens: headFirst(s, gs.map((g) => g.id)), mp: Math.min(u.mp, o.mp), siege: u.siege || o.siege, navy: u.navy || o.navy, ships: Math.max(+u.ships || 0, +o.ships || 0) || undefined });
   for (const k in cds) cds[k] = Math.max(u.cds?.[k] || 0, o.cds?.[k] || 0);
   if (Object.keys(cds).length) u.cds = cds;
   if (o.wounded) u.wounded = (u.wounded || 0) + o.wounded;
@@ -998,7 +1015,7 @@ export const sortieCost = () => 0; // 출진 비용 없음
 // 금으로 감당할 수 있는 출진 병력
 export const sortieAfford = () => 1e9;
 export function sortie(s, grid, castleId, gids, troops, siege = false, toward = null) {
-  const c = s.castles[castleId];
+  const c = s.castles[castleId]; gids = headFirst(s, gids);
   const gs = gids.map((id) => s.generals[id]);
   if (!gs.length || gs.some((g) => !g || g.castle !== castleId || g.nation !== c.owner)) return { ok: false, msg: '성에 있는 장수를 골라야 합니다.' };
   const cap = commandCap(s, gids);

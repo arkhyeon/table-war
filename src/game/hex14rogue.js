@@ -252,7 +252,7 @@ export const goalOf = (n, lv) => Math.round(n * (0.265 + 0.025 * lv));
 export const levelInfo = (lv) => {
   const chance = (i) => `${(RATES.win[i] * 100 + 0.5 * (lv - 1)).toFixed(1).replace('.0', '')}%`, D = DIFFICULTY[`r${lv}`], pc = (v) => `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}%`, uni = lv >= LEVELS;
   return [
-    [lv < 3 ? '🙂' : '🧠', '적의 솜씨', lv < 3 ? '서툶 — 부대를 따로따로 보내요' : '영리함 — 부대를 합쳐 장수를 섞고, 공성병기를 쓰고, 한 나라씩 노려요'],
+    ['🧠', '적의 솜씨', lv < 3 ? '서툶 — 부대를 따로따로 보내요' : '영리함 — 부대를 합쳐 장수를 섞고, 공성병기를 쓰고, 한 나라씩 노려요'],
     ['⚔️', '적의 힘', `첫 병력 ${pc(D.troops - 1)} · 수입 ${pc(D.tax)}`],
     ['☄️', '고비', `10순마다 ${uni ? '아홉' : '네'} 번 · 세기 ×${(0.8 + 0.2 * lv).toFixed(1)}`],
     ['🎁', '이기면', `상자에서 카드마다 장수 ${chance(0)} · 보물 ${chance(1)} · 점수 ×${1 + 0.25 * (lv - 1)}`],

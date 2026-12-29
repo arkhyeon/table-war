@@ -68,9 +68,11 @@ const drawOne = (c, rng, took, sure = false) => {
   const x = rng() * (sure ? pg + pi : 1), pick = (L) => { let r = rng() * L.reduce((a, q) => a + q.odds, 0); return L.find((q) => (r -= q.odds) <= 0) || L[L.length - 1]; };
   if (x < pg) { const m = pick(men); took.add(m.name); return { t: 'man', m }; } if (x < pg + pi) { const q = pick(items); took.add(q.k); return { t: 'item', k: q.k }; } return { t: 'none' };
 };
-// 상자를 엶: 카드 석 장이 정해지고 얻은 것은 바로 장수단에 들어옴. 지난 상자가 모두 꽝이었으면 첫 장은 꽝이 아님
+// 한 장은 꼭 나오는 상자인가: 지난 상자가 모두 꽝이었거나(dry), 태어나 처음 여는 상자(first)
+export const luckyChest = (b) => (!b.chest?.men.length && !b.chest?.items.length ? '' : b.dry > 0 ? 'dry' : !b.opened && (b.runs || 0) <= 1 ? 'first' : '');
+// 상자를 엶: 카드 석 장이 정해지고 얻은 것은 바로 장수단에 들어옴
 export function openChest(b, rng) {
-  const c = b.chest; if (!c || c.cards) return; const took = new Set(); c.cards = [0, 1, 2].map((i) => drawOne(c, rng, took, i === 0 && b.dry > 0)); c.cards = c.cards.map((q) => [rng(), q]).sort((a, z) => a[0] - z[0]).map((q) => q[1]);
+  const c = b.chest; if (!c || c.cards) return; const took = new Set(), sure = !!luckyChest(b); b.opened = (b.opened || 0) + 1; c.cards = [0, 1, 2].map((i) => drawOne(c, rng, took, i === 0 && sure)); c.cards = c.cards.map((q) => [rng(), q]).sort((a, z) => a[0] - z[0]).map((q) => q[1]);
   c.cards.forEach((q) => keep(b, c, q)); if (c.men.length || c.items.length) b.dry = c.cards.every((q) => q.t === 'none') ? b.dry + 1 : 0;
 }
 // 꽝만 다시 뽑기 (이긴 판은 한 번, 나중에 광고로 더 주려면 re를 늘리면 됨)

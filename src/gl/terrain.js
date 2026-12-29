@@ -230,6 +230,16 @@ export function bakeTerrain(g, grid, world, sc, rect) {
   g.bake(L, sc, r.x, r.y, (q) => paint(g, grid, F, q, sc, base)); if (base) g.forget(base); return L;
 }
 
+// 부대가 남의 땅을 지나가며 밟은 한두 줄짜리 땅은 나라 땅으로 그리지 않음 (지도에 색 관이 뻗은 것처럼 보였음): 그 관할 주인의 색 위에 밟힌 길만 옅게.
+// 일곱 칸 뭉치가 될 만큼 넓게 차지했을 때만 그 나라 땅으로 보임. 셈(수입·보급)은 그대로 s.owner로 함
+export function landView(grid, s) {
+  const O = s.owner, V = O.slice(), full = (c, o) => O[c] === o && grid.nb[c].every((x) => O[x] === o || !grid.passable(x)), trail = new Set();
+  for (let t = 0; t < grid.N; t++) {
+    const o = O[t], D = o >= 0 && grid.passable(t) ? s.castles[s.district[t]] : null; if (!D || D.owner === o || D.tile === t) continue;
+    if (full(t, o) || grid.nb[t].some((c) => full(c, o))) continue; V[t] = D.owner ?? -1; trail.add(t);
+  }
+  return { nations: s.nations, castles: s.castles, district: s.district, owner: V, trail };
+}
 // ── 영토: 나라 색은 안쪽은 옅게(지형이 보이게), 경계로 갈수록 짙게. 강 위는 비워 둠 ──
 const TINT = [0, 0.2, 0.15, 0.17, 0.2, 0.22, 0.13, 0.1];
 function paintOwn(g, grid, F, s, colorOf, r) {
@@ -242,6 +252,7 @@ function paintOwn(g, grid, F, s, colorOf, r) {
     around(grid, F, i, (d, P) => { let t = base; for (const e of P) if (grid.passable(i + e) && O[i + e] !== O[i]) t = 0.42; a[d] = t; });
     g.room(18); for (let d = 0; d < 6; d++) { const e = (d + 1) % 6; g.v(x, y, 0, 0, c, base, 0, 0, 0); g.v(x + D[d][0], y + D[d][1], 0, 0, c, a[d], 0, 0, 0); g.v(x + D[e][0], y + D[e][1], 0, 0, c, a[e], 0, 0, 0); }
   }
+  if (s.trail?.size) for (const [i, x, y] of cells) if (s.trail.has(i)) { g.glow(x, y, sz * 1.75, [84, 58, 34, 0.3]); g.glow(x, y, sz * 0.8, [226, 198, 146, 0.16]); } // 밟힌 길: 흙먼지가 인 듯 번지게
   g.erase(() => { strokeRivers(g, F, r, sz * 2, [[sz * 0.6, '#fff']]); shoreFans(g, grid, F, cells.filter(([i]) => coastal(grid, F, i)), 14); });
   // 관할 경계: 국경과 같은 부드러운 줄로, 옅은 점선
   g.lineCap = 'butt'; g.beginPath(); for (const c of border(grid, cells, s.district, (i, j) => O[i] === O[j])) g.path.push({ p: c.p, z: false }); g.strokeStyle = 'rgba(255,255,255,0.42)'; g.lineWidth = sz * 0.09; g.setLineDash([sz * 0.3, sz * 0.25]); g.stroke(); g.setLineDash([]);

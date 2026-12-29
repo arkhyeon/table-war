@@ -122,7 +122,7 @@ export const AFFAIRS = {
       { t: '좋은 말로 거절한다', gain: () => '우호 −3', run: (s, x) => { addRel(s, s.playerId, x.n, -3); return '사신이 아쉬워하며 돌아갔습니다.'; } },
     ] },
   quarrel: { icon: '🍶', name: '장수들의 다툼', who: (s, x) => [x.a, x.b],
-    when: (s, rng) => { const L = gens(s, (g) => !isRuler(g) && !g.bro && g.war >= 60); const [a, b] = pick(rng, L, 2); return b && { a: a.id, b: b.id }; },
+    when: (s, rng) => { const L = pick(rng, gens(s, (g) => !isRuler(g) && !g.bro && g.war >= 60 && g.merit > 0), 99), at = (g) => (g.unit != null ? `u${g.unit}` : g.castle != null ? `c${g.castle}` : null); for (const a of L) { const b = at(a) && L.find((q) => q !== a && at(q) === at(a)); if (b) return { a: a.id, b: b.id }; } return null; }, // 한곳에 있는, 둘 다 공을 세운 장수끼리만
     text: (s, x) => `${s.generals[x.a].name}과(와) ${s.generals[x.b].name}이(가) 서로 공이 크다며 칼자루에 손을 올렸습니다.`,
     opts: [
       { t: '술자리를 마련한다', cost: (x) => ({ gold: x.W * 0.4 }), gain: () => '둘이 의형제가 됨 (같은 부대면 공격·방어 +8%)', run: (s, x) => { const a = s.generals[x.a], b = s.generals[x.b]; a.bro = b.bro = `b${a.id}`; return `${a.name}과(와) ${b.name}이(가) 새벽까지 마시고 형제가 되었습니다.`; } },

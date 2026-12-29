@@ -127,7 +127,7 @@ SELF.click = (n, src = {}) => {
   uiSfx(pressCue(n)); // 단추 소리 (명령처럼 따로 소리를 내는 단추는 그 소리만)
   if (!fire('click', n, src)) return;
   for (let k = n; k; k = k.parent) {
-    if (k.tag === 'input' || k.tag === 'select') { if (!k.disabled) useField(k); return; }
+    if (k.tag === 'input' || k.tag === 'select') { if (k.disabled) return; const E = k.edit; useField(k); if (E && E === k.edit && E.hit && src?.clientX != null) { const i = E.hit(src.clientX - k.getBoundingClientRect().left); E.el.setSelectionRange?.(i, i); E.a = E.b = i; dirty(0); } return; } // 이미 쓰고 있는 칸을 누르면 그 자리로 커서
     if (k.tag === 'button') return;
     if (k.tag === 'label') { const f = k.querySelector('input, select'); if (f && !f.disabled) useField(f); return; }
     if (k.tag === 'summary' && k.parent?.tag === 'details') { k.parent.open = !k.parent.open; fire('toggle', k.parent); return; }
@@ -156,7 +156,7 @@ export function setFocus(n) {
       el.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;opacity:0;font-size:16px;border:0;padding:0;z-index:3;pointer-events:none`;
       const sel = () => { if (n.edit) { n.edit.a = el.selectionStart ?? 0; n.edit.b = el.selectionEnd ?? 0; dirty(0); } };
       el.oninput = () => { n.attrs.value = el.value; sel(); dirty(); fire('input', n); fire('change', n); }; el.onkeydown = (e) => { fire('keydown', n, e); if (e.key === 'Enter' && n.attrs.type === 'search') setFocus(null); setTimeout(sel); }; el.onkeyup = el.onselect = sel; el.onblur = () => { if (SELF.focus === n) setFocus(null); };
-      D.body.append(el); n.edit = { el, a: el.value.length, b: el.value.length }; el.focus({ preventScroll: true }); el.setSelectionRange?.(el.value.length, el.value.length);
+      const all = n.attrs['data-all'] != null ? 0 : el.value.length; D.body.append(el); n.edit = { el, a: all, b: el.value.length }; el.focus({ preventScroll: true }); el.setSelectionRange?.(all, el.value.length); // data-all: 열 때 모두 골라 둠 (치면 바로 새 글로)
     }
     fire('focus', n);
   }

@@ -45,6 +45,7 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
   const eyes = useMemo(() => open && canScout(game) && scoutAim(game, grid, { ...wouldBe(game, castle, [], K), id: -1 })?.kind === 'look', [open, game, grid, castle]); // 아직 못 본 땅이 있을 때만 「정찰」
   if (!open) return null;
   const cost = siegeCost(game, pid), gold = game.nations[pid].gold, engOk = (x) => x?.kind === 'castle' && gold >= cost && (knownGuard(game, grid, game.castles[x.id], pid)?.dur || 0) > 300;
+  const pals = foes.length ? [] : [...new Set(game.castles.filter((c) => c.owner !== null && c.owner !== pid && c.owner >= 0 && see(c.tile) && !enemy(game, pid, c.owner)).sort((a, b) => grid.dist(a.tile, castle.tile) - grid.dist(b.tile, castle.tile)).map((c) => game.nations[c.owner].name))].slice(0, 3); // 칠 곳이 하나도 없을 때: 약조한 이웃들
   const look = aim?.kind === 'scout' && eyes, cur = aim && foes.find((x) => x.kind === aim.kind && x.id === aim.id);
   // 징병: 목표에 공성병기를 쓸 수 있으면 그 금은 남기고 셈
   const dcost = draftCost(castle, game), dm = castle.kind === 'pass' ? 0 : low(Math.min(draftMax14(game, castle), (gold - (engOk(cur) ? cost : 0)) / dcost)), d = Math.min(dr, dm);
@@ -69,7 +70,7 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
       if (d) { const x = draft14(s, castle.id, d); if (!x.ok) return x; noteDraft(s, castle.id, d); }
       const q = sortie(s, grid, castle.id, ids, n, false, cur ? cur.tile : null); if (!q.ok) return q; u = q.unit; const dm1 = d ? `💂 ${fmtTroops(d)} 징병(금 -${fmtGold(d * dcost)}) · ` : '';
       if (look) { const o = startScout(s, grid, q.unit); return { ...q, went: o.ok, msg: dm1 + o.msg }; }
-      if (cur) { const o = orderNew(s, grid, q.unit, cur.kind, cur.id); if (on3) q.unit.march = 1; if (od?.eng) q.unit.eng = 2; return { ...q, went: o.ok, msg: o.ok ? `${dm1}${gensOf(s, ids)[0].name} 부대 ${fmtTroops(q.unit.troops)} → ${nameOf(cur)} 공격 · ${cur.days <= 1 ? '바로 앞' : `${cur.days}일 뒤`}` : '' }; }
+      if (cur) { const o = orderNew(s, grid, q.unit, cur.kind, cur.id); if (on3) q.unit.march = 1; if (od?.eng) q.unit.eng = 2; return { ...q, went: o.ok, msg: o.ok ? `${dm1}${gensOf(s, q.unit.gens)[0].name} 부대 ${fmtTroops(q.unit.troops)} → ${nameOf(cur)} 공격 · ${cur.days <= 1 ? '바로 앞' : `${cur.days}일 뒤`}` : '' }; }
       return { ...q, msg: '' };
     });
     if (r?.ok) { onDone(u, !!r.went); if (!r.went) toast(`${d ? `💂 ${fmtTroops(d)} 징병 · ` : ''}부대가 나왔습니다. 지도에서 갈 곳이나 칠 곳을 누르세요.`); }
@@ -90,6 +91,7 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
         {look ? <span>{n > SCOUT_LIGHT ? `${fmtTroops(SCOUT_LIGHT)} 이하로 보내면 1.5배 빨리 다녀요` : '스스로 다니며 지도를 밝혀요. 센 적은 피하고, 다 보면 돌아옵니다'}</span>
           : cur && od ? <span><b style={{ color: GRADES[od.g].c }}>{GRADES[od.g].t}</b> — {od.days === null ? (cur.kind === 'castle' ? `이 병력으로는 빼앗기 어려워요${od.need ? ` (${fmtTroops(od.need)}이면 유리)` : ''}` : '이 병력으로는 지기 쉬워요') : `${cur.kind === 'castle' ? '빼앗는 데' : '이기는 데'} 약 ${od.days}일, 병사 ${fmtTroops(Math.round(od.loss / 100) * 100)}쯤 잃음`}{od.hit ? <> · <b className="bad">옆 {game.castles[od.hit.id].name}의 {fixJosa(`${fmtTroops(od.hit.n)}이(가)`)} 덮칠 수 있음</b></> : ''}{od.days === null ? '' : `${od.g === 'good' ? '' : od.need > n ? ` · ${fmtTroops(od.need)}이면 넉넉함` : od.near ? ' · 구하러 올 적이 가까움' : ''}`}{od.pals ? ` · 먼저 간 ${od.pals}부대와 함께` : ''}{thin ? <> · <b className="bad">성이 비어 위험</b></> : ''}{od.sure === false && game.turn - od.turn >= 2 ? ` · ${game.turn - od.turn}순 전에 본 성이라 수비를 넉넉히 셈` : ''}</span>
           : weak ? <span>⚠️ 남는 수비 {fmtTroops(left)} — 근처 적 부대 {fmtTroops(danger.foes)}보다 적어 성을 빼앗길 수 있어요</span>
+              : !foes.length && n >= K && pals.length ? <span>{fixJosa(`가까이에 칠 적이 없어요. ${pals.join('·')}은(는) 약조한 나라예요`)}</span>
               : <span>{n < K ? (dm >= K ? '성에 병사가 모자라요. 「징병하기」를 켜면 바로 뽑아 나갈 수 있어요' : draftLeft14(game, castle) >= K ? '병사가 모자라고 징병할 금도 없어요' : '병사가 모자라요') : n > safe(ids) ? (left < 3000 ? '성이 거의 비어요. 적이 오면 위험해요' : '성에 남는 병력이 적어요') : '성을 지킬 병력은 남겨 뒀어요'}</span>}
       </div>}
       {((cur && engOk(cur)) || dm >= K) && <div className="so-togs">

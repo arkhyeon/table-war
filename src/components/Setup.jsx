@@ -160,7 +160,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
             {error && <p className="home-err">{error}</p>}
             {last && <button className="primary home-btn home-go" onClick={() => open(last.d, OLD)}><span><b>이어하기</b><small>{li.title}</small><small>{li.sub}</small></span><i>▶</i></button>}
             {!played && <button className="primary home-btn home-go" onClick={startTutorial}><span><b>🎓 처음이라면 튜토리얼부터</b><small>조조로 3분 동안 직접 눌러 보며 배워요</small></span><i>▶</i></button>}
-            <button className="home-btn rg" onClick={() => go('rogue')}><em>🎲</em><span><b>난세 도전{meta.runs || run ? null : <u>새 모드</u>}</b><small>{run ? `하던 도전 ${Math.min(run.state.turn, runEnd(run.state))}/${runEnd(run.state)}순 · 새 도전도 여기서` : band?.chest ? '아직 안 연 보물 상자가 있어요' : band?.men?.length ? `내 장수단 ${band.men.length}명과 함께 · 승리 ${meta.wins}번` : '내 장수단을 만들어 데리고 다니는 짧은 판'}</small></span><i>›</i></button>
+            <button className="home-btn rg" onClick={() => go('rogue')}><em>🎲</em><span><b>난세 도전{meta.runs || run ? null : <u>새 모드</u>}</b><small>{run ? `하던 도전 ${Math.min(run.state.turn, runEnd(run.state))}/${runEnd(run.state)}순 · 새 도전도 여기서` : band?.chest ? '아직 안 연 보물 상자가 있어요' : band?.men?.length ? `내 장수단 ${band.men.length}명과 함께 · 승리 ${meta.wins}번` : '내 장수단과 함께하는 짧은 판'}</small></span><i>›</i></button>
             <button className="home-btn" onClick={() => go('new')}><em>🗺️</em><span><b>새 게임</b><small>삼국지·세계사 — 나라를 골라 통일까지</small></span><i>›</i></button>
             <div className="home-tiles">
               {(hasSave || cloudHas) && <button onClick={() => setBox('saves')}><em>📂</em>불러오기</button>}

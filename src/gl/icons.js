@@ -94,7 +94,7 @@ const D = {
   '🃏': cardIc, '👤': man('b'), '💣': ['k:' + C(11, 14, 8), 'K-2:M16 8l2-2', 'o:' + star(20, 4, 3.500, 1.500, 6)], '🐉': ['n-3:M4 21c6 1 5-5 9-5s6-5 1-6-7-4-2-7', 'n:M11 1h7l3 4-4 3h-5z', 'g:M12 1l-1-1M15 1l2-1'],
 };
 PAL.d = ['#a02a30', '#7a1620', '#4a0a12'];
-D['💀'] = D['☠']; D['🏴‍☠'] = D['🏴']; D['🃏'] = cardIc; D['⬆'] = undefined;
+D['💀'] = D['☠']; D['🏴‍☠'] = D['🏴']; D['🃏'] = cardIc; D['⬆'] = undefined; D['🙂'] = D['👤']; D['🌟'] = D['⭐']; D['🗓'] = D['📅'];
 const strip = (g) => g.replace(/\uFE0F/g, '').replace(/[\u{1F3FB}-\u{1F3FF}]/gu, '');
 const memo = new Map();
 export function iconOf(g) { // 글자 묶음 → 아이콘 (없으면 null)

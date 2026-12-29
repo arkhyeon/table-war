@@ -47,7 +47,7 @@ export function NamePick({ man, not, onSave, onClose }) {
   const [t, setT] = useState(man.name), s = t.trim().slice(0, 8), dup = not.includes(s);
   return (
     <Sheet title="이름 짓기" cls="bd-name" onClose={onClose}>
-      <input autoFocus value={t} maxLength={8} aria-label="이름" onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && s && !dup) onSave(s); }} />
+      <input autoFocus data-all="" value={t} maxLength={8} aria-label="이름" onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && s && !dup) onSave(s); }} />
       <small className="muted">{dup ? '장수단에 같은 이름이 있어요' : '여덟 글자까지. 싸움터와 기록에 이 이름으로 나와요'}</small>
       <div className="bd-btns"><button onClick={() => setT(nameFor(man.face, [...not, t]))}>🎲 다른 이름</button><button className="primary" disabled={!s || dup} onClick={() => onSave(s)}>이 이름으로</button></div>
     </Sheet>);
@@ -82,7 +82,7 @@ export function BandMake({ top, onDone, onClose }) {
           <div key={i} className={'bd-card' + (done && m.star ? ' star' : '')}>
             <button className="bd-face" onClick={() => setPick({ i, k: 'face' })} aria-label="얼굴 고르기"><img src={portraitURL(m, i ? '#c8a45c' : '#ffcf5a')} alt="" width={94} height={94} /><small>얼굴 고르기</small></button>
             <div className="bd-in">
-              <div className="bd-top"><button className="bd-nm" onClick={() => setPick({ i, k: 'name' })}><b>{m.me ? '♛ ' : ''}{m.name}</b> ✏️</button><button className="sm" disabled={busy} onClick={() => roll([i])}>🎲 다시</button></div>
+              <div className="bd-top"><button className={'bd-nm' + (m.name.length + (m.me ? 1 : 0) > 5 ? ' long' : '')} onClick={() => setPick({ i, k: 'name' })}><b>{m.me ? '♛ ' : ''}{m.name}</b><i>✏️</i></button><button className="sm" disabled={busy} onClick={() => roll([i])}>🎲 다시</button></div>
               <div className="bd-line">{done ? <><b className="hl">{KINDS[k][0]}</b><Trait t={m.tr[0]} />{m.star && <em>✨ 타고난 재능</em>}</> : <span className="muted">{m.me ? '나 — 군주' : `동료 ${i}`}</span>}</div>
               <div className="bd-dice">{STATS.map((s, j) => {
                 const e = on ? stop(at, j) : 0, p = on ? Math.min(1, t / e) : 1, q = 1 - (1 - p) ** 2, f = Math.round((1 - q) * DIE_N), y = p < 1 ? -Math.abs(Math.sin(p * 9.4)) * (1 - p) * 16 : 0;
