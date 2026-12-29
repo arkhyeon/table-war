@@ -151,12 +151,12 @@ export function battleRows(s, pid, turn) {
     const mine = e.an === pid, b = e.best;
     const why = [];
     if (e.siege) {
-      why.push(`무력 ${xf(b.ratio / 1.1)}`);
+      if (e.wall > 0 && e.ram) { why.push(`성벽은 통솔 ${xf(e.ram / 1.1)}`); if (e.engine || b.engine) why.push('공성병기 ×5'); if (e.dug) why.push(`계략 「땅굴」로 −${e.dug}%`); }
+      why.push(`${e.wall > 0 && e.ram ? '수비병은 ' : ''}무력 ${xf(b.ratio / 1.1)}`);
       if (b.hold && Math.abs(b.hold - 1) > 0.02) why.push(`지키는 통솔 ÷${b.hold.toFixed(2)}`);
       why.push(b.walled ? '성벽이 남아 수비병 피해 ×0.35·반격 ×1.4' : '성벽 무너짐 → 수비병 피해 ×1.8');
       if (b.guard > 1.001) why.push(`수성 특성 ÷${b.guard.toFixed(2)}`);
-      if (b.engine) why.push('공성병기(성벽 ×5)');
-      if (e.dug) why.push(`계략 「땅굴」로 성벽 −${e.dug}%`); if (b.burn) why.push(`계략 「${b.plot}」 +${fmtTroops(b.burn)}`);
+      if (b.burn) why.push(`계략 「${b.plot}」 +${fmtTroops(b.burn)}`);
       if (e.raid) why.push(`성에서 나온 「야습」에 −${fmtTroops(e.raid)}`);
     } else {
       why.push(`무력÷통솔 ${xf(b.ratio)}`);
@@ -1770,7 +1770,7 @@ ${what}
     for (const u of g.units) {
       if (u.nation !== pid || u.corps || !siegeStuck(u) || u.order?.id !== u.sieging.id) continue;
       const c = g.castles[u.sieging.id];
-      out.push({ id: 'sg' + u.id, sev: 'todo', icon: '🧱', title: `${c.name} 공성이 막힘 — ${gensOf(g, u.gens)[0]?.name} ${fmtTroops(u.troops)}, ${u.sieging.n}순째`, sub: `수비 ${fmtTroops(c.troops)} · 성벽 ${Math.round(c.dur)} — 병력을 보태거나 공성병기를 쓰세요`, go: () => { setSel({ type: 'unit', id: u.id }); setSheet(true); focusTile(u.tile); } });
+      out.push({ id: 'sg' + u.id, sev: 'todo', icon: '🧱', title: `${c.name} 공성이 막힘 — ${gensOf(g, u.gens)[0]?.name} ${fmtTroops(u.troops)}, ${u.sieging.n}순째`, sub: `수비 ${fmtTroops(c.troops)} · 성벽 ${Math.round((c.dur / Math.max(1, c.maxDur)) * 100)}% — ${c.dur > 0 ? '통솔 높은 장수나 공성병기가 성벽을 빨리 깎아요' : '병력이나 무력 높은 장수를 보태세요'}`, go: () => { setSel({ type: 'unit', id: u.id }); setSheet(true); focusTile(u.tile); } });
     }
     // 할 일: 특성이 가득 찬 장수가 새 특성을 익힐 수 있음 (무엇을 잊을지 고르기)
     // 특성 고르기가 셋 넘게 밀리면 한 줄로 묶음 (위급한 일이 묻히지 않게)
@@ -1878,7 +1878,7 @@ ${what}
     { title: '🗺️ 내 도읍', target: capC ? mapRect(capC.tile) : null, before: () => { setSel(null); setSheet(false); setSortieOpen(false); focusOn(capC?.tile); }, wait: () => sel?.type === 'castle' && game.castles[sel.id]?.owner === pid, doIt: `♛ ${capC?.name} 성을 누르세요`, body: <>내 나라 색으로 칠해진 곳이 내 땅, <b>♛</b>가 도읍 <b>{capC?.name}</b>이에요. 성 아래 숫자는 수비병입니다.</> },
     { title: '🏯 성 정보', target: '.h14-panel .stat-tiles', before: () => { if (!(sel?.type === 'castle' && game.castles[sel.id]?.owner === pid) && capC) goTo(capC); setSheet(true); }, body: <>수비병·성벽·인구·수입이 한눈에. 인구를 뽑아 징병하면 그만큼 금 수입이 줄어요(바닥나면 절반).</> },
     { title: '⚔️ 출진', target: '.h14-panel .big-act', before: () => { if (!(sel?.type === 'castle' && game.castles[sel.id]?.owner === pid) && capC) goTo(capC); setSheet(true); }, wait: () => sortieOpen, doIt: '「⚔️ 출진」을 누르세요', body: <>출진은 장수(최대 3명)가 병사를 데리고 성 밖으로 나가는 거예요. 전쟁은 결국 <b>병사 수</b> 싸움이에요.</> },
-    { title: '🧑‍✈️ 장수 고르고 내보내기', top: true, target: () => (document.querySelector('.sortie-go')?.closest('.cmodal') || document.querySelector('.h14-panel .act-card'))?.getBoundingClientRect(), before: () => { tourBase.current.units = myUnitN; setSheet(true); if (!sortieOpen) setSortieOpen(true); }, wait: () => myUnitN > (tourBase.current.units ?? myUnitN), doIt: '장수를 고르고 아래 「출진」을 누르세요', body: <><b>무력은 공격, 통솔은 방어, 지력은 계략</b>이에요. 부대에서 가장 높은 장수의 것이 쓰이니, 잘하는 것이 서로 다른 셋을 묶으면 가장 세요(「강한 3명」). 막대로 병사 수를 정하고, 모자라면 「징병하기」로 바로 뽑아요.</> },
+    { title: '🧑‍✈️ 장수 고르고 내보내기', top: true, target: () => (document.querySelector('.sortie-go')?.closest('.cmodal') || document.querySelector('.h14-panel .act-card'))?.getBoundingClientRect(), before: () => { tourBase.current.units = myUnitN; setSheet(true); if (!sortieOpen) setSortieOpen(true); }, wait: () => myUnitN > (tourBase.current.units ?? myUnitN), doIt: '장수를 고르고 아래 「출진」을 누르세요', body: <><b>무력은 공격, 통솔은 방어와 성벽 부수기, 지력은 계략</b>이에요. 부대에서 가장 높은 장수의 것이 쓰이니, 잘하는 것이 서로 다른 셋을 묶으면 가장 세요(「강한 3명」). 막대로 병사 수를 정하고, 모자라면 「징병하기」로 바로 뽑아요.</> },
     { title: '🎯 적 성 공략', target: foeC ? mapRect(foeC.tile, 170, 130) : null, before: () => { setSortieOpen(false); setSheet(false); focusOn(foeC?.tile); if (sel?.type !== 'unit' || game.units.find((u) => u.id === sel.id)?.nation !== pid) { const mine = game.units.filter((u) => u.nation === pid && !u.order); if (mine.length) setSel({ type: 'unit', id: mine[mine.length - 1].id }); } }, wait: () => game.units.some((u) => u.nation === pid && u.order && (u.order.kind !== 'castle' || game.castles[u.order.id]?.owner !== pid)), doIt: foeC ? `부대가 골라진 채로 ${foeC.name} 성(${game.nations[foeC.owner]?.name})을 누르세요` : '지도에서 갈 곳을 누르세요', body: <>부대(깃발)를 고른 뒤 지도를 누르면: 빈 땅은 <b>이동</b>, 적 부대는 <b>공격</b>, 적 성은 <b>공략</b>. 진로 끝 <b>○일</b>이 도착 예정일이고, 지나간 칸은 내 땅이 됩니다.</> },
     { title: '▶ 시간 진행', target: '.end-turn-box', before: () => { tourBase.current.day = nowDay; setSheet(false); }, wait: () => nowDay > (tourBase.current.day ?? nowDay) && !playing, doIt: '「하루 진행」을 눌러 보세요', body: <>누를 때마다 모든 나라가 하루씩 동시에 움직여요. <b>－/＋</b>로 한 번에 며칠(최대 10일), <b>⏩ 순 끝까지</b>는 이번 순 끝까지예요.{!isPhone() && <> PC는 <kbd>Space</kbd>.</>}</> },
     { title: '✅ 할 일 목록', target: '.todo-btn', body: <>위험한 성, 멈춘 부대, 등용할 인재, 끝나가는 약조, 시설 지을 곳처럼 <b>챙길 일</b>을 모아 줘요. 줄을 누르면 그곳으로, 버튼으로 바로 처리. 새 순이 되면 이 버튼이 반짝여요.</> },
@@ -2491,8 +2491,8 @@ ${what}
                 ))}
               </details>
               <div className="help-ab"><div className="sec-h">🎖️ 장수 능력 네 가지</div>
-                <div><b>⚔️ 무력</b><span><b>공격</b> — 들판에서 더 쓰러뜨리고 성벽을 빨리 깎음. 70부터 「돌격」. 성을 지킬 때는 화살. 일기토도 무력으로 겨룸</span></div>
-                <div><b>🛡️ 통솔</b><span><b>방어</b> — 병사를 덜 잃음(성에서 쏘는 화살도). 70부터 「방원진」. 거느리는 병사 수도 늘고(5천 + 통솔×500), 성을 지킬 때는 수비병이 잘 버팀</span></div>
+                <div><b>⚔️ 무력</b><span><b>공격</b> — 들판의 적과 성의 수비병을 더 쓰러뜨림. 70부터 「돌격」. 성을 지킬 때는 화살. 일기토도 무력으로 겨룸</span></div>
+                <div><b>🛡️ 통솔</b><span><b>방어와 성벽</b> — 병사를 덜 잃고(성에서 쏘는 화살도), 성을 칠 때 성벽을 빨리 무너뜨림. 70부터 「방원진」. 거느리는 병사 수도 늘고(5천 + 통솔×500), 성을 지킬 때는 수비병이 잘 버팀</span></div>
                 <div><b>🧠 지력</b><span><b>계략</b> — 70부터 화계·수공·낙석·기습. 큰 군대일수록 많이 잃음. 성에는 땅굴을 파고, 지킬 때는 밤에 「야습」. 75부터 적의 돌격과 계략을 간파</span></div>
                 <div><b>🏛️ 정치</b><span><b>살림</b> — 상업·농업을 맡으면 정치 1에 금·수확 +0.5%. 등용과 외교가 잘 됨. 싸움에는 쓰이지 않음</span></div>
                 <small>부대와 성에서는 그 능력이 가장 높은 한 명의 것이 쓰입니다. 그래서 무력·통솔·지력이 높은 셋을 한 부대로 묶으면, 셋 다 힘센 장수인 부대보다 두 배쯤 세요. 화면의 숫자는 능력 70이 100입니다.</small>
@@ -2508,7 +2508,7 @@ ${what}
                 <li>장수 둘 이상이 한 부대로 나가면 능력은 가장 높은 장수 기준, 부장 하나마다 공·방 +8%(둘까지). 같은 능력을 겹치기보다 서로 다른 능력을 채우는 편이 훨씬 셉니다.</li>
                 <li>🏯 성은 머무는 장수가 지킵니다: 무력은 화살, 통솔은 수비병, 지력은 계략 막기와 <b>야습</b>(밤에 가장 큰 적 진영을 덮침, 사흘에 한 번까지). 장수가 없는 성은 약해요.</li>
                 <li>포로 석방: 그 나라가 살아 있으면 돌아가고(우호 +), 없으면 재야로. 등용 확률은 다시 잡아도 오르지 않습니다.</li>
-                <li>성벽이 남아 있으면 수비병이 잘 안 죽습니다. 수비병이 0이면 함락, 관할 땅이 통째로 넘어옵니다. 여러 나라가 함께 친 성은 성벽과 수비를 가장 많이 깎은 나라가 차지해요(성 창의 「깎은 몫」).</li>
+                <li>성벽이 남아 있으면 수비병이 잘 안 죽습니다. 그래서 먼저 <b>통솔</b>로 성벽을 무너뜨리고, <b>무력</b>으로 수비병을 쓰러뜨립니다. <b>지력</b>은 땅굴과 불로 둘 다 거듭니다. 수비병이 0이면 함락, 관할 땅이 통째로 넘어옵니다. 여러 나라가 함께 친 성은 성벽과 수비를 가장 많이 깎은 나라가 차지해요(성 창의 「깎은 몫」).</li>
                 <li>⛩️ 관문은 수입이 없지만 성벽이 두꺼운 길목입니다.</li>
                 <li>⚓ 항구에서 나간 부대는 배로 바닷길(뭍에서 3칸 안 바다)을 갑니다. 물 위에선 수군 장수가 없으면 약합니다.</li>
                 <li>이름난 장수는 고유 전법(★)을 씁니다: 관우 「청룡언월」, 장비 「장판교 일갈」(주변 적 발 묶음), 제갈량 「팔진」(사흘 동안 받는 피해 −40%) …</li>

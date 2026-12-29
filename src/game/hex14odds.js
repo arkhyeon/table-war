@@ -36,14 +36,14 @@ export function siegeSim(s, grid, us, c, K, max = 45) {
   const cg = K.sure ? castleGens(s, c) : [], cs = castleStats(cg), sage = ace(cg, 'intel'), guardT = (1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0) + stand(s, c)) * cs.def, iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall'), under = rm(s, c.owner, 'under');
   const every = (p) => (p > 0 ? 1 / (2 + 1 / Math.min(1, p)) : 0), f0 = fireMult(s, grid, c.tile); // 하루 평균 몇 번 (한 번 쓰면 사흘을 쉼)
   const wet = weatherAt(s, grid, c.tile) === 'rain', L = us.map((u) => { const gs = gensOf(s, u.gens), st = unitStats(s, u), g = ace(gs, 'intel'), veil = rm(s, u.nation, 'veil'), hot = rm(s, u.nation, 'fire'), see = veil || !sage ? 0 : seeRate(sage.intel, g?.intel || 0), p = tacRate(g?.intel || 0) * (1 + rm(s, u.nation, 'tac')), pow = plotPow(st.wit, cs.wit);
-    return { n: u.troops, a: (st.atk / 100) * afloat(s, grid, u), w: (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: (1 - t14(gs, '노련')) * cs.atk * (110 / st.def), from: u.from || 0,
+    return { n: u.troops, a: (st.atk / 100) * afloat(s, grid, u), w: (st.ram / 100) * afloat(s, grid, u) * (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: (1 - t14(gs, '노련')) * cs.atk * (110 / st.def), from: u.from || 0,
       dig: every(p) * (1 - see) * DIG * pow * c.maxDur, burn: every(p * (hot ? 1.5 : 1)) * (1 - see) * PLOT * 1.6 * pow * (hot ? Math.max(1, f0) * (1 + hot) : f0), raid: sage ? every(tacRate(sage.intel) * (1 + rm(s, c.owner, 'tac'))) * (1 - seeRate(g?.intel || 0, sage.intel)) * PLOT * 1.6 * plotPow(cs.wit, st.wit) : 0 }; });
   const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
   while (day < max && T0 > 0) {
     day++; if (day % 10 === 5) { if (K.fix) dur = Math.min(c.maxDur, Math.max(0, dur) + K.fix); if (K.grow) T0 += K.grow; } // 순이 바뀔 때마다 성벽을 고치고 병사를 새로 뽑음
     const on = L.filter((x) => x.n > 300 && x.from < day), sum = on.reduce((a, x) => a + x.n, 0); if (!sum) { if (L.some((x) => x.n > 300)) continue; break; }
     for (const x of on) {
-      const walled = dur > 0; dur -= (x.n * 0.004 * x.a * x.w) / iron + (walled ? x.dig : 0); if (dur <= 0 && wallDay === null) wallDay = day;
+      const walled = dur > 0; dur -= (x.n * 0.004 * x.w) / iron + (walled ? x.dig : 0); if (dur <= 0 && wallDay === null) wallDay = day;
       T0 -= (x.n * 0.012 * x.a * (walled ? 0.35 : 1.8)) / guardT + (walled ? 0 : x.burn * Math.sqrt(x.n * T0)); if (T0 <= 0) break;
       x.n -= T0 * ARROW * (walled ? 1.4 : 1) * (bow + (T0 < sum ? under : 0)) * x.k * (x.n / sum);
     }

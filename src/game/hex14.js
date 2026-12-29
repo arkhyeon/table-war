@@ -778,7 +778,7 @@ const has = (g, t) => t14([g], t) > 0;
 const clinicAt = (s, grid, u) => { let b = 0; for (const c of s.castles) if (c.bld?.clinic && c.owner === u.nation && grid.dist(c.tile, u.tile) <= 10 * (grid.k || 1)) b = Math.max(b, bl(c, 'clinic')); return b * 0.1; };
 function wound(s, grid, u, loss) { if (!(loss > 0) || u.outlaw) return; const v = t14(gensOf(s, u.gens), '의술') + rm(s, u.nation, 'heal') + clinicAt(s, grid, u); if (v) u.wounded = (u.wounded || 0) + loss * v; }
 const has14 = (s, u, t) => gensOf(s, u.gens).some((g) => has(g, t));
-// 부대의 힘: 공격 = 무력 · 방어 = 통솔 · 계략 = 지력 (저마다 부대에서 가장 높은 장수의 것)
+// 부대의 힘: 공격 = 무력 · 성벽 깎기와 방어 = 통솔 · 계략 = 지력 (저마다 부대에서 가장 높은 장수의 것)
 export const unitStats = (s, u) => {
   const gs = gensOf(s, u.gens);
   const best = (k) => (gs.length ? Math.max(...gs.map((g) => g[k])) : 30); // 대장을 잃은 부대는 약함
@@ -788,7 +788,8 @@ export const unitStats = (s, u) => {
   const aide = gs.length > 1 ? t14(gs.slice(1), '보좌') : 0;
   const ta = 1 + aide + t14(gs, '명장') + t14(gs, '맹장') + t14(gs, '고무') / 3 + rm(s, u.nation, 'atk'), td = Math.max(0.3, 1 + aide + rm(s, u.nation, 'def')); // 고무: 북돋운 병사가 더 세게 침
   const team = (gs.length > 1 && bonded(gs) ? 1 + BOND : 1) * (gs.length >= 3 ? 1 + rm(s, u.nation, 'trio') : 1); // 의형제 · 카드 「삼군」
-  return { atk: (40 + best('war')) * aid * ta * team * (gs.length === 1 ? 1 + rm(s, u.nation, 'solo') : 1), def: (40 + best('lead')) * aid * td * team, wit: (40 + best('intel')) * (1 + t14(gs, '책략')) };
+  const hit = aid * ta * team * (gs.length === 1 ? 1 + rm(s, u.nation, 'solo') : 1);
+  return { atk: (40 + best('war')) * hit, ram: (40 + best('lead')) * hit, def: (40 + best('lead')) * aid * td * team, wit: (40 + best('intel')) * (1 + t14(gs, '책략')) };
 };
 // 장수 부르기: 다른 내 성의 장수가 병력을 이끌고 이 성으로 행군해 옴
 export function summonGeneral(s, grid, gid, toCid, troops) {
@@ -1397,13 +1398,14 @@ export function stepDay(s, grid) {
     const walled = c.dur > 0;
     // 물 위에서 치면 약함 (수군 장수·조선소·수군 육성이 있으면 괜찮음)
     const sea = grid.sea[u.tile] ? (has14(s, u, '수군') ? 1 + t14(gensOf(s, u.gens), '수군') + 0.15 * Math.max(0, (+u.ships || 1) - 1) : u.ships || hasPolicy(s, u.nation, 'navy') ? 1 + 0.15 * Math.max(0, (+u.ships || 1) - 1) : 0.75) : 1;
-    a.atk *= sea * (mazeOn(s, u, u.tile) ? 0.8 : 1);
+    const hard = sea * (mazeOn(s, u, u.tile) ? 0.8 : 1); a.atk *= hard; a.ram *= hard;
     // 공성병기: 성벽을 5배로 깎음 (평원 싸움에선 짐이라 −10%)
     const ug = gensOf(s, u.gens);
     // 성을 지키는 장수의 특성: 수성·궁술 방어↑, 철벽 피해↓, 축성 성벽↑ / 공격 쪽 공성은 성벽을 더 깎음
     const cg = castleGens(s, c), cs = castleStats(cg); // 성을 지키는 장수의 능력: 무력 = 화살 · 통솔 = 수비병 · 지력 = 계략 막기
     const guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0) + stand(s, c);
-    const wall = u.troops * 0.004 * (a.atk / 100) * (u.siege ? (weatherAt(s, grid, c.tile) === 'rain' ? 3.5 : 5) : 1) * (1 + t14(ug, '공성') + rm(s, u.nation, 'wall')) / (1 + t14(cg, '철벽'));
+    // 성벽은 통솔(병사들을 부려 무너뜨림), 수비병은 무력(칼로 쓰러뜨림)
+    const wall = u.troops * 0.004 * (a.ram / 100) * (u.siege ? (weatherAt(s, grid, c.tile) === 'rain' ? 3.5 : 5) : 1) * (1 + t14(ug, '공성') + rm(s, u.nation, 'wall')) / (1 + t14(cg, '철벽'));
     c.dur = Math.max(0, c.dur - wall);
     let kill = u.troops * 0.012 * (a.atk / 100) * (walled ? 0.35 : 1.8) * rng.range(0.9, 1.1) / guardT / cs.def;
     // 공성 계략: 땅굴로 성벽을 무너뜨리거나 성안에 불을 지름. 성안에 지력 높은 장수가 있으면 간파하기도 함
@@ -1425,7 +1427,7 @@ export function stepDay(s, grid) {
     u.troops -= sback;
     wound(s, grid, u, sback);
     meritCreditCastle(cg, sback);
-    if (!s.spectator && (u.nation === s.playerId || c.owner === s.playerId)) { (s.btl ||= []).push({ turn: s.turn, day: s.day, siege: true, a: u.id, an: u.nation, al: leader(s, u)?.name, c: c.id, dn: c.owner, cn: c.name, walled, wall: Math.round(wall + dug), dmg: Math.round(kill), back: Math.round(sback), ratio: a.atk / 100, guard: guardT, hold: cs.def, dug: Math.round((dug / c.maxDur) * 100), burn: Math.round(burn), plot: dug || burn ? pl.name : null, engine: !!u.siege }); if (s.btl.length > 120) s.btl.splice(0, s.btl.length - 120); }
+    if (!s.spectator && (u.nation === s.playerId || c.owner === s.playerId)) { (s.btl ||= []).push({ turn: s.turn, day: s.day, siege: true, a: u.id, an: u.nation, al: leader(s, u)?.name, c: c.id, dn: c.owner, cn: c.name, walled, wall: Math.round(wall + dug), dmg: Math.round(kill), back: Math.round(sback), ratio: a.atk / 100, ram: a.ram / 100, guard: guardT, hold: cs.def, dug: Math.round((dug / c.maxDur) * 100), burn: Math.round(burn), plot: dug || burn ? pl.name : null, engine: !!u.siege }); if (s.btl.length > 120) s.btl.splice(0, s.btl.length - 120); }
     u.morale -= walled ? 0.5 : 0;
     s.fx.push({ type: 'clash', a: u.tile, b: c.tile }, { type: 'hit', tile: c.tile, amt: Math.round(kill), wall: walled, chip: Math.round(wall + dug) });
     if (c.troops <= 0) capture(s, grid, c, taker(s, sieges, c, u));
