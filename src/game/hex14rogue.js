@@ -159,7 +159,7 @@ export function refresh(s) { const r = s.rogue; r.m = tally(s, r, s.playerId, [O
 // ── 적 세력의 천명 카드 ── 우리와 같은 카드·같은 세트 효과. 단계가 오를수록 빨리, 자주 뽑음. 세력마다 군주의 재주(무력 화 · 통솔 풍 · 지력 림 · 정치 산)를 따라 즐겨 모으는 계열이 있음
 // 멸망시키면 그 세력의 카드 한 장을 이어받음 (우리가 무너뜨리면 셋까지 펼쳐 놓고 고름)
 const FOE_POOL = ['iron', 'drum', 'chase', 'loot', 'dash', 'zeal', 'wood', 'medic', 'people', 'drill', 'elite', 'brave', 'siege', 'absorb', 'mercs', 'fire', 'trio', 'empire', 'horde', 'berserk', 'shield', 'guard', 'militia', 'merchant', 'granary', 'levy'];
-const FOE_AT = [null, [13, 18, 2], [13, 12, 3], [7, 12, 4], [7, 9, 5], [7, 9, 5], [7, 6, 6], [7, 6, 6], [7, 6, 7], [1, 6, 8], [1, 6, 8]]; // [첫 턴, 사이, 한 세력이 뽑는 최대 장수]
+const FOE_AT = [null, [13, 18, 2], [13, 12, 3], [7, 12, 4], [7, 9, 5], [7, 9, 5], [7, 8, 5], [7, 7, 6], [7, 6, 7], [1, 6, 8], [1, 6, 8]]; // [첫 턴, 사이, 한 세력이 뽑는 최대 장수]
 export const foeEvery = (lv) => FOE_AT[lv] || FOE_AT[4];
 export const foeCards = (s, nid) => (s.rogue?.foe?.[nid] ? Object.entries(s.rogue.foe[nid].cards) : []);
 const foeOf = (s, nid) => ((s.rogue.foe ||= {})[nid] ||= { sch: tasteOf(s, nid), cards: {}, m: {}, n: 0 });
@@ -332,7 +332,7 @@ function trials(s, rng, grid) {
   }
 }
 // 목표 성: 난이도를 가장 크게 좌우함(성 하나에 승률 8%쯤. 적의 수입·병력은 0.25 올려도 6%쯤). 단계마다 온 도시 가운데 몇을 (5·10단계는 천하통일이라 uniCity를 씀)
-export const GOAL = [0, 0.3, 0.41, 0.45, 0.495, 0.54, 0.55, 0.56, 0.57, 0.58, 0.62];
+export const GOAL = [0, 0.3, 0.41, 0.45, 0.495, 0.54, 0.515, 0.545, 0.565, 0.58, 0.62];
 export const goalOf = (n, lv) => Math.round(n * GOAL[Math.max(1, Math.min(10, lv))]);
 // 단계마다 무엇이 달라지는지 (고르기 화면에 보여 줌)
 export const levelInfo = (lv, field) => {
