@@ -229,6 +229,7 @@ function duelRounds(pa, pb, rng) {
   return rounds;
 }
 export function maybeDuel(s, u, t, rng) {
+  if (u.scout || t.scout || u.siteBack || t.siteBack) return null; // 살피러 다니는 몇 안 되는 무리와는 겨루지 않음
   if (s.duelDone?.[`${u.id}-${t.id}`] || s.duelDone?.[`${t.id}-${u.id}`]) return null;
   const top = (x) => gensOf(s, x.gens).sort((p, q) => q.war - p.war)[0], a = top(u), b = top(t);
   if (!a || !b || a.war < 75 || b.war < 75 || rng() > (rm(s, u.nation, 'duel') || rm(s, t.nation, 'duel') ? 0.18 : 0.06)) return null;

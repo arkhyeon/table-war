@@ -25,13 +25,15 @@ export const TRIALS = [
   { lv: 8, id: 'poor', icon: '🥀', name: '메마른 땅', desc: '우리 금 수입이 20% 줄어요' },
   { lv: 9, id: 'lord', icon: '🐅', name: '패왕의 나라', desc: '가장 센 나라가 처음부터 성 셋을 더 갖고 있어요' },
 ];
-const onTrial = (s, id) => s.rogue.lv >= TRIALS.find((t) => t.id === id).lv;
+const onTrial = (s, id) => !s.rogue.world && s.rogue.lv >= TRIALS.find((t) => t.id === id).lv; // 세계 정복에는 난제가 없음 (나라 수와 넓이가 곧 난제)
 export const everyOf = (s) => s.rogue?.every || 10; // 고비가 오는 사이 (순)
 // 3단계부터: 우리가 커질수록 이웃들이 우리를 먼저 노림 (여섯 순마다 나라별로 이 확률로 마음을 굳힘. 약조를 맺은 나라는 빼고)
 export const envy = (s) => (s.rogue && !s.spectator ? Math.min(0.6, Math.max(0, s.rogue.lv - 2) * 0.1) * Math.min(1, (cityN(s) * 1.25) / Math.max(1, s.rogue.goal)) : 0);
 // 천하통일 단계: 순을 채우는 대신, 성 uniCity만큼(과 남은 나라들 힘의 UNI_POW배)을 모으면 온 천하와의 결전(hex14final.js)이 오고 맹주의 도읍을 빼앗으면 끝. 고비는 끝날 때까지 열 순마다
+// 세계 정복(worldStart.js): 순 제한 없이 세계의 성 city만큼과 나머지를 합친 힘의 pow배를 모으면 세계 결전. ease순부터는 문턱이 차츰 낮아짐
+export const WORLD = { city: 0.3, pow: 0.4, ease: 60, crises: 60 };
 export const UNI_POW = 0.6, uniLen = (lv) => (lv < 10 ? 72 : 84), uniCity = (lv) => (lv < 10 ? 0.5 : 0.53);
-export const uniNeed = (s) => Math.max(0.15, UNI_POW - Math.max(0, s.turn - ((s.rogue.end || 96) - 50)) * 0.0125); // 성은 모았는데 병력이 모자라 결전이 영영 안 오는 일이 없게, 끝나기 50순 전부터는 문턱이 차츰 낮아짐
+export const uniNeed = (s) => (s.rogue.world ? Math.max(0.15, WORLD.pow - Math.max(0, s.turn - WORLD.ease) * 0.005) : Math.max(0.15, UNI_POW - Math.max(0, s.turn - ((s.rogue.end || 96) - 50)) * 0.0125)); // 성은 모았는데 병력이 모자라 결전이 영영 안 오는 일이 없게, 끝나기 50순 전부터는 문턱이 차츰 낮아짐
 export const runEnd = (s) => s.rogue?.end || RUN; // 이 판이 끝나는 순 (결전을 앞당기면 줄어듦)
 const p = (v) => `${Math.round(Math.abs(v) * 100)}%`;
 const mine = (s) => s.castles.filter((c) => c.owner === s.playerId);
@@ -241,7 +243,7 @@ export function fixRogue(s) {
 }
 
 // 새 판 준비: createHex14로 만든 상태에 덧씌움
-export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null, grid }) {
+export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null, grid, world = false }) {
   const rng = makeRng(`rogue:${s.seed}`), n = s.castles.filter((c) => c.kind !== 'pass').length;
   s.rogue = {
     lv, origin, id: `${s.seed}:${Date.now().toString(36)}`, pool, cards: {}, m: {}, cm: null, offers: [], reroll: 1, n: 0,
@@ -252,8 +254,9 @@ export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null, gr
     if (c.owner === null) { c.troops = Math.round((c.kind === 'pass' ? 3000 : 4000 + c.pop * 60 + rng() * 3000) / 100) * 100; c.dur = Math.round(c.maxDur * 0.4); }
     else if (c.owner === s.playerId) c.troops += 3000;
   }
-  if (lv >= 7) { s.rogue.every = 8; s.rogue.plan = [...rng.shuffle(Object.keys(CRISES).filter((k) => k !== 'last')).slice(0, 4), 'last']; }
-  if (uniLv(lv)) { const A = Object.keys(CRISES).filter((k) => k !== 'last'), a = rng.shuffle([...A]), b = rng.shuffle(A.filter((k) => k !== a[a.length - 1])); Object.assign(s.rogue, { unify: true, end: uniLen(lv), goal: Math.round(n * uniCity(lv)), plan: [...a, ...b].slice(0, Math.floor((uniLen(lv) - 1) / everyOf(s))) }); }
+  if (lv >= 7 && !world) { s.rogue.every = 8; s.rogue.plan = [...rng.shuffle(Object.keys(CRISES).filter((k) => k !== 'last')).slice(0, 4), 'last']; }
+  if (world) { const A = Object.keys(CRISES).filter((k) => k !== 'last'), plan = []; while (plan.length < WORLD.crises) { const a = rng.shuffle([...A]); if (a[0] === plan[plan.length - 1]) a.push(a.shift()); plan.push(...a); } Object.assign(s.rogue, { world: true, unify: true, end: 9999, goal: Math.round(n * WORLD.city), plan }); }
+  else if (uniLv(lv)) { const A = Object.keys(CRISES).filter((k) => k !== 'last'), a = rng.shuffle([...A]), b = rng.shuffle(A.filter((k) => k !== a[a.length - 1])); Object.assign(s.rogue, { unify: true, end: uniLen(lv), goal: Math.round(n * uniCity(lv)), plan: [...a, ...b].slice(0, Math.floor((uniLen(lv) - 1) / everyOf(s))) }); }
   s.kmScale = Math.max(s.kmScale || 1, 1.5);
   if (band) joinBand(s, band); // 내 장수단만 데리고 감
   for (const x of s.nations) if (x.alive && !x.horde) x.gold += 20000;

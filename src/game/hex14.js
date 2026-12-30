@@ -22,6 +22,7 @@ import { randomTraits } from './histtraits.js';
 import { t14, castleGens, castleStats } from './hex14traits.js';
 import { rm } from './hex14mod.js';
 import { rogueTurn, rogueDay, cardDay, fixRogue, runEnd } from './hex14rogue.js';
+import { collapse } from './hex14world.js';
 import { bandDay, fixBand } from './hex14band.js';
 import { siteDay } from './hex14sites.js';
 import { affairTurn } from './hex14affairs.js';
@@ -633,7 +634,7 @@ export function redistrict(s, grid) {
 }
 
 // ── 새 판: 기존 게임 설정(나라·장수·지역 병력)을 칸 지도와 도시로 옮김 ──
-export function createHex14(world, base) {
+export function createHex14(world, base, fill = null) { // fill: 성을 다 세운 뒤 빈 땅의 주인을 정하는 곳 (세계 정복 → worldStart.js)
   const grid = buildGrid(world);
   const regOwner0 = (t) => { const o = base.regions[grid.region[t]]?.owner; return o === null || o === undefined ? -1 : o; };
   // 역사 강역(상자)이 있는 판: 칸 하나하나를 그 칸 경위도가 든 가장 작은 상자의 나라로 — 지역(큰 덩어리) 단위보다 국경이 실제에 가깝게
@@ -738,6 +739,7 @@ export function createHex14(world, base) {
   if (dTroops !== 1) for (const c of castles) if (c.owner !== null && (c.owner !== base.playerId || base.spectator)) c.troops = Math.round((c.troops * dTroops) / 100) * 100;
   const meTroops = !base.spectator && DIFFICULTY[base.opts?.difficulty]?.me?.troops;
   if (meTroops) for (const c of castles) if (c.owner === base.playerId) c.troops = Math.round((c.troops * meTroops) / 100) * 100;
+  fill?.({ base, castles, owner, shape, grid, world });
   const generals = {};
   for (const g of Object.values(base.generals)) {
     if (g.status !== 'active' || g.nation === null || g.nation === undefined) continue;
@@ -1507,6 +1509,7 @@ export function stepDay(s, grid) {
     for (const g of gensOf(s, u.gens)) {
       if (s.nations[u.nation]?.outlaw) { g.status = 'gone'; g.unit = null; continue; } // 도적 두목은 사로잡지 않음 (그냥 죽음)
       const bandit = !!(near && s.nations[foe.nation]?.outlaw), by = near && !bandit ? foe.nation : null; // 돌아옴 · 포로 · 심한 부상 (hex14fate.js)
+      if ((u.scout || u.siteBack) && home) { Object.assign(g, { unit: null, castle: home.id }); log(s, `🧭 정찰대는 흩어졌지만 ${g.name}은(는) ${home.name}(으)로 빠져나왔습니다.`, 'info', [u.nation]); continue; } // 정찰 나간 장수는 잡히지 않음
       const r = fall(s, g, { kind: 'rout', foe: by, bandit, home, tile: u.tile, rng, more: by === null ? 0 : t14(gensOf(s, foe.gens), '추격') + rm(s, by, 'catch') });
       if (r === 'prisoner') log(s, `⛓️ ${g.name}이(가) ${s.nations[by]?.name}에 사로잡혔습니다.`, 'battle', [u.nation, by]);
       else if (r === 'free') g.castle = nearestCastle(s, grid, u.tile, foe?.nation ?? -2)?.id ?? 0;
@@ -1663,6 +1666,7 @@ function capture(s, grid, c, u) {
   }
   log(s, `🏯 ${s.nations[u.nation].name}의 ${gensOf(s, u.gens)[0]?.name}이(가) ${c.name}${old !== null && old !== -1 ? `(${s.nations[old].name})` : ''}을(를) 함락했습니다!`, 'capture', [u.nation, old]);
   if (wasCap && old !== null && old >= 0) lootCapital(s, old, u.nation, c); // 도읍의 보물
+  if (wasCap && s.rogue?.world && old !== null && old >= 0 && !s.final) collapse(s, grid, old, c, u.nation); // 세계 정복: 도읍이 떨어지면 나라가 무너짐
   if (old !== null && old >= 0 && !s.castles.some((x) => x.owner === old)) s.nations[old].slain = u.nation; // 무너뜨린 나라 (보물이 그리로 감)
   fixCapitals(s);
   // 이어서 갈 곳(경유지)이 남은 부대는 수비병만 조금 남기고 계속 진군
@@ -1790,6 +1794,7 @@ export function endTurn14(s, grid) {
   rogueTurn(s, grid);
   affairTurn(s, grid);
   recordTurn(s);
+  if (!s.spectator) checkFall(s, grid, s.playerId); // 성이 하나도 없으면 여기서라도 끝냄 (0성으로 계속 이어지지 않게)
   const alive = s.nations.filter((n) => n.alive && !n.horde);
   const cities = s.castles.filter((c) => c.kind !== 'pass');
   // 속국의 도시는 종주국 몫으로 셈 (속국만 남으면 천하통일)

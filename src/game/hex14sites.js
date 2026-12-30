@@ -9,6 +9,7 @@ import { freshItem, giveItem, itemName, itemText } from './hex14items.js';
 import { scoutFrom, SCOUT_TROOPS } from './hex14scout.js';
 import { wouldBe } from './hex14odds.js';
 import { refresh, offer, defect, nextCrisis } from './hex14rogue.js';
+import { pixelToCell } from './hex.js';
 
 export const SITE_N = 8, FAR = new Set(['troy', 'chichen', 'star']); // FAR: 도읍 바로 곁에는 놓지 않음 (첫 순부터 너무 큰 힘)
 const mine = (s) => s.castles.filter((c) => c.owner === s.playerId), towns = (s) => mine(s).filter((c) => c.kind !== 'pass');
@@ -54,7 +55,30 @@ export const siteOpen = (s, x) => !x.by && siteKnown(s, x); // 눈에 띄었고 
 export const siteKnown = (s, x) => !!x.by || !fogOn(s) || !!s.seen?.[x.tile]; // 안개 속이면 아직 무엇인지 모름
 
 // 놓기: 걸어서 닿고 성에서 네 칸 넘게 떨어진 땅 (그림이 성과 겹치지 않게). 둘은 우리 도읍 가까이, 나머지는 서로 멀찍이. 자리마다 땅에 어울리는 것을 고름
-export function placeSites(s, grid) {
+// 세계 정복: 실제 지도이니 진짜 그 자리에. [경도, 위도, 세운 해] — 그 시대에 서 있던 것만 (이스터섬은 지도에 없어 모아이는 빠짐)
+const REAL = {
+  pyramid: [31.13, 29.98, -2560], henge: [-1.83, 51.18, -2500], colosseum: [12.49, 41.89, 80], parthenon: [23.73, 37.97, -432], angkor: [103.87, 13.41, 1150], machu: [-72.54, -13.16, 1450], chichen: [-88.57, 20.68, 900], petra: [35.44, 30.33, 50],
+  star: [129.22, 35.83, 640], wall: [116.02, 40.36, -220], terra: [109.28, 34.38, -220], pharos: [29.89, 31.21, -280], garden: [44.42, 32.54, -600], pisa: [10.4, 43.72, 1173], simbel: [31.63, 22.34, -1250], taj: [78.04, 27.17, 1653],
+  troy: [26.24, 39.96, -1200], basil: [37.62, 55.75, 1561], djenne: [-4.55, 13.91, 1200], notre: [2.35, 48.85, 1163],
+};
+function realSites(s, grid, geo, year) {
+  const out = [], off = (t) => Math.min(...s.castles.map((c) => grid.dist(c.tile, t)));
+  for (const [k, [lon, lat, y]] of Object.entries(REAL)) {
+    if (y > year) continue; const t0 = pixelToCell(grid.size, grid.cols, grid.rows, ...geo.toPx(lon, lat)); let best = -1, bs = 1e9, from = -1, fd = 9;
+    // 진짜 자리에서 가장 가까운 땅부터 걸어서 닿는 곳만 (첨성대가 바다 건너에 놓이지 않게), 그 가운데 성 그림과 겹치지 않는 칸
+    for (let t = 0; t < grid.N; t++) { const d = grid.dist(t, t0); if (d < fd && grid.passable(t)) { fd = d; from = t; } }
+    if (from < 0) continue; const step = new Map([[from, 0]]), q = [from];
+    for (const t of q) {
+      const n = step.get(t); if (n < 14) for (const j of grid.nb[t]) if (!step.has(j) && grid.passable(j)) { step.set(j, n + 1); q.push(j); }
+      const d = grid.dist(t, t0); if (d >= bs || grid.river[t] || grid.nb[t].length !== 6) continue;
+      const o = off(t), v = d + Math.max(0, 4 - o) * 2.2 + Math.max(0, 5 - Math.min(9, ...out.map((x) => grid.dist(x.tile, t)))) * 2; if (o > 1 && v < bs) { bs = v; best = t; }
+    }
+    if (best >= 0) out.push({ k, tile: best, by: 0 });
+  }
+  return out;
+}
+export function placeSites(s, grid, real = null) {
+  if (real?.geo) { s.sites = realSites(s, grid, real.geo, real.year); return s; }
   const rng = makeRng(`sites:${s.seed}`), cap = home(s), K = grid.k || 1, d = new Int32Array(grid.N).fill(-1), q = [cap.tile]; d[cap.tile] = 0;
   for (let i = 0; i < q.length; i++) for (const j of grid.nb[q[i]]) if (d[j] < 0 && grid.passable(j)) { d[j] = d[q[i]] + 1; q.push(j); }
   const row = (t) => Math.floor(t / grid.cols), off = (t) => Math.min(...s.castles.map((c) => grid.dist(c.tile, t)));

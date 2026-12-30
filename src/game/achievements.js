@@ -1,10 +1,11 @@
 // 업적·명성·나라별 최고 기록: 판이 끝나면 한 번 계산해 이 기기에 기록 (판을 넘어 이어지는 것)
 import { CARDS, ORIGINS, LEVELS, runEnd, earlyBonus, cityN } from './hex14rogue.js';
+import { WORLD_DIFF } from './worldStart.js';
 import { vassalsOf } from './hex14vassal.js';
 import { leaveBand } from './hex14band.js';
 import { loadBand, saveBand } from '../storage.js';
 
-const won = (s) => s.over?.winner === s.playerId;
+const won = (s) => s.over?.winner === s.playerId, dared = (s) => !!s.rogue && !s.rogue.world; // dared: 난세 도전 (세계 정복 말고)
 export const ACHIEVEMENTS = [
   { id: 'first', icon: '🏆', name: '천하통일', desc: '통일 모드에서 처음으로 승리', ok: (s) => won(s) && !s.rogue },
   { id: 'fast', icon: '⚡', name: '질풍노도', desc: '통일 모드에서 150순 안에 승리', ok: (s) => won(s) && !s.rogue && s.turn <= 150 },
@@ -17,13 +18,16 @@ export const ACHIEVEMENTS = [
   { id: 'veteran', icon: '🎖️', name: '백전노장', desc: '한 판에서 성 50곳 함락', ok: (s) => (s.tally?.cap || 0) >= 50 },
   { id: 'final', icon: '⚔️', name: '천하 결전', desc: '남은 나라가 모두 뭉친 결전에서 맹주의 도읍을 빼앗아 승리', ok: (s) => won(s) && !!s.finalWon },
   { id: 'boss', icon: '🤝', name: '토벌 연합의 맹주', desc: '이웃들을 이끌고 천하에서 가장 센 나라를 무너뜨려 승리', ok: (s) => won(s) && !!s.over?.boss && !s.over.even },
-  { id: 'early', icon: '⏳', name: '단숨에', desc: '난세 도전에서 마지막 결전을 앞당겨 승리', ok: (s) => won(s) && !!s.rogue?.end },
+  { id: 'early', icon: '⏳', name: '단숨에', desc: '난세 도전에서 마지막 결전을 앞당겨 승리', ok: (s) => won(s) && !!s.rogue?.end && !s.rogue.unify },
   { id: 'nofog', icon: '🌫️', name: '안개 속 승리', desc: '지도 전체 공개를 끄고 승리', ok: (s) => won(s) && s.opts?.revealMap === false },
-  { id: 'rogue1', icon: '🎲', name: '난세를 넘다', desc: '난세 도전에서 처음으로 승리', ok: (s) => won(s) && !!s.rogue },
-  { id: 'rogue3', icon: '🌪️', name: '난세의 주인', desc: '난세 3단계에서 승리', ok: (s) => won(s) && s.rogue?.lv >= 3 },
-  { id: 'rogue5', icon: '☄️', name: '하늘이 내린 자', desc: '난세 5단계에서 천하통일', ok: (s) => won(s) && s.rogue?.lv >= 5 },
-  { id: 'rogue10', icon: '🌠', name: '천하제일인', desc: '난세 10단계에서 천하통일', ok: (s) => won(s) && s.rogue?.lv >= 10 },
+  { id: 'rogue1', icon: '🎲', name: '난세를 넘다', desc: '난세 도전에서 처음으로 승리', ok: (s) => won(s) && dared(s) },
+  { id: 'rogue3', icon: '🌪️', name: '난세의 주인', desc: '난세 3단계에서 승리', ok: (s) => won(s) && dared(s) && s.rogue.lv >= 3 },
+  { id: 'rogue5', icon: '☄️', name: '하늘이 내린 자', desc: '난세 5단계에서 천하통일', ok: (s) => won(s) && dared(s) && s.rogue.lv >= 5 },
+  { id: 'rogue10', icon: '🌠', name: '천하제일인', desc: '난세 10단계에서 천하통일', ok: (s) => won(s) && dared(s) && s.rogue.lv >= 10 },
   { id: 'double', icon: '🏰', name: '파죽지세', desc: '난세 도전에서 목표의 1.5배 넘게 성을 갖고 승리', ok: (s) => won(s) && !!s.rogue && !s.rogue.unify && cityN(s) >= s.rogue.goal * 1.5 },
+  { id: 'world1', icon: '🌍', name: '세계의 주인', desc: '세계 정복에서 처음으로 승리', ok: (s) => won(s) && !!s.rogue?.world },
+  { id: 'worldfast', icon: '🐎', name: '바람처럼 온 세계를', desc: '세계 정복에서 90순 안에 승리', ok: (s) => won(s) && !!s.rogue?.world && s.turn <= 90 },
+  { id: 'worldhard', icon: '🌋', name: '불구덩이에서', desc: '「아주 어려움」이 붙은 성에서 시작해 세계 정복에 승리', ok: (s) => won(s) && !!s.rogue?.world && s.start?.seat === 3 },
 ];
 
 const KEY = 'tablewar-achieve', META = 'tablewar-meta';
@@ -40,7 +44,13 @@ export const UNLOCKS = [...Object.values(CARDS).filter((c) => c.fame).map((c) =>
 export function scoreOf(s) {
   const n = cityN(s), w = won(s), rows = [];
   const add = (k, v) => { if (v) rows.push([k, Math.round(v)]); };
-  if (s.rogue) {
+  if (s.rogue?.world) {
+    add(`성 ${n}곳`, n * 15);
+    add(`고비 ${s.rogue.clear}번 넘김`, s.rogue.clear * 60);
+    if (!w) { add(`${s.turn - 1}순 버팀`, Math.min(150, s.turn - 1) * 8); add(`함락 ${s.tally?.cap || 0}번`, Math.min(60, s.tally?.cap || 0) * 12); } // 져도 겪은 만큼은 남음
+    add('세계 통일', w ? 1500 : 0);
+    add(`${s.turn}순 만에`, w ? Math.max(0, 160 - s.turn) * 20 : 0);
+  } else if (s.rogue) {
     add(`성 ${n}곳`, n * 60);
     add(`고비 ${s.rogue.clear}번 넘김`, s.rogue.clear * 150);
     add(`${Math.min(runEnd(s), s.turn - 1)}순 버팀`, Math.min(runEnd(s), s.turn - 1) * 5);
@@ -61,7 +71,8 @@ export function scoreOf(s) {
   }
   const mult = s.rogue ? 1 + 0.25 * (s.rogue.lv - 1) : { easy: 0.8, hard: 1.3 }[s.opts?.difficulty] || 1;
   const score = Math.round(rows.reduce((a, r) => a + r[1], 0) * mult);
-  const grade = score >= 3400 ? 'S' : score >= 2500 ? 'A' : score >= 1700 ? 'B' : score >= 900 ? 'C' : 'D';
+  const raw = s.rogue?.world ? (score / mult) * 0.72 : score; // 세계 정복은 판이 길어 점수도 큼: 100순 안에 이기면 S, 125순이면 A, 이기면 B
+  const grade = raw >= 3400 ? 'S' : raw >= (s.rogue?.world ? 3100 : 2500) ? 'A' : raw >= 1700 ? 'B' : raw >= 900 ? 'C' : 'D';
   return { rows, mult, score, grade };
 }
 
@@ -73,11 +84,11 @@ export function settle(s) {
   for (const a of news) ach[a.id] = { nation: me.name, turn: s.turn };
   if (news.length) save(KEY, ach);
   const f0 = meta.fame, gain = again ? 0 : s.rogue ? Math.max(1, Math.round(sc.score / 100)) : w && !s.famed ? 40 : 0;
-  const bk = s.rogue ? `난세 ${s.rogue.lv}단계` : `${s.scenarioId}:${me.name}`, old = meta.best[bk];
-  const better = !again && (!old || sc.score > old.score), record = better && (!!old || w || !!s.rogue); // 처음 해 보고 진 판에 「최고 기록!」이라고 하지 않음
+  const bk = s.rogue?.world ? `세계 정복 ${WORLD_DIFF[s.opts?.difficulty]?.name || ''}` : s.rogue ? `난세 ${s.rogue.lv}단계` : `${s.scenarioId}:${me.name}`, old = meta.best[bk];
+  const better = !again && (!old || sc.score > old.score), record = better && sc.score > 0 && (!!old || w || !!s.rogue); // 처음 해 보고 진 판에 「최고 기록!」이라고 하지 않음
   if (!again) {
     meta.fame += gain; meta.runs += 1; meta.wins += w ? 1 : 0;
-    if (s.rogue && w) meta.top = Math.max(meta.top, s.rogue.lv);
+    if (dared(s) && w) meta.top = Math.max(meta.top, s.rogue.lv);
     if (better) meta.best[bk] = { score: sc.score, grade: sc.grade, turn: s.turn, nation: me.name, win: w };
     meta.done = [...meta.done, id].slice(-60);
     save(META, meta);

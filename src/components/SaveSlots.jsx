@@ -1,11 +1,12 @@
 import { uiConfirm, uiAlert } from '../dialog.js';
 import { useEffect, useState } from 'react';
-import { SLOT_COUNT, ROGUE, loadSlot, writeSlot, deleteSlot } from '../storage.js';
+import { SLOT_COUNT, ROGUE, GLOBE, loadSlot, writeSlot, deleteSlot } from '../storage.js';
 import { cloud, cloudList, cloudLoad, cloudSave, cloudDelete } from '../cloud.js';
 import { getScenario } from '../game/scenarios.js';
 import { fmtYear, yearOf } from '../game/weather.js';
 import { dateOf } from '../game/hex14.js';
 import { runEnd } from '../game/hex14rogue.js';
+import { WORLD_DIFF } from '../game/worldStart.js';
 
 // 저장 목록: 0번은 자동 저장, 1~3번은 수동 슬롯
 const whenOf = (t) => (t ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
@@ -19,6 +20,7 @@ export function describe(d, short) { // short: 저장한 때는 빼고
   if (st.mode === 'hex14') {
     const cities = (st.castles || []).filter((c) => c.kind !== 'pass');
     const mine = cities.filter((c) => c.owner === st.playerId).length;
+    if (st.rogue?.world) return { title: `🌍 ${me?.name || '?'} · 세계 정복 (${WORLD_DIFF[st.opts?.difficulty]?.name || '보통'})`, sub: `${dateOf(st, st.startYear)} · 성 ${mine}/${st.rogue.goal}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
     if (st.rogue) return { title: `🎲 ${me?.name || '?'} · 난세 ${st.rogue.lv}단계`, sub: `${Math.min(st.turn, runEnd(st))}/${runEnd(st)}순 · 성 ${mine}/${st.rogue.goal}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
     return { title: `🏯 ${title}`, sub: `${dateOf(st, st.startYear)} · 도시 ${mine}/${cities.length}${st.over ? ' · 종료됨' : ''}${when ? ` · ${when}` : ''}` };
   }
@@ -37,7 +39,7 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
   const [busy, setBusy] = useState(false);
   const refresh = () => cloudList(SLOT_COUNT).then(setCloudMeta);
   useEffect(() => { refresh(); }, []);
-  const ids = [0, ...(loadSlot(ROGUE) ? [ROGUE] : []), ...Array.from({ length: SLOT_COUNT }, (_, i) => i + 1)];
+  const ids = [0, ...[ROGUE, GLOBE].filter((k) => loadSlot(k)), ...Array.from({ length: SLOT_COUNT }, (_, i) => i + 1)];
   return (
     <div className="slots">
       {ids.map((k) => {
@@ -50,8 +52,8 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
         return (
           <div key={k} className={'slot' + (current && k > 0 && has ? ' wide' : '')}>
             <div className="info">
-              <b>{k === 0 ? '⏱️ 자동 저장' : k === ROGUE ? '🎲 난세 도전' : `💾 슬롯 ${k}`}{useCloud ? ' ☁️' : ''}{at && <i>{at}</i>}</b>
-              <small>{info ? <>{k === ROGUE ? info.title.replace(/^🎲 /, '') : info.title}<br />{info.sub}</> : has ? '저장됨' : '비어 있음'}</small>
+              <b>{k === 0 ? '⏱️ 자동 저장' : k === ROGUE ? '🎲 난세 도전' : k === GLOBE ? '🌍 세계 정복' : `💾 슬롯 ${k}`}{useCloud ? ' ☁️' : ''}{at && <i>{at}</i>}</b>
+              <small>{info ? <>{info.title.replace(/^(🎲|🌍) /u, '')}<br />{info.sub}</> : has ? '저장됨' : '비어 있음'}</small>
             </div>
             {current && k > 0 && (
               <button
@@ -90,9 +92,9 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
                 className="sm"
                 title="슬롯 비우기"
                 onClick={async () => {
-                  if (!(await uiConfirm(k === ROGUE ? '하던 난세 도전을 지울까요?' : `슬롯 ${k}를 지울까요?`))) return;
+                  if (!(await uiConfirm(k === ROGUE ? '하던 난세 도전을 지울까요?' : k === GLOBE ? '하던 세계 정복을 지울까요?' : `슬롯 ${k}를 지울까요?`))) return;
                   deleteSlot(k);
-                  if (k !== ROGUE) await cloudDelete(k);
+                  if (typeof k === 'number') await cloudDelete(k);
                   bump((v) => v + 1);
                   refresh();
                 }}

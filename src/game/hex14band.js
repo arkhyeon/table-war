@@ -80,6 +80,6 @@ export function leaveBand(s, band, how) {
     rows.push({ k: m.k, name: m.name, face: m.face, me: m.me, war: m.war, lead: m.lead, intel: m.intel, pol: m.pol, merit: m.merit, gain: (g.merit || 0) - (g.meritAt || 0), up: Object.keys(up).length ? up : null, lv: [w.lv, m.lv], tr: !!w.tr && w.tr !== JSON.stringify(m.tr), hurt });
   }
   band.runs = (band.runs || 0) + 1; const early = how !== 'win' && (!s.rogue || s.rogue.world) && s.turn <= CHEST_FROM, lv = s.rogue?.lv || { easy: 1, hard: 5 }[s.opts?.difficulty] || 3;
-  const chest = early ? null : packChest(band, { met: Object.values(b.met), items: b.got, how, lv, place: s.nations[s.playerId].name }, makeRng(`chest:${b.id}`)); if (chest && (chest.men.length || chest.items.length)) band.chest = { ...chest, at: s.rogue ? undefined : getScenario(s.scenarioId)?.name }; // at: 난세 도전이 아닌 판의 이름. 만난 사람도 보물도 없으면 상자도 없음
+  const chest = early ? null : packChest(band, { met: Object.values(b.met), items: b.got, how, lv, place: s.nations[s.playerId].name }, makeRng(`chest:${b.id}`)); if (chest && (chest.men.length || chest.items.length)) band.chest = { ...chest, at: s.rogue ? (s.rogue.world ? '세계 정복' : undefined) : getScenario(s.scenarioId)?.name }; // at: 난세 도전이 아닌 판의 이름. 만난 사람도 보물도 없으면 상자도 없음
   return rows;
 }

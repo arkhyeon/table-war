@@ -30,7 +30,7 @@ import { hire } from './hex14hire.js';
 import { runEnd } from './hex14rogue.js';
 
 export const ROLES = { farm: '농업', trade: '상업', draft: '징병' };
-const FOOD_PER = 0.03; // 병사 1명이 한 순(10일)에 먹는 병량 (예전 0.02의 1.5배 — 0.02였을 땐 병량이 늘 170순 치씩 남았음)
+export const FOOD_PER = 0.03; // 병사 1명이 한 순(10일)에 먹는 병량 (예전 0.02의 1.5배 — 0.02였을 땐 병량이 늘 170순 치씩 남았음)
 export const SALARY = 200; // 장수 녹봉 (금/순)
 export const SORTIE_COST = 0.5; // 출진: 병사 1명당 금
 export const HARVEST_MONTH = 7; // 8월(가을) 상순에 수확
@@ -243,7 +243,7 @@ export function propose(s, a, b, type, rng = Math.random) {
   if (s.final?.boss && shut(s, a, b)) return { ok: false, msg: a === s.playerId ? '천하를 걸고 싸우는 중이라 사신을 받지 않습니다.' : '' };
   if (pactOf(s, a, b)) return { ok: false, msg: '이미 맺은 약조가 있습니다.' };
   if (s.noPact > s.turn) return { ok: false, msg: `천하가 어지러워 ${s.noPact - s.turn}순 동안 약조를 맺을 수 없습니다.` }; // 고비 「천하 대란」
-  if ((a === s.playerId || b === s.playerId) && pactFull(s)) return { ok: false, msg: `난세 도전에서는 약조를 ${pactMax(s)}곳까지만 맺을 수 있습니다.` };
+  if ((a === s.playerId || b === s.playerId) && pactFull(s)) return { ok: false, msg: `${s.rogue.world ? '세계 정복' : '난세 도전'}에서는 약조를 ${pactMax(s)}곳까지만 맺을 수 있습니다.` };
   const n = s.nations[a];
   if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
   const cost = pactCost(s, a, b, type);

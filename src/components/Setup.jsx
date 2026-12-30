@@ -10,6 +10,7 @@ import MapView from './MapView.jsx';
 import EditableName from './EditableName.jsx';
 import SaveSlots, { describe } from './SaveSlots.jsx';
 import RogueSetup from './RogueSetup.jsx';
+import WorldSetup from './WorldSetup.jsx';
 import { cloudList } from '../cloud.js';
 import { SCENARIOS, canWorld, worldVariant } from '../game/scenarios.js';
 import { generateWorld } from '../game/mapgen.js';
@@ -17,7 +18,7 @@ import { fmtYear } from '../game/weather.js';
 import { createGame } from '../game/setup.js';
 import { createHex14 } from '../game/hex14.js';
 import { CIVS } from '../game/civs.js';
-import { loadHistory, loadSlot, lastSlot, loadBand, ROGUE, SLOT_COUNT } from '../storage.js';
+import { loadHistory, loadSlot, lastSlot, loadBand, ROGUE, GLOBE, SLOT_COUNT } from '../storage.js';
 import { joinBand } from '../game/hex14band.js';
 import { outMen, menOf } from '../game/band.js';
 import { fmtTroops } from '../game/format.js';
@@ -48,8 +49,8 @@ const Pick = ({ name, list, v, set, off }) => { const now = list.find(([k]) => k
 
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
 
-export default function Setup({ onStart, onResume, hasSave, openRogue }) {
-  const [view, setView] = useState(openRogue ? 'rogue' : 'home'); // home 제목 화면 · new 새 게임 고르기 · rogue 난세 도전 고르기 · band 장수단 만들기 (새 게임에서)
+export default function Setup({ onStart, onResume, hasSave, openView }) {
+  const [view, setView] = useState(openView || 'home'); // home 제목 화면 · new 새 게임 고르기 · rogue 난세 도전 고르기 · world 세계 정복 고르기 · band 장수단 만들기 (새 게임에서)
   const go = (v) => { setView(v); document.querySelector('.setup')?.scrollTo(0, 0); };
   const [scnId, setScnId] = useState('threekingdoms200');
   const [seed, setSeed] = useState(randomSeed);
@@ -69,7 +70,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   const last = useMemo(lastSlot, [box]); // eslint-disable-line react-hooks/exhaustive-deps -- 가장 최근에 하던 판 (불러오기 창에서 지웠을 수 있어 닫을 때 다시 봄)
   const [bandN, setBandN] = useState(0), band = useMemo(loadBand, [view, bandN]), reBand = () => setBandN((v) => v + 1); // 내 장수단 (바뀌면 다시 읽음)
   const [withBand, setWithBand] = useState(() => pref('histBand', false)), going = withBand && band?.men?.length ? outMen(band) : []; useRest(band); // 역사 판에 데려갈지 · 함께 갈 사람들
-  const run = useMemo(() => { const d = last?.k === ROGUE ? last.d : loadSlot(ROGUE); return d?.state && !d.state.over ? d : null; }, [last]); // 하던 난세 도전
+  const [run, conq] = useMemo(() => [ROGUE, GLOBE].map((k) => { const d = last?.k === k ? last.d : loadSlot(k); return d?.state && !d.state.over ? d : null; }), [last]); // 하던 난세 도전 · 세계 정복
   const baseScn = SCENARIOS.find((s) => s.id === scnId);
   const scn = scope === 'world' && canWorld(baseScn) ? worldVariant(baseScn) : baseScn;
   const rules = { ...rules0, histStats: rules0.histStats ?? !scn.procedural };
@@ -180,6 +181,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
             {last && <button className="primary home-btn home-go" onClick={() => open(last.d, OLD)}><span><b>이어하기</b><small>{li.title}</small><small>{li.sub}</small></span><i>▶</i></button>}
             {!played && <button className="primary home-btn home-go" onClick={startTutorial}><span><b>🎓 처음이라면 튜토리얼부터</b><small>조조로 3분 동안 직접 눌러 보며 배워요</small></span><i>▶</i></button>}
             <button className="home-btn rg" onClick={() => go('rogue')}><em>🎲</em><span><b>난세 도전{meta.runs || run ? null : <u>새 모드</u>}</b><small>{run ? `하던 도전 ${Math.min(run.state.turn, runEnd(run.state))}/${runEnd(run.state)}순 · 새 도전도 여기서` : band?.chest ? '아직 안 연 보물 상자가 있어요' : band?.men?.length ? `내 장수단 ${band.men.length}명과 함께 · 승리 ${meta.wins}번` : '내 장수단과 함께하는 짧은 판'}</small></span><i>›</i></button>
+            <button className="home-btn" onClick={() => go('world')}><em>🌍</em><span><b>세계 정복{conq || achieved.world1 ? null : <u>새 모드</u>}</b><small>{conq ? describe(conq, true).sub : '성 하나에서 시작해 온 세계를 하나로'}</small></span><i>›</i></button>
             <button className="home-btn" onClick={() => go('new')}><em>🗺️</em><span><b>새 게임</b><small>삼국지·세계사 — 나라를 골라 통일까지</small></span><i>›</i></button>
             <div className="home-tiles">
               {(hasSave || cloudHas) && <button onClick={() => setBox('saves')}><em>📂</em>불러오기</button>}
@@ -193,6 +195,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
         </div>
       )}
       {view === 'rogue' && <div className="setup-inner"><RogueSetup onStart={onStart} onClose={() => go('home')} setBusy={setStarting} run={run} onResume={() => open(run, '하던 난세 도전을 불러올 수 없습니다.')} /></div>}
+      {view === 'world' && <div className="setup-inner"><WorldSetup onStart={onStart} onClose={() => go('home')} setBusy={setStarting} run={conq} onResume={() => open(conq, '하던 세계 정복을 불러올 수 없습니다.')} /></div>}
       {view === 'band' && <div className="setup-inner"><BandMake back="← 새 게임" done="이 셋으로 정하기" onDone={() => { setPref('histBand', true); setWithBand(true); go('new'); }} onClose={() => go('new')} /></div>}
       {view === 'new' && <div className="setup-inner">
         <div className="row setup-top"><h2>🗺️ 새 게임</h2><button onClick={() => go('home')}>← 처음으로</button></div>

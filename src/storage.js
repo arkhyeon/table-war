@@ -6,10 +6,11 @@ import { toast } from './toast.js';
 const SAVE = 'tablewar-save';
 const HIST = 'tablewar-history';
 export const SLOT_COUNT = 3; // 수동 저장 슬롯 (자동 저장과 별개)
-export const ROGUE = 'r'; // 난세 도전은 따로 자동 저장 (하던 긴 판을 덮지 않게)
+export const ROGUE = 'r', GLOBE = 'w'; // 난세 도전·세계 정복은 따로 자동 저장 (하던 긴 판을 덮지 않게)
+export const autoKey = (st) => (st?.rogue ? (st.rogue.world ? GLOBE : ROGUE) : 0); // 이 판이 자동 저장되는 칸
 const BAND = 'tablewar-band'; // 난세 도전의 내 장수단 (game/band.js) — 판과 따로 늘 남음
 const keyOf = (k) => (k === 0 ? SAVE : `tablewar-slot-${k}`);
-const KEYS = [...Array.from({ length: SLOT_COUNT + 1 }, (_, k) => keyOf(k)), keyOf(ROGUE), BAND];
+const KEYS = [...Array.from({ length: SLOT_COUNT + 1 }, (_, k) => keyOf(k)), keyOf(ROGUE), keyOf(GLOBE), BAND];
 
 const mem = new Map(); // key → { raw, savedAt }
 const pending = new Map(); // 아직 다 못 쓴 저장: key → 그 저장
@@ -110,7 +111,7 @@ export const loadBand = () => read(BAND);
 export const saveBand = (b) => write(BAND, b);
 let warned = false;
 export async function writeSave(data) {
-  const ok = await write(data.state?.rogue ? keyOf(ROGUE) : SAVE, data);
+  const ok = await write(keyOf(autoKey(data.state)), data);
   if (!ok && !warned) toast('⚠️ 저장 공간이 부족해 자동 저장을 못 했어요. 폰의 남은 공간을 확인해 주세요', 9000);
   warned = !ok;
 }
@@ -122,7 +123,7 @@ export function backupPending() {
 export const loadSlot = (k) => read(keyOf(k));
 // 끝나지 않은 저장 가운데 가장 최근 것 (첫 화면의 「이어하기」): 최근 것부터 하나씩만 풀어 봄
 export function lastSlot() {
-  for (const k of [...Array.from({ length: SLOT_COUNT + 1 }, (_, i) => i), ROGUE].filter((k) => mem.has(keyOf(k))).sort((a, b) => (mem.get(keyOf(b)).savedAt || 0) - (mem.get(keyOf(a)).savedAt || 0))) {
+  for (const k of [...Array.from({ length: SLOT_COUNT + 1 }, (_, i) => i), ROGUE, GLOBE].filter((k) => mem.has(keyOf(k))).sort((a, b) => (mem.get(keyOf(b)).savedAt || 0) - (mem.get(keyOf(a)).savedAt || 0))) {
     const d = read(keyOf(k)); if (d?.state?.mode === 'hex14' && !d.state.over) return { k, d };
   }
   return null;

@@ -34,7 +34,7 @@ export function rogueChoices(seed0, lv) {
 }
 
 // 안개 판의 첫 순: 가까운 남의 성 셋까지의 땅은 미리 살펴 둔 것으로 (처음부터 어디로 갈지 고를 수 있게)
-function scouted(s, grid) {
+export function scouted(s, grid) {
   updateSeen(s, grid);
   const my = s.castles.filter((c) => c.owner === s.playerId).map((c) => c.tile), far = (t) => Math.min(...my.map((m) => grid.dist(m, t)));
   const near = s.castles.filter((c) => c.owner !== s.playerId && c.kind !== 'pass').map((c) => far(c.tile)).sort((a, b) => a - b).slice(0, 3), R = Math.min(near[near.length - 1] ?? 0, 13 * grid.k) + 2;

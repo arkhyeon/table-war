@@ -10,6 +10,7 @@ import { CardIcon, Fame } from './RogueHud.jsx';
 import Chest from './Chest.jsx';
 import { Grow, lab } from './Band.jsx';
 import { STATS, nextStep } from '../game/band.js';
+import { WORLD_DIFF } from '../game/worldStart.js';
 import { loadBand } from '../storage.js';
 
 // 나라 색이 어두우면 어두운 바탕에서도 선이 보이게 밝힘 (명암비 4까지)
@@ -60,16 +61,16 @@ function Graph({ hist, me, rg }) {
   );
 }
 
-const ROW_IC = [[/^성 /, '🏯'], [/고비/, '☄️'], [/순 버팀|순 만에/, '⏳'], [/목표 달성/, '🎯'], [/목표보다|목표 \+/, '⭐'], [/함락/, '🔥'], [/일기토/, '⚔️'], [/천하통일|천하 제패/, '👑'], [/결전|토벌/, '⚔️']];
+const ROW_IC = [[/^성 /, '🏯'], [/고비/, '☄️'], [/순 버팀|순 만에/, '⏳'], [/목표 달성/, '🎯'], [/목표보다|목표 \+/, '⭐'], [/함락/, '🔥'], [/일기토/, '⚔️'], [/천하통일|천하 제패|세계 통일/, '👑'], [/결전|토벌/, '⚔️']];
 const icOf = (k) => ROW_IC.find(([re]) => re.test(k))?.[1] || '⭐';
 
 export default function Result({ game, onExit, onContinue }) {
   const [band, setBand] = useState(() => (game.result.band ? loadBand() : null)), [box, setBox] = useState(false), chest = band?.chest; // chest: 아직 안 연 보물 상자
   const r = game.result, me = game.nations[game.playerId], o = game.over, rg = game.rogue, n = cityN(game);
-  useEffect(() => { if (rg && r.win && rg.lv < LEVELS) setPref('rogueLv', rg.lv + 1); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- 이긴 뒤 메인 화면으로 나가도 다음 단계가 골라져 있게
+  useEffect(() => { if (rg && !rg.world && r.win && rg.lv < LEVELS) setPref('rogueLv', rg.lv + 1); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- 이긴 뒤 메인 화면으로 나가도 다음 단계가 골라져 있게
   const more = r.win && !rg && (!o.final || !!o.boss); // 이긴 판을 이어서 둘 수 있나
   const other = o.winner !== null && o.winner !== game.playerId ? game.nations[o.winner]?.name : null;
-  const title = r.win ? (rg ? (rg.unify ? '천하통일!' : `난세 ${rg.lv}단계 승리!`) : o.boss ? '천하 제패!' : '천하통일!') : o.held ? '끝까지 버팀' : other ? `${other} 천하통일` : '나라가 무너짐', tone = r.win ? 'win' : o.held ? 'held' : 'lost';
+  const title = r.win ? (rg ? (rg.world ? '세계 통일!' : rg.unify ? '천하통일!' : `난세 ${rg.lv}단계 승리!`) : o.boss ? '천하 제패!' : '천하통일!') : o.held ? '끝까지 버팀' : other ? `${other} 천하통일` : '나라가 무너짐', tone = r.win ? 'win' : o.held ? 'held' : 'lost';
   const king = Object.values(game.generals).find((g) => g.nation === game.playerId && g.status === 'active' && g.ruler) || game.generals[r.heroes[0]];
   const news = [...r.news.map((id) => { const a = ACHIEVEMENTS.find((x) => x.id === id); return { icon: a.icon, bg: '#5b3f8c', name: a.name, kind: '업적', desc: a.desc }; }), ...r.unlocks.map(([icon, name, kind, desc]) => ({ icon, bg: kind === '카드' ? undefined : '#2b62a0', cat: Object.values(CARDS).find((c) => c.name === name)?.cat, name, kind: `새 ${kind}`, desc }))];
   return (
@@ -82,13 +83,13 @@ export default function Result({ game, onExit, onContinue }) {
             <span className={`res-grade g${r.grade}`} aria-label={`등급 ${r.grade}`}>{r.grade}</span>
           </div>
           <div className="res-head"><h2>{title}</h2><span>{me.name} · {rg ? Math.min(runEnd(game), game.turn - 1) : game.turn}순 · 성 {n}곳{rg && !rg.unify ? ` (목표 ${rg.goal})` : ''}</span>
-            {r.win && rg?.unify && <small>온 천하가 내 장수단 앞에 무릎을 꿇었습니다. 난세의 끝을 보았습니다!</small>}
+            {r.win && rg?.unify && <small>{rg.world ? '성 하나에서 일어나 온 세계를 하나로 만들었습니다!' : '온 천하가 내 장수단 앞에 무릎을 꿇었습니다. 난세의 끝을 보았습니다!'}</small>}
             {!r.win && !o.held && !other && <small>{r.fame[1] > r.fame[0] ? '나라를 잃었지만 겪은 만큼 명성이 남습니다.' : '다음 판에는 가장 센 이웃과 정전부터 맺고, 빈틈이 난 성 하나를 노려 보세요.'}</small>}
             {r.win && !rg && !o.final && <small>성의 80%를 차지했습니다. 남은 나라까지 계속 싸울 수도 있습니다.</small>}
             {r.win && o.boss && <small>{fixJosa(`${o.boss}을(를) 무너뜨려 천하의 주인이 되었습니다. 이어서 남은 나라까지 통일할 수도 있습니다.`)}</small>}
           </div>
           <Graph hist={game.hist} me={me} rg={rg} />
-          <div className="res-rows">{r.rows.map(([k, v]) => <span key={k}><i>{icOf(k)}</i><em>{k}</em><b>+{v.toLocaleString()}</b></span>)}{r.mult !== 1 && <span><i>🎲</i><em>{rg ? `난세 ${rg.lv}단계` : '난이도'}</em><b>×{r.mult}</b></span>}</div>
+          <div className="res-rows">{r.rows.map(([k, v]) => <span key={k}><i>{icOf(k)}</i><em>{k}</em><b>+{v.toLocaleString()}</b></span>)}{r.mult !== 1 && <span><i>🎲</i><em>{rg?.world ? `난이도 ${WORLD_DIFF[game.opts?.difficulty]?.name || ''}` : rg ? `난세 ${rg.lv}단계` : '난이도'}</em><b>×{r.mult}</b></span>}</div>
           {r.band?.length > 0 && <>
             <div className="sec-h">내 장수단</div>
             <div className="res-band">{r.band.map((m) => <span key={m.k}><img src={portraitURL(m, me.color)} alt="" width={52} height={52} /><span><b>{m.me ? '♛ ' : ''}{m.name}{m.lv[1] > m.lv[0] && <em>{m.lv[1]}단!</em>}</b><small>{m.hurt ? <i className="rb-hurt">🩹 크게 다침 · 5분 쉼</i> : `공적 +${fmtTroops(m.gain)}`}</small><Grow m={{ merit: m.merit, lv: m.lv[1] }} /></span><span className="rb-up">{m.up ? STATS.filter((k) => m.up[k]).map((k) => <i key={k}>{lab[k]} +{m.up[k]}</i>) : nextStep({ lv: m.lv[1] }) > m.merit ? <small>다음 단까지 {fmtTroops(nextStep({ lv: m.lv[1] }) - m.merit)}</small> : null}</span></span>)}</div>
@@ -111,7 +112,7 @@ export default function Result({ game, onExit, onContinue }) {
           {chest && more && <button className="primary res-chest" onClick={() => setBox(true)}>🎁 보물 상자 열기</button>}
           {more && <button onClick={onContinue}>{o.boss ? '이어서 천하통일까지' : '계속 진행'}</button>}
           <button onClick={() => onExit()}>메인 화면</button>
-          {chest ? !more && <button className="primary res-chest" onClick={() => setBox(true)}>🎁 보물 상자 열기</button> : rg && (r.win && rg.lv < LEVELS ? <button className="primary" onClick={() => onExit('rogue')}>{rg.lv + 1}단계 도전 ▶</button> : <button className="primary" onClick={() => onExit('rogue')}>한 판 더 ▶</button>)}
+          {chest ? !more && <button className="primary res-chest" onClick={() => setBox(true)}>🎁 보물 상자 열기</button> : rg && (rg.world ? <button className="primary" onClick={() => onExit('world')}>다른 성에서 ▶</button> : r.win && rg.lv < LEVELS ? <button className="primary" onClick={() => onExit('rogue')}>{rg.lv + 1}단계 도전 ▶</button> : <button className="primary" onClick={() => onExit('rogue')}>한 판 더 ▶</button>)}
         </div>
       </div>
       {box && chest && <Chest band={band} setBand={setBand} onClose={() => setBox(false)} />}

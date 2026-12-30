@@ -333,9 +333,9 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   if (!scope) { const cc = citiesOf(s, nid); if (n.lastCities === undefined || cc > n.lastCities) n.stallSince = s.turn; n.lastCities = cc; }
   const rng = makeRng(`ai:${s.seed}:${s.turn}:${nid}`);
   const inScope = (c) => !scope || scope.cities.has(c.id);
-  // 지킴이 병력: 도읍은 나라 힘의 6%(6천~3만), 큰 속국이나 곧 약조가 끝날 나라의 센 성이 곁에 있으면 그 3할 — 등을 보이고 나갔다가 빈 성을 내주지 않게
+  // 지킴이 병력: 도읍은 나라 힘의 6%(6천~3만, 도읍이 떨어지면 나라가 무너지는 세계 정복에서는 두 배), 큰 속국이나 곧 약조가 끝날 나라의 센 성이 곁에 있으면 그 3할 — 등을 보이고 나갔다가 빈 성을 내주지 않게
   const pow0 = !scope && smart(s, nid) ? powerOf(s, nid) : 0, sly = new Set(pow0 ? (s.pacts || []).filter((p) => (p.a === nid || p.b === nid) && (p.type === 'vassal' ? p.a === nid && powerOf(s, p.b) >= pow0 * 0.25 : p.until - s.turn <= 4)).map((p) => (p.a === nid ? p.b : p.a)) : []);
-  const keepOf = (c) => (pow0 ? Math.max(c.capital ? Math.min(30000, Math.max(6000, pow0 * 0.06)) : 0, sly.size ? Math.min(c.troops * 0.5, heldNear(s, grid, c, 7 * grid.k, sly) * 0.3) : 0) : 0);
+  const keepOf = (c) => (pow0 ? Math.max(c.capital ? Math.min(30000, Math.max(6000, pow0 * 0.06)) * (s.rogue?.world ? 2 : 1) : 0, sly.size ? Math.min(c.troops * 0.5, heldNear(s, grid, c, 7 * grid.k, sly) * 0.3) : 0) : 0);
   const mine = s.castles.filter((c) => c.owner === nid && inScope(c));
   if (!scope && smart(s, nid)) rally(s, grid, nid);
   const myUnits = s.units.filter((u) => u.nation === nid && (scope ? u.corps === scope.corps : !u.corps || n.id !== s.playerId || s.spectator));
@@ -421,7 +421,10 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     if (!foe) continue;
     const gs = fighters(s, c);
     if (!gs.length || c.troops < foe.troops * (smart(s, nid) && !scope ? 2.2 : foe.siege ? 0.9 : 1.3) + 2000) continue; // 요령: 성 안에서 맞는 편이 훨씬 유리하니 크게 앞설 때만 나감
-    const r = sortie(s, grid, c.id, [gs[0].id], Math.min(commandCap(s, [gs[0].id]), c.troops - 2000));
+    // 온 적을 이길 만큼만 내보냄 (예전엔 1천짜리 정찰대만 지나가도 2천만 남기고 다 나가서 성이 비었음)
+    const amt = Math.floor(Math.min(commandCap(s, [gs[0].id]), Math.max(3000, foe.troops * 2.5), c.troops - Math.max(2000, keepOf(c), (threatNear(s, grid, c) - foe.troops) * 0.6)) / 100) * 100;
+    if (amt < Math.max(1000, foe.troops * 1.4)) continue;
+    const r = sortie(s, grid, c.id, [gs[0].id], amt);
     if (r.ok) order(s, grid, mark(r.unit), 'unit', foe.id);
   }
   // 2.05) 도적 토벌: 우리 성 8칸 안을 휘젓는 도적 무리는 넉넉한 성에서 장수 여럿(최대 3)으로 나가 없앰 (도적은 사기가 없어 물러나지 않으니 확실히 이길 만큼만)
@@ -430,7 +433,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     const near = mine.filter((c) => grid.dist(c.tile, ob.tile) <= 8 * grid.k).sort((a, b) => grid.dist(a.tile, ob.tile) - grid.dist(b.tile, ob.tile));
     for (const c of near) {
       const gs = fighters(s, c).slice(0, 3); if (!gs.length) continue;
-      const keep = Math.max(2000, Math.round(c.troops * 0.3));
+      const keep = Math.max(2000, Math.round(c.troops * 0.3), keepOf(c));
       const amt = Math.min(commandCap(s, gs.map((g) => g.id)), c.troops - keep);
       if (amt < ob.troops * 1.3) continue;
       const r = sortie(s, grid, c.id, gs.map((g) => g.id), amt);

@@ -6,7 +6,7 @@ import { generateWorld } from './game/mapgen.js';
 import { normalizeHex14 } from './game/hex14.js';
 import { getScenario } from './game/scenarios.js';
 import { buildGrid } from './game/hex14.js';
-import { loadSave, loadSlot, deleteSlot, ROGUE, writeSave, writeHistory, hasSave, backupPending, loadBand, saveBand } from './storage.js';
+import { loadSave, loadSlot, deleteSlot, autoKey, writeSave, writeHistory, hasSave, backupPending, loadBand, saveBand } from './storage.js';
 import { creditBand } from './game/hex14band.js';
 import { cloudSave } from './cloud.js';
 import { describe } from './components/SaveSlots.jsx';
@@ -14,7 +14,8 @@ import { describe } from './components/SaveSlots.jsx';
 // 게임 중이라는 표시 (이 탭에서만 유지). 폰 브라우저가 메모리 때문에 페이지를 다시 열면 처음 화면 대신 이어서 들어감
 const PLAYING = 'tw-playing';
 const ss = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* 무시 */ } }, del: (k) => { try { sessionStorage.removeItem(k); } catch { /* 무시 */ } } };
-const playingSave = () => (ss.get(PLAYING) === ROGUE ? loadSlot(ROGUE) : loadSave());
+const markOf = (st) => String(autoKey(st) || 1); // 일반 판은 '1', 난세 도전·세계 정복은 저장 칸 이름
+const playingSave = () => { const k = ss.get(PLAYING); return k && k !== '1' ? loadSlot(k) : loadSave(); };
 // 1분 안에 세 번째로 다시 열리면 이어 들어가지 않음 (들어가자마자 또 꺼지는 경우 처음 화면에서 멈추게)
 const shouldAutoResume = () => {
   if (!ss.get(PLAYING) || !playingSave()) return false;
@@ -47,7 +48,7 @@ export default function Root() { return <Oops><App /></Oops>; }
 function App() {
   const [session, setSession] = useState(null); // { world, scn }
   const [game, setGame] = useState(null);
-  const [again, setAgain] = useState(false); // 결산에서 「한 판 더」
+  const [again, setAgain] = useState(null); // 결산에서 「한 판 더」: 바로 열 화면 (rogue · world)
   const [gen, setGen] = useState(0); // 불러올 때마다 게임 화면을 새로 그림
   const cloudKey = useRef(null);
 
@@ -63,7 +64,8 @@ function App() {
     return () => { window.removeEventListener('beforeunload', flush); window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', hide); };
   }, []);
   useEffect(() => {
-    if (!game || !session || game.tutGame) return; // 튜토리얼 판은 자동 저장하지 않음 (진짜 저장을 덮지 않게)
+    if (!game || !session || game.tutGame || game.picking) return; // 튜토리얼 판·시작할 성을 고르는 동안은 자동 저장하지 않음 (진짜 저장을 덮지 않게)
+    if (game.rogue && !ss.get(PLAYING)) ss.set(PLAYING, markOf(game)); // 세계 정복: 성을 고른 뒤부터
     const data = { scenarioId: game.scenarioId, seed: game.seed, state: game };
     latest.current = data;
     clearTimeout(saveT.current);
@@ -81,7 +83,7 @@ function App() {
   }, [game, session]);
 
   const start = (world, scn, state) => {
-    if (state?.tutGame || state?.spectator) ss.del(PLAYING); else ss.set(PLAYING, state?.rogue ? ROGUE : '1');
+    if (state?.tutGame || state?.spectator) ss.del(PLAYING); else ss.set(PLAYING, markOf(state));
     setSession({ world, scn });
     setGame(state);
     setGen((v) => v + 1);
@@ -108,6 +110,6 @@ function App() {
     return () => clearTimeout(t);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (resuming) return <div className="boot-loading"><div className="spinner" /><b>하던 게임으로 돌아가는 중…</b><small className="muted">화면이 다시 열려서 마지막 자동 저장을 불러오고 있어요</small></div>;
-  if (!session || !game) return <><Setup onStart={start} onResume={resume} hasSave={hasSave()} openRogue={again} /><TouchTips /></>;
-  return <><Hex14 key={gen} world={session.world} game={game} setGame={setGame} onLoad={resume} onExit={(more) => { if (game.rogue && game.over) deleteSlot(ROGUE); ss.del(PLAYING); setAgain(more === 'rogue'); setSession(null); setGame(null); }} /><TouchTips /></>;
+  if (!session || !game) return <><Setup onStart={start} onResume={resume} hasSave={hasSave()} openView={again} /><TouchTips /></>;
+  return <><Hex14 key={gen} world={session.world} game={game} setGame={setGame} onLoad={resume} onExit={(more) => { if (game.rogue && game.over) deleteSlot(autoKey(game)); ss.del(PLAYING); setAgain(more || null); setSession(null); setGame(null); }} /><TouchTips /></>;
 }

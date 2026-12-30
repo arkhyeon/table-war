@@ -2,7 +2,7 @@
 // 싸움에서 바로 죽지는 않음. 부대가 전멸하거나 머물던 성을 잃으면 저마다 셋 가운데 하나
 //   · 돌아옴: 가까운 우리 성으로
 //   · 포로: 잡은 나라가 세 번까지 달래 봄. 넘어가면 그 나라 장수, 끝내 거절하면 처형. 그 전에 몸값을 내거나 갇힌 성을 빼앗으면 돌아옴
-//   · 심한 부상: 목숨은 건졌지만 이 판에서는 더 싸우지 못함
+//   · 심한 부상: 목숨은 건졌지만 이 판에서는 더 싸우지 못함 (판이 아주 긴 세계 정복에서는 한 해 HEAL 뒤에 나아 돌아옴)
 // 내 장수단(난세)은 남의 사람이 되지 않고, 처형될 처지가 되어도 이 판에서만 빠짐 (판이 끝나면 몇 분 쉬고 돌아옴 — band.js)
 // 나이나 병으로는 죽지 않음
 import { log } from './hex14.js';
@@ -11,6 +11,8 @@ import { addRel, isRuler, recruit, release } from './hex14gov.js';
 
 export const JAIL = { rout: 0.3, city: 0.4 }; // 포로가 될 확률 (적장의 「추격」·카드 「항장 우대」가 더해짐)
 export const HURT = { rout: 0.1, city: 0.1, bandit: 0.2, wall: 0.1, duel: 0.07, duelBig: 0.25 }; // 크게 다칠 확률 (bandit 도적에게 전멸 · wall 성만 치다 전멸)
+export const HEAL = 36; // 세계 정복: 크게 다친 장수가 돌아올 때까지
+export const healIn = (s, g) => (s.rogue?.world && g.status === 'hurt' ? Math.max(1, (g.outAt || 0) + HEAL - s.turn) : 0); // 남은 순 (0: 이 판에서는 못 돌아옴)
 export const TRIES = 3; // 달래는 횟수. 이만큼 거절하면 처형
 export const WOO = 0.3; // 컴퓨터가 한 번 달랠 때 넘어갈 확률 (제 나라가 망했으면 더 잘 넘어감)
 
@@ -21,7 +23,7 @@ const homeOf = (s, nid) => s.castles.find((c) => c.owner === nid && c.capital) |
 export function wound(s, g, why = '크게 다쳐') {
   Object.assign(g, { status: 'hurt', castle: null, unit: null, captor: null, heldAt: null, held: 0, outAt: s.turn });
   const mine = g.nation === s.playerId && !s.spectator;
-  log(s, `🩹 ${mine ? '' : `${s.nations[g.nation]?.name || ''}의 `}${g.name}이(가) ${why} 이번 판에서는 더 싸우지 못합니다.`, mine ? 'bad' : 'battle', [g.nation]);
+  log(s, `🩹 ${mine ? '' : `${s.nations[g.nation]?.name || ''}의 `}${g.name}이(가) ${why} ${s.rogue?.world ? `한 해(${HEAL}순) 동안 싸우지 못합니다` : '이번 판에서는 더 싸우지 못합니다'}.`, mine ? 'bad' : 'battle', [g.nation]);
 }
 export function jail(s, g, nid, { tile = null, at = null } = {}) {
   Object.assign(g, { status: 'prisoner', castle: null, unit: null, captor: nid, capTile: tile, heldAt: at, held: 0, no: 0 });
@@ -73,6 +75,7 @@ export function rescue(s, c, nid) {
 // 순마다: 포로들
 export function jailTurn(s, rng) {
   for (const g of Object.values(s.generals)) {
+    if (g.status === 'hurt' && s.rogue?.world && s.turn - (g.outAt || 0) >= HEAL && s.nations[g.nation]?.alive) { const c = homeOf(s, g.nation); if (c) { freed(g, c); if (g.nation === s.playerId) log(s, `🩹 크게 다쳤던 ${g.name}이(가) 다 나아 ${c.name}(으)로 돌아왔습니다!`, 'info', [g.nation]); } }
     if (g.status !== 'prisoner') continue;
     g.held = (g.held || 0) + 1;
     const cap = s.nations[g.captor], own = s.nations[g.nation];
