@@ -119,7 +119,7 @@ export function text(M, x, y, g, xs, f, col, al, C, gray, tsh, tn) {
     for (let i = 0; i < g.length; i++) {
       if (g[i] === ' ') continue; const e = G.gl1(f, g[i], sc); if (!e) return;
       let px = x + xs[i] + dx, py = y + dy; if (plain) { px = Math.round((M[4] + px) * D) / D - M[4]; py = Math.round((M[5] + py) * D) / D - M[5]; }
-      G.add(M, px + e.ox / sc, py + e.oy / sc, e.w / sc, e.h / sc, 1, mono ? cc : tn ? tn(xs[i]) : e.ic ? iconTint(cc) : cc, a, { uv: [e.u0, e.v0, e.u1, e.v1], tex: e.p, sf: e.color && !mono ? 1 : 0 }, C, gray);
+      G.add(M, px + e.ox / sc, py + e.oy / sc, e.w / sc, e.h / sc, 1, mono ? cc : tn ? tn(xs[i]) : e.ic ? iconTint(cc, e.hue) : cc, a, { uv: [e.u0, e.v0, e.u1, e.v1], tex: e.p, sf: e.color && !mono ? 1 : 0 }, C, gray);
     }
   };
   if (tsh) for (let i = tsh.length - 1; i >= 0; i--) { const s = tsh[i]; if (!s.blur) put(s.x, s.y, s.col, al, true); else for (let k = 0; k < g.length; k++) { const e = g[k] !== ' ' && G.soft(f, g[k], s.blur); if (e) G.add(M, x + xs[k] + s.x + e.ox, y + s.y + e.oy, e.w, e.h, 1, s.col, al, { uv: e.uv, tex: e.p }, C, gray); } }

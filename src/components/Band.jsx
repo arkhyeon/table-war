@@ -8,11 +8,16 @@ import { tlabel, tdesc } from '../game/hex14traits.js';
 import { ITEMS } from '../game/itemdata.js';
 import { itemText } from '../game/hex14items.js';
 import { fixJosa } from '../game/josa.js';
-import { STATS, KINDS, START_MEN, BAND_OUT, BAND_STEPS, rollMan, kindOf, newName, newBand, addMan, nextStep, menOf, outMen, toggleOut, letGo, restLeft } from '../game/band.js';
+import { STATS, KINDS, START_MEN, BAND_OUT, BAND_STEPS, rollMan, kindOf, newName, newBand, addMan, nextStep, menOf, outMen, toggleOut, letGo, restLeft, healNow } from '../game/band.js';
 import { saveBand } from '../storage.js';
 import { fmtTroops } from '../game/format.js';
 import { uiConfirm } from '../dialog.js';
 import { sfx } from '../audio.js';
+import { Val } from './Num.jsx';
+import { JadePill, JadeSheet, HealAll, Pay } from './Jade.jsx';
+import { healCost } from '../game/jade.js';
+import { hello } from '../purse.js';
+import { toast } from '../toast.js';
 
 const rnd = Math.random, any = (L) => L[Math.floor(rnd() * L.length)];
 
@@ -86,13 +91,14 @@ export function BandMake({ top, onDone, onClose, back = '← 처음으로', done
               <div className="bd-line">{done ? <><b className="hl">{KINDS[k][0]}</b><Trait t={m.tr[0]} />{m.star && <em>✨ 타고난 재능</em>}</> : <span className="muted">{m.me ? '나 — 군주' : `동료 ${i}`}</span>}</div>
               <div className="bd-dice">{STATS.map((s, j) => {
                 const e = on ? stop(at, j) : 0, p = on ? Math.min(1, t / e) : 1, q = 1 - (1 - p) ** 2, f = Math.round((1 - q) * DIE_N), y = p < 1 ? -Math.abs(Math.sin(p * 9.4)) * (1 - p) * 16 : 0;
-                return <span key={s} className={(m.dice[j] === 6 && p >= 1 ? 'six' : '') + (on && p >= 1 ? ' pop' : '')}><img src={`art:die|${m.dice[j]}|${f}|${(i + j) % 4}|${m.star ? 1 : ''}`} alt={`주사위 ${m.dice[j]}`} width={46} height={46} style={y ? { transform: `translateY(${y.toFixed(1)}px)` } : undefined} /><small>{lab[s]}</small><b>{p < 1 ? '··' : m[s]}</b></span>;
+                return <span key={s} className={(m.dice[j] === 6 && p >= 1 ? 'six' : '') + (on && p >= 1 ? ' pop' : '')}><img src={`art:die|${m.dice[j]}|${f}|${(i + j) % 4}|${m.star ? 1 : ''}`} alt={`주사위 ${m.dice[j]}`} width={46} height={46} style={y ? { transform: `translateY(${y.toFixed(1)}px)` } : undefined} /><small>{lab[s]}</small>{p < 1 ? <b>··</b> : <Val v={m[s]} />}</span>;
               })}</div>
             </div>
           </div>);
       })}
       <div className="bd-btns bd-foot"><button disabled={busy} onClick={() => roll([0, 1, 2])}>🎲 셋 다 굴리기</button><button className="primary" disabled={busy} onClick={go}>{done}</button></div>
       <small className="muted bd-hint">주사위는 몇 번이든 굴려도 돼요. 눈의 합은 거의 같으니, 어디가 뛰어난 사람을 데려갈지 고르는 거예요. 셋이 저마다 다르면 서로 모자란 데를 채워 줍니다.</small>
+      <small className="muted bd-hint val-key">숫자 빛깔 <b className="v2">70부터</b><b className="v3">80부터</b><b className="v4">90부터</b></small>
       {pick?.k === 'face' && <FacePick now={men[pick.i].face} onClose={() => setPick(null)} onPick={(f) => { const face = { n: f.n, p: f.p, w: f.w, i: f.i }, m = men[pick.i]; edit(pick.i, { face, ...(m.named ? {} : { name: nameFor(face, men.filter((q) => q !== m).map((q) => q.name)) }) }); setPick(null); }} />}
       {pick?.k === 'name' && <NamePick man={men[pick.i]} not={men.filter((_, k) => k !== pick.i).map((q) => q.name)} onClose={() => setPick(null)} onSave={(name) => { edit(pick.i, { name, named: true }); setPick(null); }} />}
     </div>);
@@ -108,17 +114,19 @@ export const mmss = (ms) => { const s = Math.ceil(ms / 1000); return `${Math.flo
 
 // ── 고르기 화면의 장수단 칸 ── slim: 새 게임 옵션 안에 넣을 때 (제목 없이)
 export function BandPanel({ band, setBand, onReset, slim = false }) {
-  const [open, setOpen] = useState(false), L = outMen(band), hurt = band.men.filter((m) => restLeft(m) > 0), rest = band.men.length - L.length - hurt.length; useRest(band);
+  const [open, setOpen] = useState(false), [jade, setJade] = useState(false), L = outMen(band), hurt = band.men.filter((m) => restLeft(m) > 0), rest = band.men.length - L.length - hurt.length; useRest(band);
+  useEffect(() => { const n = hello(); if (n) toast(`💠 옥 ${n}개를 받았어요 — 지금까지 깬 단계와 업적만큼. 옥 단추를 눌러 쓸 수 있어요`, 7000); }, []); // 옥이 처음 생긴 날 한 번
   return (
     <>
-      <div className="row bd-head">{!slim && <h4>내 장수단</h4>}<small className="muted">{slim ? `${L.length}명이 함께 감` : band.runs ? `${band.runs}판을 함께함` : '첫 싸움을 기다림'}</small><button className="sm" onClick={() => setOpen(true)}>꾸리기{rest > 0 ? ` · 쉬는 ${rest}명` : ''}</button></div>
+      <div className="row bd-head">{!slim && <h4>내 장수단</h4>}<small className="muted">{slim ? `${L.length}명이 함께 감` : band.runs ? `${band.runs}판을 함께함` : '첫 싸움을 기다림'}</small><JadePill onClick={() => setJade(true)} /><button className="sm" onClick={() => setOpen(true)}>꾸리기{rest > 0 ? ` · 쉬는 ${rest}명` : ''}</button></div>
       <button className="bd-out" onClick={() => setOpen(true)} aria-label="장수단 자세히">
-        {L.map((m) => <span key={m.k}><img src={portraitURL(m, m.me ? '#ffcf5a' : '#c8a45c')} alt="" width={64} height={64} /><b>{m.me ? '♛' : ''}{m.name}</b><small>{lab[best(m)]} {m[best(m)]}</small><Grow m={m} /></span>)}
+        {L.map((m) => <span key={m.k}><img src={portraitURL(m, m.me ? '#ffcf5a' : '#c8a45c')} alt="" width={64} height={64} /><b>{m.me ? '♛' : ''}{m.name}</b><small>{lab[best(m)]} <Val v={m[best(m)]} /></small><Grow m={m} /></span>)}
         {hurt.map((m) => <span key={m.k} className="hurt"><img src={portraitURL(m, '#6d655a')} alt="" width={64} height={64} /><b>{m.me ? '♛' : ''}{m.name}</b><small>🩹 {mmss(restLeft(m))}</small></span>)}
       </button>
-      {hurt.length > 0 && <small className="muted bd-hint">{L.length ? '크게 다친 사람은 다 나을 때까지 함께 가지 못해요.' : '모두 크게 다쳐 쉬고 있어요. 한 사람이라도 나으면 떠날 수 있어요.'}</small>}
+      {hurt.length > 0 && <div className="bd-heal"><small className="muted bd-hint">{L.length ? '크게 다친 사람은 다 나을 때까지 함께 가지 못해요.' : '모두 크게 다쳐 쉬고 있어요. 한 사람이라도 나으면 떠날 수 있어요.'}</small><HealAll band={band} setBand={setBand} /></div>}
       {band.items.length > 0 && <div className="bd-its">{band.items.map((k) => <span key={k} data-tip={`${ITEMS[k].name} — ${itemText(k)}`}>{ITEMS[k].icon}<small>{ITEMS[k].name}</small></span>)}</div>}
       {open && <BandSheet band={band} setBand={setBand} onClose={() => setOpen(false)} onReset={onReset} />}
+      {jade && <JadeSheet band={band} setBand={setBand} onClose={() => setJade(false)} />}
     </>);
 }
 
@@ -139,15 +147,15 @@ export function BandSheet({ band, setBand, onClose, onReset }) {
             <button className="bd-mrow" onClick={() => setSel(op ? null : m.k)}>
               <img src={portraitURL(m, on ? '#ffcf5a' : '#7d7466')} alt="" width={58} height={58} />
               <span className="bd-mt"><span><b>{m.me ? '♛ ' : ''}{m.name}</b><small className="hl">{KINDS[kindOf(m)][0]}</small>{m.lv > 0 && <small className="bd-lv">{m.lv}단</small>}</span>
-                <span className="bd-st">{STATS.map((s) => <i key={s} className={s === best(m) ? 'hi' : ''}>{lab[s][0]}<b>{m[s]}</b></i>)}</span>
+                <span className="bd-st">{STATS.map((s) => <i key={s}>{lab[s][0]}<Val v={m[s]} /></i>)}</span>
                 <span className="bd-tr">{m.tr.map((t) => <Trait key={t[0]} t={t} />)}</span><Grow m={m} /></span>
             </button>
-            {ill > 0 ? <span className="bd-go ill">🩹 쉬는 중<br />{mmss(ill)}</span> : m.me ? <span className="bd-go">항상<br />출전</span> : <button className={'bd-go' + (on ? ' primary' : '')} disabled={!on && full} onClick={() => act((b) => toggleOut(b, m.k))}>{on ? '출전' : full ? '자리\n없음' : '쉼'}</button>}
+            {ill > 0 ? <Pay kind="heal" cost={healCost(ill)} why="바로 낫기" cls="bd-go ill" label={`🩹 ${mmss(ill)}`} onPaid={() => { act((b) => { healNow(b, m.k); }); sfx('shine'); }} /> : m.me ? <span className="bd-go">항상<br />출전</span> : <button className={'bd-go' + (on ? ' primary' : '')} disabled={!on && full} onClick={() => act((b) => toggleOut(b, m.k))}>{on ? '출전' : full ? '자리\n없음' : '쉼'}</button>}
             {op && <div className="bd-more"><small>{to ? `공적 ${fmtTroops(m.merit || 0)} — ${fmtTroops(to)}이면 능력치가 오르고 특성을 익혀요` : `공적 ${fmtTroops(m.merit || 0)} — 끝까지 자랐어요`}{` · 사병 ${fmtTroops(menOf(m))}과 함께 옴`}{m.from ? ` · ${m.from}에서 만남` : ''}{m.runs ? ` · ${m.runs}판 (${m.wins || 0}승)` : ''}</small>{m.tr.map((t) => <small key={t[0]}><b>{tlabel(t)}</b> {tdesc(...t)}</small>)}
               <div className="bd-btns"><button className="sm" onClick={() => setPick({ k: 'name', m })}>✏️ 이름</button><button className="sm" onClick={() => setPick({ k: 'face', m })}>🙂 얼굴</button>{!m.me && <button className="sm" disabled={band.men.length <= START_MEN} onClick={() => bye(m)}>떠나보내기</button>}</div></div>}
           </div>);
       })}
-      <small className="muted bd-hint">새 장수는 판이 끝날 때 여는 상자에서만 얻어요. 그 판에서 사로잡았거나 함께한 사람 가운데 나옵니다.{band.men.length > BAND_OUT ? ' 한 판에 여섯까지 갈 수 있어요.' : ''}</small>
+      <small className="muted bd-hint">새 장수는 판이 끝날 때 여는 상자에서 나오거나, 옥으로 모셔 와요. 그 판에서 사로잡았거나 함께한 사람들이에요.{band.men.length > BAND_OUT ? ' 한 판에 여섯까지 갈 수 있어요.' : ''}</small>
       <button className="sm bd-reset" onClick={again}>처음부터 새로 만들기</button>
       {pick?.k === 'face' && <FacePick now={pick.m.face} onClose={() => setPick(null)} onPick={(f) => { act((b) => { b.men.find((q) => q.k === pick.m.k).face = { n: f.n, p: f.p, w: f.w, i: f.i }; }); setPick(null); }} />}
       {pick?.k === 'name' && <NamePick man={pick.m} not={band.men.filter((q) => q.k !== pick.m.k).map((q) => q.name)} onClose={() => setPick(null)} onSave={(name) => { act((b) => { b.men.find((q) => q.k === pick.m.k).name = name; }); setPick(null); }} />}

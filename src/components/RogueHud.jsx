@@ -3,14 +3,15 @@ import { document, window, createPortal } from '../gl/host.js';
 import { fogOn, sightOf } from '../game/hex14.js';
 import { fmtTroops } from '../game/format.js';
 import { finalState } from '../game/hex14final.js';
-import { CARDS, TRIALS, CRISES, ORIGINS, SCHOOLS, RARE, RUN, LAST_LEN, uniNeed, CARD_EVERY, cityN, nextCrisis, schoolN, runEnd, earlyOk, earlyBonus } from '../game/hex14rogue.js';
+import { CARDS, TRIALS, CRISES, ORIGINS, SCHOOLS, RUN, LAST_LEN, uniNeed, CARD_EVERY, cityN, nextCrisis, schoolN, runEnd, earlyOk, earlyBonus } from '../game/hex14rogue.js';
 import { cardHint } from '../game/cardHint.js';
+import { Lit, heat } from './Num.jsx';
 import { UNLOCKS } from '../game/achievements.js';
 import { SITES, siteKnown } from '../game/hex14sites.js';
 
 // 카드 갈래(풍·림·화·산)마다 다른 빛깔 (그림 자리 바탕)
 export const CardIcon = ({ c, bg }) => <span className={'cd-ic' + (c.rare > 1 && !bg ? ` r${c.rare}` : '')} style={{ background: bg || SCHOOLS[c.sch]?.color || '#7d6036' }}>{c.icon}</span>;
-export const CardKind = ({ c }) => <small className="cd-k">{SCHOOLS[c.sch]?.name}{c.rare > 1 && <u className={`r${c.rare}`}>{RARE[c.rare]}</u>}</small>;
+export const CardKind = ({ c }) => <small className="cd-k">{SCHOOLS[c.sch]?.name}</small>;
 // 갈래마다 몇 장 모았는지: 두 칸이 한 묶음, 묶음이 찰 때마다(두 장·넉 장·여섯 장) 덤
 export const SchoolBar = ({ r }) => <div className="sc-bar">{Object.entries(SCHOOLS).map(([k, S]) => { const n = schoolN(r, k); return <span key={k} className={n ? '' : 'off'}><b style={{ background: S.color }}>{S.name}</b><span className="pips">{[1, 2, 3, 4, 5, 6].map((i) => <i key={i} className={i > n ? '' : i + (i % 2) <= n ? 'on set' : 'on'} />)}</span></span>; })}</div>;
 const SchoolList = ({ r }) => <div className="sc-list">{Object.entries(SCHOOLS).map(([k, S]) => { const n = schoolN(r, k); return <div key={k}><b style={{ background: S.color }}>{S.name}</b><span><b>{S.say} <small>{n}장</small></b>{S.sets.map(([q, nm, ds]) => <small key={q} className={n >= q ? 'on' : ''}>{n >= q ? '✨ ' : ''}{q}장 「{nm}」 {ds}</small>)}</span></div>; })}</div>;
@@ -52,7 +53,7 @@ export function RogueHud({ game, grid, Modal, open, setOpen, onCards, onFocus, o
         <div className="rg-h">내 카드 <small className="muted">다음 카드까지 {CARD_EVERY - ((game.turn - 1) % CARD_EVERY)}순</small></div>
         <div className="rg-mine">
           <div className="cd-row"><CardIcon c={ORIGINS[r.origin]} /><span><b>{ORIGINS[r.origin].name}<small className="cd-k">출신</small></b><small>{ORIGINS[r.origin].desc}</small></span></div>
-          {Object.entries(r.cards).map(([id, k]) => { const c = CARDS[id], off = c.when && !c.when(game); return <div key={id} className={'cd-row' + (off ? ' off' : '')}><CardIcon c={c} /><span><b>{c.name}{k > 1 ? ` ×${k}` : ''}<CardKind c={c} /></b><small>{k > 1 && c.m ? '한 장마다 ' : ''}{c.desc}{off ? ' (지금은 조건이 안 맞음)' : ''}</small></span></div>; })}
+          {Object.entries(r.cards).map(([id, k]) => { const c = CARDS[id], off = c.when && !c.when(game); return <div key={id} className={'cd-row' + (off ? ' off' : '')}><CardIcon c={c} /><span><b>{c.name}{k > 1 ? ` ×${k}` : ''}<CardKind c={c} /></b><small>{k > 1 && c.m ? '한 장마다 ' : ''}<Lit t={c.desc} k={heat(c.rare)} />{off ? ' (지금은 조건이 안 맞음)' : ''}</small></span></div>; })}
         </div>
         {game.sites?.length > 0 && <><div className="rg-h">✨ 기연 <small className="muted">{game.sites.filter((x) => x.by).length}/{game.sites.length}곳 · {W ? '지도 위 진짜 그 자리에 있어요' : '부대가 닿으면 힘을 얻어요'}</small></div>
           <div className="rg-sites">{game.sites.map((x) => { const kn = W || siteKnown(game, x); return <button key={x.k} className={x.by ? 'got' : ''} onClick={() => { setOpen(false); onFocus(x.tile); }}><img src={`art:site|${x.k}|${kn ? 's' : 's0'}`} width={300} height={200} alt="" /><b>{x.by ? '✓ ' : ''}{kn ? SITES[x.k].name : '?'}</b><small>{!kn ? '안개 속' : SITES[x.as || x.k].gift.replace(/ \(.*\)/, '')}</small>{W && !x.by && <small className="at">{SITES[x.k].at.split(' · ')[0]}</small>}</button>; })}</div></>}
@@ -84,10 +85,10 @@ export function CardPick({ game, grid, onPick, onReroll, onClose, onFx, onSet })
       <div className={'cp-cards n' + o.opts.length + (sel !== null ? ' done' : '')}>
         {o.opts.map((id, i) => { const c = CARDS[id], k = r.cards[id] || 0, S = SCHOOLS[c.sch], set = newSet(r, id); return (
           <button key={id} className={`cp-card r${c.rare || 1}` + (sel === i ? ' on' : sel !== null ? ' off' : '')} onClick={(e) => choose(i, e)}>
-            <span className="cp-art" style={{ background: S.color }}><em style={{ background: S.color }}>{S.name}</em>{c.rare > 1 && <u>{RARE[c.rare]}</u>}<i>{c.icon}</i></span>
+            <span className="cp-art" style={{ background: S.color }}><em style={{ background: S.color }}>{S.name}</em><i>{c.icon}</i></span>
             <b>{c.name}</b>
             {k > 0 && <span className="cp-k">×{k} → ×{k + 1}</span>}
-            <span className="cp-d">{c.desc.split(', ').map((x) => <span key={x}>{x}</span>)}</span>
+            <span className="cp-d">{c.desc.split(', ').map((x) => <span key={x}><Lit t={x} k={heat(c.rare)} /></span>)}</span>
             {hint[i] && <span className="cp-now">{hint[i]}</span>}
             {set && <span className="cp-set"><b>✨ {S.name} {set[0]}장 「{set[1]}」</b><span>{set[2]}</span></span>}
           </button>); })}

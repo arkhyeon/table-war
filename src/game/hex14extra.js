@@ -217,7 +217,12 @@ export function siegePlot(s, u, rng, grid, c) {
 const wetRiver = (s, grid, t) => groundAt(s, grid, t).wet >= 0.3 && (grid.river[t] || grid.nb[t].some((j) => grid.river[j]));
 
 // ── 일기토: 무력 75 이상 대장끼리 붙으면 가끔. 내 장수가 걸리면 싸울지 먼저 물음 (승낙 · 거절) ──
-export const REFUSE = [-12, 6]; // 거절하면: 우리 사기 · 적 사기. 지는 것(사기 −30 · 병사 8%)보다 가벼워서, 무력이 열쯤 낮으면 거절이 나음
+export const REFUSE = { own: 40, foe: 25, flee: 0.12 }; // 내빼면: 우리 사기 − · 적 사기 + · 달아나는 병사. 지는 것(−30 · +20 · 8%)보다 더 아픔 (장수는 무사함)
+// 내빼는 대신 꾀로 빠져나올 확률: 우리 부대에서 지력이 가장 높은 이의 (지력 − 55) × 2% (70이면 30%, 90이면 70%). 적에게 눈 밝은 이가 있으면 간파당하는 만큼 깎임
+export function duelSlip(s, q = duelCase(s)) {
+  const g = ace(gensOf(s, q.mu.gens), 'intel'), sage = ace(gensOf(s, q.fu.gens), 'intel'), see = sage ? seeRate(sage.intel, g.intel) : 0;
+  return { g, sage: see > 0 ? sage : null, p: Math.max(0, Math.min(0.9, (g.intel - 55) / 50)) * (1 - see) };
+}
 const duelPow = (s, g, nid) => g.war + t14([g], '맹장') * 60 + t14([g], '무쌍') + rm(s, nid, 'duel'); // 무력 + 특성(맹장·무쌍) + 카드 「패왕」
 // 다섯 합까지: 무력 + 운으로 체력을 깎음. 차이 10이면 아래쪽이 여덟 번에 한 번, 20이면 스무 번에 한 번쯤 이김
 function duelRounds(pa, pb, rng) {
@@ -277,13 +282,19 @@ export function duelOdds(s) {
   for (let i = 0; i < N; i++) { const L = duelRounds(pa, pb, rng), [x, y] = L[L.length - 1]; if (x <= 0 && y <= 0) W.draw += 1; else if (x === y ? pa >= pb : x > y) W.win += 1; else { W.lose += 1; if (!safe) W.risk += Math.abs(x - y) > 45 ? (s.nations[q.foe.nation]?.outlaw ? 0 : 0.25) + HURT.duelBig : HURT.duel; } }
   const pc = (v) => Math.round((v / N) * 100), win = pc(W.win), lose = pc(W.lose); return { win, lose, draw: 100 - win - lose, risk: pc(W.risk) };
 }
-export const duelWise = (s) => { const o = duelOdds(s); return !!o && o.win - o.lose >= -25; }; // 알아서 정할 때: 거절의 벌보다 손해가 클 때만 거절
+// 알아서 정할 때: 똑같은 두 군대로 재 본 값(이기면 +34 · 지면 −42 · 내빼다 들키면 −52, 장수를 잃을 위험 1%마다 −0.4)으로 나은 쪽
+export const duelWise = (s) => { const o = duelOdds(s); return !!o && (34 * o.win - 42 * o.lose) / 100 - o.risk * 0.4 >= -52 * (1 - duelSlip(s).p); };
 export function answerDuel(s, yes = duelWise(s)) {
   const q = duelCase(s); s.duelAsk = null; if (!q) return null;
   if (yes) { const d = duel(s, q.u, q.t, q.a, q.b, makeRng(`duel:${s.seed}:${s.turn}:${s.day}:${q.u.id}:${q.t.id}`)); if (d.winner === q.me.name) { s.tally ||= {}; s.tally.duel = (s.tally.duel || 0) + 1; } return d; }
-  q.mu.morale = Math.max(0, q.mu.morale + REFUSE[0]); q.fu.morale = Math.min(100, q.fu.morale + REFUSE[1]);
-  log(s, `🛡️ ${q.me.name}이(가) ${q.foe.name}의 일기토를 받지 않았습니다. (우리 사기 ${REFUSE[0]} · 적 사기 +${REFUSE[1]})`, 'battle', [q.mu.nation, q.fu.nation]);
-  return { refused: true, me: q.me.name, foe: q.foe.name };
+  const w = duelSlip(s, q), who = { refused: true, me: q.me.name, foe: q.foe.name, wit: w.g.name, ids: [q.mu.nation, q.fu.nation] };
+  if (makeRng(`slip:${s.seed}:${s.turn}:${s.day}:${q.u.id}:${q.t.id}`)() < w.p) {
+    log(s, `🧠 ${w.g.name}의 꾀로 ${w.g === q.me ? '' : `${q.me.name}이(가) `}${q.foe.name}의 일기토를 피했습니다. 잃은 것은 없습니다.`, 'battle', who.ids);
+    return { ...who, slip: true };
+  }
+  const flee = Math.round(q.mu.troops * REFUSE.flee); q.mu.troops -= flee; q.mu.morale = Math.max(0, q.mu.morale - REFUSE.own); q.fu.morale = Math.min(100, q.fu.morale + REFUSE.foe);
+  log(s, `🏳️ ${q.me.name}이(가) ${q.foe.name}의 일기토에서 내뺐습니다! 우리 사기 −${REFUSE.own} · 적 사기 +${REFUSE.foe}, 병사 ${flee.toLocaleString()}명이 실망해 달아났습니다.`, 'battle', who.ids);
+  return { ...who, flee };
 }
 
 // ── 사건: 삼국지는 역사 사건, 그 밖은 무작위 사건 ──

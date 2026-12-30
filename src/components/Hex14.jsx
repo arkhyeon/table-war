@@ -3,6 +3,8 @@ import { capturesFx, startFx, crisisFx, bossFx, itemFx, siteFx, cardFx, setFx, e
 import { stage, off, jolting, heldBy, ghosts, blazes, meleeLive, resetMelee } from './melee.js';
 import DuelView, { duelMs } from './DuelView.jsx';
 import Roles, { usedBy, abilityTip } from './Roles.jsx';
+import { Val } from './Num.jsx';
+import { earn, freshDay, markDay } from '../purse.js';
 import { clearFx } from '../gl/fx.js';
 import { MapGL, textWidth } from '../gl/mapgl.js';
 import { reach, foeDistances, pathDays, BANDS } from '../game/hex14reach.js';
@@ -1264,7 +1266,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   const onWheel = (e) => zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.15 : 1 / 1.15);
 
   // 판이 끝나면 한 번: 점수·업적·명성을 셈해 상태에 담음 (다시 열어도 같은 결산)
-  useEffect(() => { if (game.over && !playing && !game.result && !game.spectator && !game.tutGame) { const r = settle(game); setGame((g) => (g.over && !g.result ? { ...g, result: r } : g)); } }, [game, playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (game.over && !playing && !game.result && !game.spectator && !game.tutGame) { const r = settle(game, freshDay()); if (r.jade.length) { earn(r.jade); if (r.jade.some(([k]) => k === '오늘의 첫 판')) markDay(); } setGame((g) => (g.over && !g.result ? { ...g, result: r } : g)); } }, [game, playing]); // eslint-disable-line react-hooks/exhaustive-deps
   // 난세 도전: 새 카드가 오면 고르기 창을 엶
   const [cardOpen, setCardOpen] = useState(true), [hudOpen, setHudOpen] = useState(false), [assaultOpen, setAssaultOpen] = useState(false); // hudOpen: 난세·결전 상태 줄을 눌러 연 창
   const [affairOpen, setAffairOpen] = useState(true); // 사건 창 (「지도 먼저 보기」로 접으면 할 일 목록에서 다시 엶)
@@ -1630,7 +1632,7 @@ ${what}
     const s = clone(game), d = answerDuel(s, yes), go = duelGo.current; duelGo.current = null; pendingNext.current = null; setGame(s);
     const on = () => { if (go?.rest) pendingNext.current = go.rest; if (go?.halt) toast(go.halt); };
     if (d?.rounds && scenesOn(s)) { const x = { ...d, quick: duelTurn.current === s.turn }; duelTurn.current = s.turn; setDuel(x); later(() => { on(); setDuel(null); }, duelMs(x, pid), true); return; }
-    on(); if (d?.refused) toast(`${d.me}이(가) 일기토를 받지 않았습니다 — 우리 사기 −${-REFUSE[0]} · 적 사기 +${REFUSE[1]}`); else if (d) toast(d.winner ? `일기토: ${d.winner}의 승리!${d.fate}` : '일기토: 둘 다 말에서 떨어져 비겼습니다');
+    on(); if (d?.refused) { sfx(d.slip ? 'shine' : 'dud'); toast(d.slip ? `🧠 ${d.wit}의 꾀로 빠져나왔습니다 — 잃은 것이 없어요` : `🏳️ ${d.me}이(가) 내빼다 들켰습니다 — 우리 사기 −${REFUSE.own} · 적 사기 +${REFUSE.foe} · 병사 ${d.flee.toLocaleString()}명이 달아남`); } else if (d) toast(d.winner ? `일기토: ${d.winner}의 승리!${d.fate}` : '일기토: 둘 다 말에서 떨어져 비겼습니다');
   };
   kb.current = { nDays, run: (m) => runTurnRef.current?.(m), todo: () => setTodoOpen((v) => !v), panel: () => setPanelOff(!panelOff), openPanel: () => { if (panelOff) setPanelOff(false); setSheet(true); } };
 
@@ -1923,7 +1925,7 @@ ${what}
   const freeIn = (c) => Object.values(game.generals).filter((g) => g.status === 'free' && g.castle === c.id && !isRuler(g)); // 옛 군주는 신하가 되지 않으므로 빼고
   const Help = ({ t }) => <button type="button" className="help-q" data-tip={t} aria-label="도움말">?</button>;
   // 능력치: 85 이상 금색, 95 이상 주황 굵게
-  const St = ({ k, v, use }) => <span className={[v >= 95 ? 'stat-top' : v >= 90 ? 'stat-90' : v >= 80 ? 'stat-high' : '', use ? 'stat-use' : ''].join(' ').trim() || undefined}>{k}{v}</span>;
+  const St = ({ k, v, use }) => <span className={use ? 'stat-use' : undefined}>{k}<Val v={v} /></span>;
   // 특성: 이름+등급(Ⅰ~Ⅲ), 마우스를 올리면 효과
   // 특성 꼬리표: 마우스를 올리거나(PC) 누르면(폰) 효과가 펼쳐짐 — 다시 누르면 접힘
   const Traits = ({ g }) => ((g.traits || []).length ? <span className="traits">{g.traits.map((tr) => (
@@ -2080,7 +2082,7 @@ ${what}
                   <div className={'act-grid' + (fog ? ' fog' : '')}>
                     <button className="act-tile" onClick={() => setCmodal('draft')}><span>💂 병력 채우기</span><small>{inbound ? `오는 중 ${inbound}곳` : dm >= 1000 ? `징병 최대 ${fmtTroops(dm)}` : draftLeft14(game, selCastle) >= 1000 ? '금 부족' : '인구 부족'}</small></button>
                     <button className="act-tile" onClick={() => setCmodal('build')}><span>🏗️ 내정·시설</span><small>{selCastle.build ? `🔨 ${BUILDINGS[selCastle.build.type].name} ${selCastle.build.left}순` : usedSlots(selCastle) < slotsOf(selCastle) ? `빈 자리 ${slotsOf(selCastle) - usedSlots(selCastle)}칸` : '자리 다 참'}</small></button>
-                    {fog && <button className="act-tile half" disabled={!sg || poor} title="병사 1천을 딸려 보내면 알아서 다니며 안개를 걷고, 센 적은 피하고, 다 보면 돌아옵니다" onClick={() => { const r = act((s) => sendScout(s, grid, selCastle.id, sg.id)); if (r?.ok && r.unit) { setSel({ type: 'unit', id: r.unit.id }); setSheet(false); glideTo(r.unit.tile); } }}><span>🧭 정찰대</span><small>{!sg ? '장수 없음' : poor ? '병력 부족' : `병사 ${fmtTroops(SCOUT_TROOPS)}`}</small></button>}
+                    {fog && <button className="act-tile" disabled={!sg || poor} title="병사 1천을 딸려 보내면 알아서 다니며 안개를 걷고, 센 적은 피하고, 다 보면 돌아옵니다" onClick={() => { const r = act((s) => sendScout(s, grid, selCastle.id, sg.id)); if (r?.ok && r.unit) { setSel({ type: 'unit', id: r.unit.id }); setSheet(false); glideTo(r.unit.tile); } }}><span>🧭 정찰대</span><small>{!sg ? '장수 없음' : poor ? '병력 부족' : `병사 ${fmtTroops(SCOUT_TROOPS)}`}</small></button>}
                   </div>
                 );
               })()}
@@ -2453,9 +2455,10 @@ ${what}
                 ))}
               </details>
               <div className="help-ab"><div className="sec-h">🎖️ 장수 능력 네 가지</div>
+                <small className="val-key">숫자가 높을수록 빛깔이 뜨거워져요 <b className="v2">70부터</b><b className="v3">80부터</b><b className="v4">90부터</b></small>
                 <div><b>⚔️ 무력</b><span><b>공격</b> — 들판의 적과 성의 수비병을 더 쓰러뜨림. 70부터 「돌격」. 성을 지킬 때는 화살. 일기토도 무력으로 겨룸</span></div>
                 <div><b>🛡️ 통솔</b><span><b>방어와 성벽</b> — 병사를 덜 잃고(성에서 쏘는 화살도), 성을 칠 때 성벽을 빨리 무너뜨림. 70부터 「방원진」. 거느리는 병사 수도 늘고(5천 + 통솔×500), 성을 지킬 때는 수비병이 잘 버팀</span></div>
-                <div><b>🧠 지력</b><span><b>계략</b> — 70부터 화계·수공·낙석·기습. 큰 군대일수록 많이 잃음. 성에는 땅굴을 파고, 지킬 때는 밤에 「야습」. 75부터 적의 돌격과 계략을 간파</span></div>
+                <div><b>🧠 지력</b><span><b>계략</b> — 70부터 화계·수공·낙석·기습. 큰 군대일수록 많이 잃음. 성에는 땅굴을 파고, 지킬 때는 밤에 「야습」. 75부터 적의 돌격과 계략을 간파. 버거운 일기토는 꾀로 피함</span></div>
                 <div><b>🏛️ 정치</b><span><b>살림</b> — 상업·농업을 맡으면 정치 1에 금·수확 +0.5%. 등용과 외교가 잘 됨. 싸움에는 쓰이지 않음</span></div>
                 <small>부대와 성에서는 그 능력이 가장 높은 한 명의 것이 쓰입니다. 그래서 무력·통솔·지력이 높은 셋을 한 부대로 묶으면, 셋 다 힘센 장수인 부대보다 두 배쯤 세요. 화면의 숫자는 능력 70이 100입니다.</small>
               </div>
@@ -2498,7 +2501,7 @@ ${what}
                 <li>⚙️ 공성병기(들판 어디서든 부대로 만들기, 금 5천)는 성벽을 5배(비 오면 3.5배)로 깎지만 느려지고 들판 싸움에 약하며(공격 −20%·받는 피해 +35%) 함락하면 부서집니다. 장수 여럿 부대는 「✂️ 나누기」로 언제든 갈라 협공하고, 맞붙은 부대는 「🤝 합치기」로 하나가 됩니다. 무력·통솔·지력이 저마다 뛰어난 장수를 섞으면 더 셉니다.</li>
                 <li>🌊 얕은 바다(뭍에서 3칸)는 어느 부대나, 깊은 바다는 항구 도시에서 나온 부대만 건넙니다.</li>
                 <li>➕ 부대를 고르고 「이어서 명령」을 켜면 누르는 곳이 차례로 경유지가 됩니다(적 부대 치고 → 성 빼앗고 → 이동). 성을 함락해도 경유지가 남으면 수비병만 남기고 계속 갑니다.</li>
-                <li>⚔️ 무력 75 이상인 대장끼리 붙으면 가끔 <b>일기토</b>가 벌어집니다. 적장이 나오면 <b>받을지 말지</b> 고르세요. 이기면 사기 +20, 적은 사기 −30에 병사 8%가 달아나고, 지면 그 반대예요. 거절하면 사기 −12, 적은 +6이라 무력이 10쯤 밀리면 거절하는 편이 낫습니다. 크게 지면 사로잡히거나 크게 다칠 수 있어요. 🧠 지력 75가 넘는 장수는 적의 돌격과 계략을 간파해 막습니다(지력 차이만큼 잘 됨).</li>
+                <li>⚔️ 무력 75 이상인 대장끼리 붙으면 가끔 <b>일기토</b>가 벌어집니다. 적장이 나오면 <b>받을지 말지</b> 고르세요. 이기면 사기 +20, 적은 사기 −30에 병사 8%가 달아나고, 지면 그 반대예요. 내빼면 지는 것보다 더 아파요(사기 −40, 적은 +25, 병사 12%가 달아남). 다만 부대에 <b>지력</b> 높은 장수가 있으면 꾀로 아무 탈 없이 빠져나올 수 있어요(지력 70이면 30%, 80이면 50%, 90이면 70%). 크게 지면 사로잡히거나 크게 다칠 수 있어요. 🧠 지력 75가 넘는 장수는 적의 돌격과 계략을 간파해 막습니다(지력 차이만큼 잘 됨).</li>
                 <li>👑 외교: 훨씬 약한 나라에 <b>속국 요구</b>(서로 안 싸우고 순마다 금 수입 15% 조공, 우리 전쟁을 도움. 새 속국을 얻으면 여섯 순 동안은 이웃들이 경계해 다음 요구가 잘 안 통함), 아주 약한 나라나 1년 넘은 속국에는 <b>항복 권유</b>(통째로 흡수). 반대로 우리가 약하면 강한 나라의 <b>속국이 되어</b> 살아남을 수 있고, 나중에 독립 선언도 가능.</li>
                 <li>👥 성에 머무는 장수 가운데 정치 높은 사람이 농업·상업을, 통솔 높은 사람이 징병을 저절로 맡아 일하고 공적을 쌓습니다. 장수 카드의 ➡️로 다른 성에 보낼 수 있어요.</li>
                 <li>🗡️ 넓은 변방 도시는 수비가 얇으면 도적이 땅을 휩쓸고, 조선소 없는 항구는 해적에게 털립니다.</li>

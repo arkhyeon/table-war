@@ -3,7 +3,7 @@
 //   · 공적은 판을 넘어 쌓이고, 문턱(BAND_STEPS)을 넘을 때마다 능력치가 조금 오르고 특성을 하나 익힘 — 한 판짜리 장수보다 훨씬 더디지만 사라지지 않음
 //   · 새 장수는 판이 끝날 때의 상자에서만 얻음: 그 판에 사로잡았거나 함께한 적이 있는 사람 가운데서, 뛰어난 사람일수록 드물게
 //   · 판에서 크게 다친 사람(심한 부상)은 그 판이 끝난 뒤 REST_MS 동안 쉬고 돌아옴
-// band = { v, n: 다음 번호, men: [사람], items: [보물], out: 데려갈 번호들, chest: 아직 안 연 상자, dry: 이어서 허탕 친 수, runs }
+// band = { v, n: 다음 번호, men: [사람], items: [보물], out: 데려갈 번호들, chest: 아직 안 연 상자, last: 지난 상자에 있던 사람과 보물(옥으로 한 번 더 열거나 모셔 옴), dry: 이어서 허탕 친 수, runs }
 // 사람 = { k 번호, me 나(군주), name, face: { n, p, w, i } 얼굴 본, war·lead·intel·pol, tr: [[특성, 등급]], merit, lv, runs, wins, from: 만난 곳, rest: 쉬고 돌아오는 때(ms) }
 import { T14 } from './hex14traits.js';
 import { ITEMS } from './itemdata.js';
@@ -56,7 +56,6 @@ export function letGo(b, k) { const m = b.men.find((x) => x.k === k); if (!m || 
 // ── 상자 ── 카드 석 장. 장마다 장수·보물·꽝 가운데 하나
 // 얼마나 귀한가: 가장 높은 능력이 가장 크게, 특성도 조금. 값이 20 높을 때마다 나올 확률이 절반
 export const worth = (m) => { const L = STATS.map((k) => m[k] || 0).sort((a, b) => b - a); return L[0] + L[1] * 0.6 + (L[2] + L[3]) * 0.25 + (m.tr || []).reduce((a, [, t]) => a + t * 1.5, 0); };
-export const gradeOf = (m) => { const w = worth(m); return w >= 184 ? 3 : w >= 166 ? 2 : 1; }; // 1 보통 · 2 귀한 · 3 전설
 const itemWorth = (k) => Object.values(ITEMS[k].add).reduce((a, v) => a + v, 0) + ITEMS[k].tr.reduce((a, q) => a + q[1] * 2, 0);
 export const itemGrade = (k) => { const w = itemWorth(k); return w >= 14 ? 3 : w >= 12 ? 2 : 1; };
 export const CHEST_MEN = 6, RATES = { win: [0.08, 0.12], held: [0.06, 0.1], lost: [0.03, 0.07] };
@@ -64,7 +63,7 @@ export const CHEST_MEN = 6, RATES = { win: [0.08, 0.12], held: [0.06, 0.1], lost
 export function packChest(b, { met = [], items = [], how = 'held', lv = 1, place = '' }, rng) {
   const has = new Set(b.men.map((m) => m.name)), pool = met.filter((m) => !has.has(m.name)), men = []; while (pool.length && men.length < CHEST_MEN) men.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
   const W = men.map((m) => 2 ** (-(worth(m) - 140) / 20)), sw = W.reduce((a, v) => a + v, 0) || 1, its = items.filter((k) => ITEMS[k] && !b.items.includes(k)), V = its.map((k) => 2 ** (-(itemWorth(k) - 10) / 4)), sv = V.reduce((a, v) => a + v, 0) || 1, [pg, pi] = RATES[how];
-  return { how, lv, place, men: men.map((m, i) => ({ ...m, odds: W[i] / sw })).sort((a, c) => worth(c) - worth(a)), items: its.map((k, i) => ({ k, odds: V[i] / sv })), p: [men.length ? pg + 0.005 * (lv - 1) : 0, its.length ? pi + 0.005 * (lv - 1) : 0], cards: null, re: how === 'win' ? 1 : 0 };
+  return { how, lv, place, men: men.map((m, i) => ({ ...m, odds: W[i] / sw })).sort((a, c) => worth(c) - worth(a)), items: its.map((k, i) => ({ k, odds: V[i] / sv })), p: [men.length ? pg + 0.005 * (lv - 1) : 0, its.length ? pi + 0.005 * (lv - 1) : 0], cards: null, re: how === 'win' ? 1 : 0, buy: 1 };
 }
 const drawOne = (c, rng, took, sure = false) => {
   const men = c.men.filter((m) => !took.has(m.name)), items = c.items.filter((x) => !took.has(x.k)), pg = men.length ? c.p[0] : 0, pi = items.length ? c.p[1] : 0; if (!pg && !pi) return { t: 'none' };
@@ -72,20 +71,32 @@ const drawOne = (c, rng, took, sure = false) => {
   if (x < pg) { const m = pick(men); took.add(m.name); return { t: 'man', m }; } if (x < pg + pi) { const q = pick(items); took.add(q.k); return { t: 'item', k: q.k }; } return { t: 'none' };
 };
 // 한 장은 꼭 나오는 상자인가: 지난 상자가 모두 꽝이었거나(dry), 태어나 처음 여는 상자(first)
-export const luckyChest = (b) => (!b.chest?.men.length && !b.chest?.items.length ? '' : b.dry > 0 ? 'dry' : !b.opened && (b.runs || 0) <= 1 ? 'first' : '');
+export const luckyChest = (b) => (!b.chest?.men.length && !b.chest?.items.length ? '' : b.chest.sure ? 'jade' : b.dry > 0 ? 'dry' : !b.opened && (b.runs || 0) <= 1 ? 'first' : '');
 // 상자를 엶: 카드 석 장이 정해지고 얻은 것은 바로 장수단에 들어옴
 export function openChest(b, rng) {
   const c = b.chest; if (!c || c.cards) return; const took = new Set(), sure = !!luckyChest(b); b.opened = (b.opened || 0) + 1; c.cards = [0, 1, 2].map((i) => drawOne(c, rng, took, i === 0 && sure)); c.cards = c.cards.map((q) => [rng(), q]).sort((a, z) => a[0] - z[0]).map((q) => q[1]);
   c.cards.forEach((q) => keep(b, c, q)); if (c.men.length || c.items.length) b.dry = c.cards.every((q) => q.t === 'none') ? b.dry + 1 : 0;
 }
-// 꽝만 다시 뽑기 (이긴 판은 한 번, 나중에 광고로 더 주려면 re를 늘리면 됨)
+// 꽝만 다시 뽑기: 이긴 판은 한 번 그냥(re), 그 뒤에는 옥으로 한 번(buy)
 export const blanks = (c) => (c?.cards || []).filter((q) => q.t === 'none').length;
+export const canRedraw = (c) => (!blanks(c) ? '' : c.re > 0 ? 'free' : c.buy > 0 ? 'pay' : '');
 export function redraw(b, rng) {
-  const c = b.chest; if (!c?.cards || !(c.re > 0) || !blanks(c)) return false; c.re -= 1; const took = new Set(c.cards.flatMap((q) => (q.t === 'man' ? [q.m.name] : q.t === 'item' ? [q.k] : [])));
+  const c = b.chest; if (!c?.cards || !canRedraw(c)) return false; if (c.re > 0) c.re -= 1; else c.buy = 0; const took = new Set(c.cards.flatMap((q) => (q.t === 'man' ? [q.m.name] : q.t === 'item' ? [q.k] : [])));
   c.cards = c.cards.map((q) => { if (q.t !== 'none') return q; const z = { ...drawOne(c, rng, took), re: 1 }; keep(b, c, z); return z; }); if (blanks(c) < 3) b.dry = 0; return true;
 }
 function keep(b, c, q) {
   if (q.t === 'item' && !b.items.includes(q.k)) b.items.push(q.k);
   if (q.t === 'man') { const { odds, ...m } = q.m; q.k = addMan(b, { ...m, tr: (m.tr || []).filter(([t]) => T14[t]).slice(0, 3).map(([t, g]) => [t, Math.min(2, g)]), from: c.place }); q.out = b.out.includes(q.k); } // 특성은 Ⅱ까지만 지니고 옴 (나머지는 함께 싸우며 기름)
 }
-export const closeChest = (b) => { b.chest = null; };
+// 닫을 때: 못 만난 사람과 보물은 남겨 둠 (다음 판이 끝날 때까지 옥으로 한 번 더 열거나, 한 사람을 모셔 올 수 있음)
+export const closeChest = (b) => {
+  const c = b.chest; if (!c) return; const has = new Set(b.men.map((m) => m.name)), jade = c.how === 'jade';
+  b.last = { at: c.at, lv: c.lv, place: c.place, men: c.men.filter((m) => !has.has(m.name)), items: c.items.filter((x) => !b.items.includes(x.k)), more: jade ? 0 : 1, ask: jade ? b.last?.ask ?? 1 : 1 }; b.chest = null;
+};
+// 옥으로 여는 상자: 지난 판에서 만난 사람과 보물 그대로, 한 장은 꽝이 아님 (판마다 한 번). peek: 확률만 보려고
+export function againChest(b, peek = false) {
+  const z = b.last; if (!z || b.chest || (!peek && !(z.more > 0)) || (!z.men.length && !z.items.length)) return null;
+  const c = { how: 'jade', at: z.at, lv: z.lv, place: z.place, men: z.men, items: z.items, p: [z.men.length ? 0.2 : 0, z.items.length ? 0.16 : 0], cards: null, re: 0, buy: 0, sure: 1 }; if (!peek) { b.chest = c; z.more = 0; } return c;
+}
+export function askMan(b, name) { const z = b.last, m = z?.men.find((x) => x.name === name); if (!m || !(z.ask > 0)) return false; z.ask = 0; z.men = z.men.filter((x) => x !== m); keep(b, z, { t: 'man', m }); return true; } // 모셔 오기 (판마다 한 명)
+export const healNow = (b, k) => { const m = b.men.find((x) => x.k === k); if (m) delete m.rest; };

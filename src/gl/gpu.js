@@ -1,4 +1,4 @@
-import { iconOf, drawIcon, ICON_W } from './icons.js';
+import { iconOf, drawIcon, hueOf, ICON_W } from './icons.js';
 // WebGL2 붓: 네모·글자·그림·빛을 한 번에 모아 그림 (화면 전체가 보통 그리기 명령 한두 번)
 import { fontStr } from './text.js';
 import { FX_FS } from './fxshader.js';
@@ -172,7 +172,7 @@ export class Gpu {
     if (!r && this.gpage < 2) { this.gpage++; this.grow(this.page[this.gpage]); r = this.spot(this.page[this.gpage], w + 1, H + 1); }
     if (!r) { this.full = true; return null; }
     const gl = this.gl, B = this.big; gl.activeTexture(gl.TEXTURE0 + this.gpage); gl.texSubImage2D(gl.TEXTURE_2D, 0, r[0], r[1], w, H, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(a.buffer));
-    e = { p: this.gpage, u0: r[0] / B, v0: r[1] / B, u1: (r[0] + w) / B, v1: (r[1] + H) / B, w, h: H, ox: -left - pad, oy: -asc, color, ic: !!ic }; m.set(g, e); return e;
+    e = { p: this.gpage, u0: r[0] / B, v0: r[1] / B, u1: (r[0] + w) / B, v1: (r[1] + H) / B, w, h: H, ox: -left - pad, oy: -asc, color, ic: !!ic, hue: ic && hueOf(g) }; m.set(g, e); return e;
   }
   // 번진 글자(빛·그림자) 하나 → 그림판 자리. 흐린 그림이라 작게 그려 담고, 네모 흐림을 세 번 겹쳐 고르게 번지게 함
   soft(f, g, blur) {

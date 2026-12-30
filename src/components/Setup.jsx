@@ -302,6 +302,7 @@ export default function Setup({ onStart, onResume, hasSave, openView }) {
       {view === 'new' && withBand && band?.chest && <Chest band={band} setBand={reBand} onClose={() => {}} />}
       <CModal open={box === 'saves'} title="📂 불러오기" onClose={() => setBox(null)}><SaveSlots onLoad={(d) => open(d, OLD)} /></CModal>
       <CModal open={box === 'medals'} title={`🏅 업적 ${medals}/${ACHIEVEMENTS.length}`} onClose={() => setBox(null)}>
+        <small className="muted">업적을 하나 이룰 때마다 💠 옥 10개를 받아요</small>
         <div className="medals">{ACHIEVEMENTS.map((a) => { const g = achieved[a.id]; return <div key={a.id} className={'cd-row' + (g ? ' on' : '')}><CardIcon c={a} bg={g ? '#5b3f8c' : '#3a342d'} /><span><b>{a.name}</b><small>{a.desc}{g ? ` — ${g.nation}, ${g.turn}순` : ''}</small></span></div>; })}</div>
       </CModal>
       <CModal open={box === 'snd'} title="⚙️ 설정" onClose={() => setBox(null)}><SettingsPanel tab="snd" /></CModal>

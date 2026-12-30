@@ -1,0 +1,25 @@
+// 옥 지갑: 이 기기에 저장 (장수단을 새로 만들어도 남음). 벌이와 값은 game/jade.js
+// purse = { v, jade 지금 가진 것, got 모두 번 것, used 모두 쓴 것, day 「오늘의 첫 판」을 준 날, log: [[때, 까닭, 몫]…] }
+import { useEffect, useState } from 'react';
+import { loadPurse, savePurse } from './storage.js';
+import { loadMeta, loadAchievements } from './game/achievements.js';
+import { JADE } from './game/jade.js';
+
+const subs = new Set();
+const put = (p) => { savePurse(p); subs.forEach((f) => f()); return p; };
+// 처음이면: 지금까지 깬 단계와 업적만큼 한꺼번에 줌
+function born() { const m = loadMeta(), n = Object.keys(loadAchievements()).length, jade = JADE.hello + m.top * JADE.stage + n * JADE.medal; return put({ v: 1, jade, got: jade, used: 0, day: '', log: [[Date.now(), m.top || n ? '지금까지 깬 단계와 업적' : '첫 선물', jade]], hello: 1 }); }
+export const purse = () => loadPurse() || born();
+export const jadeNow = () => purse().jade;
+const note = (p, why, n) => { p.log = [...(p.log || []), [Date.now(), why, n]].slice(-40); };
+export function earn(rows) { const p = purse(); let sum = 0; for (const [why, n] of rows) { if (!(n > 0)) continue; sum += n; note(p, why, n); } if (sum) { p.jade += sum; p.got += sum; put(p); } return sum; }
+export function spend(n, why) { const p = purse(); if (!(n >= 0) || p.jade < n) return false; p.jade -= n; p.used += n; note(p, why, -n); put(p); return true; }
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+export const freshDay = () => purse().day !== today();
+export function markDay() { const p = purse(); p.day = today(); put(p); }
+export function hello() { const p = purse(); if (!p.hello) return 0; const n = p.log[0]?.[2] || p.jade; delete p.hello; put(p); return n; } // 처음 받은 옥을 한 번만 알려 줌
+export function useJade() { const [n, set] = useState(jadeNow); useEffect(() => { const f = () => set(jadeNow()); subs.add(f); f(); return () => subs.delete(f); }, []); return n; }
+
+// ── 값을 치르는 길 ── 지금은 옥뿐. 나중에 「광고 보고 받기」 같은 길을 넣을 때는 여기에 한 줄만 더하면 낫기·다시 뽑기·상자 자리에 한꺼번에 나옴
+//   { by, cost, ok, run: async () => 치렀으면 true }
+export const waysFor = (kind, cost, why) => [{ by: 'jade', cost, ok: jadeNow() >= cost, run: async () => spend(cost, why) }];

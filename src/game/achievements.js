@@ -4,6 +4,7 @@ import { WORLD_DIFF } from './worldStart.js';
 import { vassalsOf } from './hex14vassal.js';
 import { leaveBand } from './hex14band.js';
 import { loadBand, saveBand } from '../storage.js';
+import { earnings } from './jade.js';
 
 const won = (s) => s.over?.winner === s.playerId, dared = (s) => !!s.rogue && !s.rogue.world; // dared: 난세 도전 (세계 정복 말고)
 export const ACHIEVEMENTS = [
@@ -77,7 +78,7 @@ export function scoreOf(s) {
 }
 
 // 판이 끝났을 때 한 번: 점수·업적·명성을 셈하고 저장
-export function settle(s) {
+export function settle(s, today = false) { // today: 오늘 처음 끝낸 판인가 (옥을 조금 더)
   const sc = scoreOf(s), me = s.nations[s.playerId], w = won(s), meta = loadMeta(), ach = loadAchievements();
   const id = s.rogue?.id || `${s.scenarioId}:${s.seed}:${s.playerId}:${s.turn}`, again = meta.done.includes(id);
   const news = ACHIEVEMENTS.filter((a) => !ach[a.id] && a.ok(s));
@@ -86,6 +87,7 @@ export function settle(s) {
   const f0 = meta.fame, gain = again ? 0 : s.rogue ? Math.max(1, Math.round(sc.score / 100)) : w && !s.famed ? 40 : 0;
   const bk = s.rogue?.world ? `세계 정복 ${WORLD_DIFF[s.opts?.difficulty]?.name || ''}` : s.rogue ? `난세 ${s.rogue.lv}단계` : `${s.scenarioId}:${me.name}`, old = meta.best[bk];
   const better = !again && (!old || sc.score > old.score), record = better && sc.score > 0 && (!!old || w || !!s.rogue); // 처음 해 보고 진 판에 「최고 기록!」이라고 하지 않음
+  const jade = again || s.spectator || s.tutGame ? [] : earnings(s, { w, first: w && dared(s) && s.rogue.lv > meta.top, medals: news.length, today });
   if (!again) {
     meta.fame += gain; meta.runs += 1; meta.wins += w ? 1 : 0;
     if (dared(s) && w) meta.top = Math.max(meta.top, s.rogue.lv);
@@ -96,5 +98,5 @@ export function settle(s) {
   // 내 장수단: 마저 적고 상자를 꾸림 (판마다 한 번)
   let band = null; if (!again && s.band && !s.spectator) { const b = loadBand(); if (b?.men?.length) { band = leaveBand(s, b, w ? 'win' : s.over.held ? 'held' : 'lost'); saveBand(b); } }
   const heroes = Object.values(s.generals).filter((g) => (g.nation === s.playerId || g.exOf === s.playerId) && g.merit > (g.meritAt || 0)).sort((a, b) => b.merit - (b.meritAt || 0) - a.merit + (a.meritAt || 0)).slice(0, 3).map((g) => g.id);
-  return { ...sc, win: w, fame: [f0, f0 + gain], unlocks: UNLOCKS.filter((u) => u.fame > f0 && u.fame <= f0 + gain).map((u) => [u.icon, u.name, u.kind, u.desc]), news: news.map((a) => a.id), record, best: old?.score || 0, heroes, band };
+  return { ...sc, win: w, fame: [f0, f0 + gain], unlocks: UNLOCKS.filter((u) => u.fame > f0 && u.fame <= f0 + gain).map((u) => [u.icon, u.name, u.kind, u.desc]), news: news.map((a) => a.id), record, best: old?.score || 0, heroes, band, jade };
 }

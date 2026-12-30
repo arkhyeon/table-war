@@ -50,7 +50,7 @@ export const SCHOOLS = {
   fire: { name: '화', say: '불처럼 거세게', color: '#a02c1e', sets: [[2, '맹화', '피해 +10%', { atk: 0.1 }], [4, '요원의 불길', '피해 +15% 더, 성을 함락할 때마다 금 1만', { atk: 0.15, loot: 10000 }], [6, '천하를 태우는 불', '피해 +40% 더, 성을 함락할 때마다 병사 6천이 합류', { atk: 0.4, absorb: 6000 }]] },
   hill: { name: '산', say: '산처럼 굳게', color: '#86683a', sets: [[2, '태산', '성 수비병 피해 −9%, 금 수입 +15%', { guard: 0.1, gold: 0.15 }], [4, '부동여산', '금 수입 +25% 더, 성마다 자원병 +300명/순', { gold: 0.25, vol: 300 }], [6, '금성탕지', '부대 방어 +40%, 피해 +25%, 성마다 자원병 +700명/순 더', { def: 0.4, atk: 0.25, vol: 700 }]] },
 };
-export const RARE = ['', '보통', '귀한', '전설'], RATE = [0, 1, 0.55, 0.24];
+const RATE = [0, 1, 0.55, 0.24]; // 층마다 나올 몫 (화면에는 말 대신 숫자와 테두리 빛깔로: 2 파랑 · 3 빨강)
 export const schoolN = (r, k) => Object.entries(r.cards).reduce((a, [id, n]) => a + (CARDS[id]?.sch === k ? n : 0), 0);
 
 // ── 천명 카드 ── sch: 갈래 · rare: 1 보통 2 귀한 3 전설 · m: 계속 가는 효과 · now: 고르는 순간 한 번 · when: 조건이 맞을 때만 듣는 효과
@@ -379,7 +379,7 @@ function endCrisis(s) {
   r.clear += 1; r.cm = null; r.cur = null;
   if (s.turn > runEnd(s)) return ''; // 판이 끝났으니 카드는 없음
   if (clean) offer(s, fixJosa(`${C.name}을(를) 완벽히 넘김`), 2);
-  return clean ? ' 성을 하나도 잃지 않아 귀한 카드를 한 장 더 받습니다!' : '';
+  return clean ? ' 성을 하나도 잃지 않아 좋은 카드를 한 장 더 받습니다!' : '';
 }
 // 날마다: 고비의 두목(여포·황건 장수·선봉장)이 쓰러지면 바로 알리고, 다 쓰러지면 고비를 그 자리에서 끝냄 (예전엔 여포를 잡고도 아무 말 없이 남은 순을 다 채워야 했음)
 export function rogueDay(s) {

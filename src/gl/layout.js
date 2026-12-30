@@ -2,6 +2,7 @@
 import { SELF, Node } from './node.js';
 import { view, splitTop, len } from './css.js';
 import { fontOf, fnt, gw, graphemes, canBreak } from './text.js';
+import { tidy } from './wrap.js';
 
 const R = (v, b) => (typeof v === 'function' ? v(b) : v); // 길이 풀기
 const N = (v, b) => { const r = R(v, b ?? 0); return typeof r === 'number' ? r : 0; };
@@ -72,6 +73,7 @@ const brk = (a, b) => {
   if (b.t === 'g' && b.sp) return false;
   const nw = (x) => (x.t === 'g' ? x.nw : x.cs.ws === 'nowrap'); return !(nw(a) && nw(b));
 };
+const dot = (a, b) => a.t === 'g' && b.t === 'g' && a.g === '·' && !a.nw && !/[\s\d·]/.test(b.g); // 「야마토·헝가리·신성로마」는 가운뎃점 뒤에서도 나눔
 // ── 스스로 바라는 너비 [가장 좁게, 가장 넓게] (바깥 여백 뺀 상자 너비) ──
 function want(n) {
   if (n._wp === SELF.pass) return n._w2;
@@ -182,13 +184,20 @@ function layInline(n, iw, px, py) {
   for (const it of its) if (it.t === 'box') { const k = it.n; lay(k, iw, { fit: true }); it.w = k.w + N(k.cs.m[1], iw) + N(k.cs.m[3], iw); }
   // 줄 나누기
   const lines = []; let line = [], w = 0, lastB = -1, wB = 0, prev = null;
+  // 꽉 채워 나눈 문단을, 줄 수는 그대로 두고 보기 좋은 자리에서 다시 나눔 (wrap.js). p0 문단이 시작된 조각 · l0 줄 · cuts 나눌 수 있는 자리
+  let p0 = 0, l0 = 0, cuts = [], rough = c.clamp > 0 || c.ws === 'pre-wrap' || c.eli; const fine = !rough && !noWrap;
   const push = (l, hard) => { lines.push({ l, hard }); };
+  const neat = (e) => {
+    const n = lines.length - l0; if (fine && !rough && n > 1) { const B = tidy(its, p0, e, cuts, iw, n, c.ta === 'center'); if (B) { lines.length = l0; [p0, ...B].forEach((s, i) => { const z = B[i] ?? e; let q = s; if (i) while (q < z && its[q].sp) q++; push(its.slice(q, z), i === n - 1); }); } }
+    p0 = e + 1; l0 = lines.length; cuts = []; rough = false;
+  };
   for (let i = 0; i < its.length; i++) {
     const it = its[i];
-    if (it.t === 'br') { push(line, true); line = []; w = 0; lastB = -1; prev = null; line.brk = it; continue; }
+    if (it.t === 'br') { push(line, true); neat(i); line = []; w = 0; lastB = -1; prev = null; line.brk = it; continue; }
     if (it.t === 'abs') { line.push(it); continue; }
     const solid = it.t !== 'open' && it.t !== 'close';
-    if (solid && prev && brk(prev, it)) { // 여는 표시는 다음 줄로 데려감
+    if (solid && prev && (brk(prev, it) || dot(prev, it))) { // 여는 표시는 다음 줄로 데려감
+      let z = i; while (z > p0 && its[z - 1].t === 'open') z--; if (z > p0 && !it.sp) cuts.push(z);
       let k = line.length; while (k > 0 && line[k - 1].t === 'open') k--; lastB = k; wB = w; for (let q = k; q < line.length; q++) wB -= line[q].w || 0;
     }
     if (it.sp && !line.some((z) => z.t === 'g' || z.t === 'box') && lines.length && !lines.at(-1).hard && c.ws !== 'pre-wrap') { prev = it; continue; }
@@ -196,10 +205,10 @@ function layInline(n, iw, px, py) {
     if (solid) prev = it;
     if (!it.sp && w > iw + 0.01) {
       if (lastB > 0) { const rest = line.splice(lastB); push(line, false); line = rest; w -= wB; lastB = -1; }
-      else if (it.t === 'g' && it.cs.wb === 'keep-all' && line.length > 1) { const q = line[line.length - 2]; if (q.t === 'g' && !q.nw && canBreak(q.g, it.g, 'normal')) { push(line.splice(0, line.length - 1), false); w = it.w; } } // 줄보다 긴 낱말
+      else if (it.t === 'g' && it.cs.wb === 'keep-all' && line.length > 1) { const q = line[line.length - 2]; if (q.t === 'g' && !q.nw && canBreak(q.g, it.g, 'normal')) { rough = true; push(line.splice(0, line.length - 1), false); w = it.w; } } // 줄보다 긴 낱말
     }
   }
-  if (line.some((z) => z.t !== 'abs') || !lines.length || (lines.at(-1).hard && line.length)) push(line, true); else for (const z of line) if (z.t === 'abs') addAbs(z.n, n, px, py);
+  if (line.some((z) => z.t !== 'abs') || !lines.length || (lines.at(-1).hard && line.length)) { push(line, true); neat(its.length); } else for (const z of line) if (z.t === 'abs') addAbs(z.n, n, px, py);
   const f0 = fnt(c), st = c.lh, sAsc = (st - f0.asc - f0.desc) / 2 + f0.asc; // 줄 기둥
   const openAt = new Map(), boxesOf = new Map(); let carried = [];
   const nl = c.clamp ? Math.min(c.clamp, lines.length) : lines.length;
@@ -207,6 +216,7 @@ function layInline(n, iw, px, py) {
   for (let li = 0; li < nl; li++) {
     let L = lines[li].l;
     let end = L.length; while (end > 0 && ((L[end - 1].t === 'g' && L[end - 1].sp && c.ws !== 'pre-wrap') || L[end - 1].t === 'close' || L[end - 1].t === 'abs')) { if (L[end - 1].t === 'g') { L = L.filter((_, i) => i !== end - 1); } end--; }
+    if (!lines[li].hard && end > 2 && L[end - 1].g === '·' && L[end - 2].sp) { const q = end; L = L.filter((_, i) => i !== q - 1 && i !== q - 2); } // 줄 끝에 덩그러니 남는 「 ·」는 그리지 않음
     let lw = 0; for (const it of L) if (it.t !== 'abs') lw += it.w;
     // 말줄임
     const cut = (c.eli && c.clip && lw > iw + 0.5) || (c.clamp && li === nl - 1 && lines.length > nl);

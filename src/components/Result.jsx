@@ -106,6 +106,7 @@ export default function Result({ game, onExit, onContinue }) {
             <div className="sec-h">새로 얻은 것</div>
             <div className="res-new">{news.map((x) => <div key={x.kind + x.name} className="cd-row"><CardIcon c={x} bg={x.bg} /><span><b>{x.name}<small className="cd-k">{x.kind}</small></b><small>{x.desc}</small></span></div>)}</div>
           </>}
+          {r.jade?.length > 0 && <div className="res-jade"><b>💠 옥 <em>+{r.jade.reduce((a, x) => a + x[1], 0)}</em></b><span>{r.jade.map(([k, v]) => <small key={k}>{k} <i>+{v}</i></small>)}</span></div>}
           {r.fame[1] > r.fame[0] && <Fame a={r.fame[0]} b={r.fame[1]} />}
         </div>
         <div className={'res-btns' + (chest && more ? ' three' : '')}>
