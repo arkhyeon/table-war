@@ -1,6 +1,6 @@
 // 싸우기 전에 어림하기: 성을 치면 어떻게 될지(승산·며칠·잃을 병사), 포위된 성이 며칠 버틸지, 들판 싸움이 어떨지.
 // 실제 싸움(hex14.js stepDay)과 같은 식을 운(±10%·일기토) 없이, 전법과 계략은 하루 평균으로 쳐서 하루씩 돌려 봄. 판은 바꾸지 않음
-import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, siegeCost, DEF14, ARROW } from './hex14.js';
+import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, siegeCost, dragOf, DEF14, ARROW } from './hex14.js';
 import { weatherAt, groundAt, fireMult, tacMean, tacRate, seeRate, plotPow, ace, lineUp, PLOT, DIG } from './hex14extra.js';
 import { isOutlaw } from './hex14outlaw.js';
 import { pathDays } from './hex14reach.js';
@@ -98,8 +98,7 @@ export function fieldOdds(s, grid, u, t, pals = []) {
   const one = (x, y) => {
     const a = unitStats(s, x), d = unitStats(s, y), g = gensOf(s, x.gens), yg = gensOf(s, y.gens), tr = grid.terrain[y.tile];
     const tb = (big) => (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(g, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(g, '산악') : 0) + (big ? t14(g, '추격') : t14(g, '돌격') + rm(s, x.nation, 'under')) + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, y.tile).snow >= 0.5 ? t14(g, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(g, '화공') : 0) + (weatherAt(s, grid, y.tile) !== 'clear' ? t14(g, '천기') : 0) + cardHit(s, grid, x, y)) * (mazeOn(s, x, x.tile) ? 0.8 : 1) / (1 - t14(g, '위압')) / (1 + t14(yg, '매복'));
-    const camp = (s.forts || []).some((f) => f.tile === y.tile && f.kind === 'camp' && f.owner === y.nation && !f.left);
-    return { k: ((x.siege ? 0.8 : 1) * 0.03 * (a.atk / d.def) * afloat(s, grid, x) * (x.atkB || 1) * (camp ? 0.7 : 1) * (y.siege ? 1.35 : 1)) / (DEF14[tr] || 1) / afloat(s, grid, y), tb, tac: tacMean(s, grid, x, y, a, d), back: 0.012 * (d.atk / a.def) * (1 - t14(g, '노련')) / (1 + t14(g, '매복')), calm: 1 - t14(yg, '고무') };
+    return { k: ((x.siege ? 1 - 0.2 * dragOf(s, x) : 1) * 0.03 * (a.atk / d.def) * afloat(s, grid, x) * (x.atkB || 1) * (y.siege ? 1 + 0.35 * dragOf(s, y) : 1)) / (DEF14[tr] || 1) / afloat(s, grid, y), tb, tac: tacMean(s, grid, x, y, a, d), back: 0.012 * (d.atk / a.def) * (1 - t14(g, '노련')) / (1 + t14(g, '매복')), calm: 1 - t14(yg, '고무') };
   };
   const U = [u, ...pals].map((x) => ({ u: x, A: one(x, t), B: one(t, x), n: x.troops, m: x.morale, from: x.from || 0 })), start = U.reduce((q, x) => q + x.n, 0); let b = t.troops, mb = t.outlaw ? 100 : t.morale, day = 0;
   const down = (n, m, x) => n <= 300 || (m <= 5 && !x.outlaw && !(x.nation === s.playerId && n >= (x.max || x.troops) * 0.5));
@@ -128,7 +127,7 @@ export function party(s, grid, u, c) {
 export function oddsFor(s, grid, u, kind, id) {
   if (kind === 'unit') { const t = s.units.find((x) => x.id === id); return t ? foeOdds(s, grid, u, t) : null; }
   const c = s.castles[id]; if (!c || !enemy(s, u.nation, c.owner)) return null;
-  const eng = c.dur > 300 && s.nations[u.nation].gold >= siegeCost(s, u.nation); // 공성병기를 만들기로 하고 나간 부대: 출진 창과 같은 셈으로 (지도에 나가자마자 승산이 낮아 보이던 것)
+  const eng = c.dur > 300 && s.nations[u.nation].gold >= siegeCost(s, u.nation, u.gens); // 공성병기를 만들기로 하고 나간 부대: 출진 창과 같은 셈으로 (지도에 나가자마자 승산이 낮아 보이던 것)
   const us = party(s, grid, u, c).map((x) => (x.eng && eng ? { ...x, siege: true } : x)), r = siegeOdds(s, grid, us, c); return r && { ...r, pals: us.length - 1 };
 }
 // 명령을 기다리는 부대가 지금 치면 「유리」한 것: 닷새 안에 닿는 적 부대(내 성에 붙은 적 먼저)나 여드레 안의 적 성. only: 이 부대들 가운데서만

@@ -45,7 +45,7 @@ export function stage(s, { prevTiles, ownBefore }, o) {
   const live = new Map(s.units.map((u) => [u.id, u])), byT = new Map(s.units.map((u) => [u.tile, u])), oldU = new Map((old?.units || []).map((u) => [u.id, u])), gone = [];
   const routs = new Map(E.filter((e) => e.type === 'rout').map((e) => [e.id, e]));
   for (const [id, t] of prevTiles) if (!live.has(id)) { const u = oldU.get(id), r = routs.get(id); if (!u) continue; const tile = r ? r.tile : t; gone.push({ u, tile, from: t, r }); if (!byT.has(tile)) byT.set(tile, u); }
-  const casT = new Map(s.castles.map((c) => [c.tile, c])), fortT = new Map((s.forts || []).map((f) => [f.tile, f])), caps = new Set(E.filter((e) => e.type === 'capture').map((e) => e.tile));
+  const casT = new Map(s.castles.map((c) => [c.tile, c])), caps = new Set(E.filter((e) => e.type === 'capture').map((e) => e.tile));
   const moved = (u) => u && prevTiles.get(u.id) !== undefined && prevTiles.get(u.id) !== (live.has(u.id) ? u.tile : routs.get(u.id)?.tile ?? u.tile);
   // ── 칸마다 피해를 하나로 ──
   const hurt = new Map(); for (const e of E) if (e.type === 'hit') { const h = hurt.get(e.tile) || { n: 0, chip: 0, wall: false }; h.n += e.amt; h.chip += e.chip || 0; h.wall = h.wall || !!e.wall; hurt.set(e.tile, h); }
@@ -54,9 +54,9 @@ export function stage(s, { prevTiles, ownBefore }, o) {
   for (const e of E) if (e.type === 'clash') { const k = e.a < e.b ? `${e.a}|${e.b}` : `${e.b}|${e.a}`, q = pairs.get(k); if (q) { if (q.a !== e.a) q.both = true; } else pairs.set(k, { a: e.a, b: e.b, both: false }); }
   for (const e of E) if (e.type === 'tactic' && e.to != null && e.kind) { const k = e.tile < e.to ? `${e.tile}|${e.to}` : `${e.to}|${e.tile}`, q = pairs.get(k); if (q) { q.tac = e; if (q.a !== e.tile) [q.a, q.b] = [q.b, q.a]; e.done = true; } }
   const L = [...pairs.values()].map((P) => {
-    const ua = byT.get(P.a), c = casT.get(P.b), ub = c && !byT.get(P.b) ? null : c && ua?.order?.kind === 'castle' ? null : byT.get(P.b), cas = !ub && c, fort = !ub && !cas && fortT.get(P.b), na = ua?.nation, nb = ub ? ub.nation : cas ? ownBefore[c.id] : fort?.owner, h = hurt.get(P.b) || { n: 0, chip: 0 };
+    const ua = byT.get(P.a), c = casT.get(P.b), ub = c && !byT.get(P.b) ? null : c && ua?.order?.kind === 'castle' ? null : byT.get(P.b), cas = !ub && c, na = ua?.nation, nb = ub ? ub.nation : cas ? ownBefore[c.id] : undefined, h = hurt.get(P.b) || { n: 0, chip: 0 };
     const pow = cas ? cl(0.42 * Math.log10(Math.max(1, h.n + h.chip * 3) / 70)) : powOf(h.n);
-    return { ...P, ua, ub, cas, fort, h, pow: cl(pow + (P.tac ? 0.22 : 0)), mine: isMe(na) || isMe(nb), my: na === pid, lose: nb === pid, vis: seen(P.a) || seen(P.b), key: cas ? 'c' + c.id : ub ? 'u' + ub.id : 'f' + (fort?.id ?? P.b), cap: cas && caps.has(P.b) };
+    return { ...P, ua, ub, cas, h, pow: cl(pow + (P.tac ? 0.22 : 0)), mine: isMe(na) || isMe(nb), my: na === pid, lose: nb === pid, vis: seen(P.a) || seen(P.b), key: cas ? 'c' + c.id : ub ? 'u' + ub.id : 't' + P.b, cap: cas && caps.has(P.b) };
   }).filter((P) => P.vis);
   L.sort((x, y) => y.mine - x.mine || !!y.tac - !!x.tac || y.cap - x.cap || y.pow - x.pow);
   // ── 부딪히는 때: 오늘 다가온 부대는 도착하면서, 붙어 있던 부대는 하루 가운데쯤. 한 곳을 여럿이 치면 퍽·퍽·퍽 ──
@@ -77,26 +77,25 @@ export function stage(s, { prevTiles, ownBefore }, o) {
     if (rich < 12) { // 부딪힌 자리의 빛과 먼지
       rich++; if (shot && P.tac.kind !== 'water' && P.tac.kind !== 'rock') volley(at(P.a), over(P.b, 8), { n: P.tac.kind === 'fire' ? 7 : 14, kind: P.tac.kind === 'fire' ? 'fire' : 'arrow', wait: T(t - 250 * fast), fly: 250 * fast, spread: 30, gap: 110, arc: 74 });
       if (eng) volley(over(P.a, 14), over(P.b, 16), { n: P.pow > 0.5 ? 2 : 1, kind: 'stone', wait: T(t - 280 * fast), fly: 280 * fast, arc: 92, gap: 70, spread: 16 });
-      impact(p, { dir: [dx, dy], pow: big ? P.pow : P.pow * 0.5, col, stone: P.cas || P.fort ? (P.h.wall ? 1 : 0) : 0, hold: F, wait: T(t), cut: big && !P.cas && !P.fort && !shot && P.pow > 0.36, small: !big });
+      impact(p, { dir: [dx, dy], pow: big ? P.pow : P.pow * 0.5, col, stone: P.cas ? (P.h.wall ? 1 : 0) : 0, hold: F, wait: T(t), cut: big && !P.cas && !shot && P.pow > 0.36, small: !big });
       if (P.cas && big && rep < 4 && !P.cap) volley(over(P.b, 26), at(P.a), { n: 4, wait: T(t + 60), fly: 220, arc: 34, spread: 24, gap: 80 }); // 성에서 쏘는 화살
     }
     if (big && (P.pow > 0.3 || P.tac)) shakeMap((1.3 + 4.4 * P.pow) * amp * (P.tac ? 1.35 : 1), 220 + 150 * P.pow, { wait: T(t), dir: [dx, dy], zoom: P.tac || P.pow > 0.8 ? 0.012 : 0 });
-    if (P.mine || rich <= 3) cues.push({ t: T(t), k: P.cas || P.fort ? (eng ? 'stoneHit' : P.h.wall ? 'ram' : 'bump') : P.pow > 0.62 || P.tac ? 'smash' : 'bump', tile: P.b, g: (P.mine ? 0.72 + 0.4 * P.pow : 0.3) * (rep > 3 ? 0.75 : 1), b: !P.mine ? 0 : P.tac || P.pow > 0.7 ? 3 : P.pow > 0.34 && rep < 3 ? 2 : rep < 2 ? 1 : 0, mine: P.mine, war: true });
+    if (P.mine || rich <= 3) cues.push({ t: T(t), k: P.cas ? (eng ? 'stoneHit' : P.h.wall ? 'ram' : 'bump') : P.pow > 0.62 || P.tac ? 'smash' : 'bump', tile: P.b, g: (P.mine ? 0.72 + 0.4 * P.pow : 0.3) * (rep > 3 ? 0.75 : 1), b: !P.mine ? 0 : P.tac || P.pow > 0.7 ? 3 : P.pow > 0.34 && rep < 3 ? 2 : rep < 2 ? 1 : 0, mine: P.mine, war: true });
     // 숫자: 여럿이 친 곳은 마지막 한 방에 합쳐서
     P.S = S;
     if (P.mine && shot && P.tac.kind !== 'water' && P.tac.kind !== 'rock') cues.push({ t: T(t - 250 * fast), k: 'arrow', tile: P.b, g: 0.9, b: 0, mine: true, war: true }); else if (P.mine && P.tac) cues.push({ t: T(t - L0), k: 'windup', tile: P.a, g: 1, b: 0, mine: true, war: true });
     if (P.tac) tactic(P.tac, P, T(t - L0), T(t + F * 0.5), big); if (P.tac && P.mine) extra = Math.max(extra, 190);
   }
   const shown = new Set(), number = (tile, n, t, who, dx = 0) => { if (n < (who === 'far' ? 300 : 30)) return; const w = powOf(n), far = who === 'far'; popText(over(tile, 14), `−${n.toLocaleString()}`, { col: NUM[who], fs: Math.round(far ? 10 + 4 * w : 12.5 + 19 * w), wait: T(t), life: far ? 900 : 1050 + 350 * w, rise: 18 + 10 * w, dy: -22 - 8 * w, dx, tilt: far ? 0 : dx * 0.004 }); };
-  for (const P of L) for (const [tile, nat, side] of [[P.b, P.ub ? P.ub.nation : P.cas ? ownBefore[P.cas.id] : P.fort?.owner, 1], [P.a, P.ua?.nation, -1]]) {
+  for (const P of L) for (const [tile, nat, side] of [[P.b, P.ub ? P.ub.nation : P.cas ? ownBefore[P.cas.id] : undefined, 1], [P.a, P.ua?.nation, -1]]) {
     const h = hurt.get(tile); if (!h || shown.has(tile)) continue; shown.add(tile); const foe = tile === P.b ? P.ua?.nation : P.ub?.nation ?? (P.cas ? ownBefore[P.cas.id] : null);
     number(tile, h.n, (tile === P.b ? P.S.n ? last.get(tile) - P.F * 0.8 : P.t : P.t + 70), nat === pid ? 'hurt' : isMe(nat) || isMe(foe) ? 'win' : 'far', vec(P.a, P.b)[0] * 12 * side);
   }
-  // ── 짝이 없는 일: 망루 화살 · 함정 · 번진 불 · 벼락 · 간파 · 협공 ──
+  // ── 짝이 없는 일: 번진 불 · 벼락 · 간파 · 협공 ──
   let nb = 0; const mid = still ? 0 : dur * 0.55;
   for (const e of E) {
-    if (e.type === 'arrow' && (seen(e.a) || seen(e.b))) { volley(over(e.a, 24), over(e.b, 6), { n: 5, wait: T(mid - 230), fly: 230, arc: 46, gap: 80 }); const u = byT.get(e.b), [x, y] = vec(e.a, e.b); if (u && !still) add('u' + u.id, { t: t0 + mid, L: 0, F: 30, B: 260, x, y, R: 0.16 }); last.set(e.b, Math.max(last.get(e.b) || 0, mid)); if (isMe(u?.nation)) cues.push({ t: T(mid - 200), k: 'arrow', tile: e.b, g: 0.8, b: 0, mine: true, war: true }); }
-    else if (e.type === 'tactic' && !e.done && seen(e.tile)) tactic(e, null, T(e.text === '협공!' ? last.get(e.tile) ?? mid : mid), T(mid + 60), isMe(e.nation) || (!!e.kind && isMe(byT.get(e.tile)?.nation)));
+    if (e.type === 'tactic' && !e.done && seen(e.tile)) tactic(e, null, T(e.text === '협공!' ? last.get(e.tile) ?? mid : mid), T(mid + 60), isMe(e.nation) || (!!e.kind && isMe(byT.get(e.tile)?.nation)));
     else if (e.type === 'bolt' && seen(e.tile)) { const w = T(mid * 0.4 + nb++ * 170), p = at(e.tile), c = casT.get(e.tile); bolt(p, { wait: w }); flash([200, 215, 255, 1], 260, 0.22, 'over', w); burst(p, { ...SPARK, n: 30, size: 6, speed: 170, smoke: 4, wait: w + 60 }); impact(p, { pow: 0.9, stone: 1, col: SPARK.col, wait: w }); shakeMap(5, 320, { wait: w }); if (c && !still) add('c' + c.id, { t: pn + w, L: 0, F: 0, B: 420, x: 1, y: 0, R: 0, jit: 0.4 }); popText(over(e.tile, 40), e.text, { col: [214, 226, 255, 1], fs: 22, ff: true, wait: w, life: 1500 }); cues.push({ t: w, k: 'smash', tile: e.tile, g: 1, b: 2, mine: true, war: true }); last.set(e.tile, mid * 0.4 + nb * 170); }
     else if (e.type === 'flee' && seen(e.tile) && (e.nation === pid || isMe(byT.get(e.tile)?.nation) || L.some((P) => P.mine && (P.a === e.tile || P.b === e.tile)))) popText(over(e.tile, 34), '패주!', { col: e.nation === pid ? NUM.hurt : [255, 236, 200, 1], fs: 19, ff: true, wait: T((last.get(e.tile) ?? mid) + 130), life: 1400 });
   }
@@ -125,7 +124,6 @@ export function stage(s, { prevTiles, ownBefore }, o) {
     else if (k === 'guard') { ringFx(over(e.tile, 6), { col: [150, 200, 255, 1], r: 58, dur: 1000, w: 0.32, wait: w0 }); ringFx(over(e.tile, 6), { col: [210, 232, 255, 1], r: 40, dur: 800, w: 0.2, wait: w0 + 110 }); }
     else if (k === 'cheer' || k === 'scare' || k === 'shout') { const c = k === 'cheer' ? [255, 220, 130, 1] : [225, 110, 90, 1]; for (let i = 0; i < 3; i++) ringFx(over(e.tile, 6), { col: c, r: 150 - i * 30, dur: 950, wait: w0 + i * 120 }); if (k === 'shout') shakeMap(4, 420, { wait: w0 }); }
     else if (k === 'atk' && P && !SHOT.test(txt)) burst(at(P.a), { col: [226, 204, 160, 1], col2: [180, 150, 104, 1], n: 10, smoke: 3, speed: 70, dur: 700, wait: w0 + 90 }); // 박차고 나가는 흙먼지
-    else if (e.trap) { impact(p, { pow: 0.8, stone: 1, wait: w1 }); burst(p, { col: [190, 170, 150, 1], col2: [120, 100, 90, 1], n: 20, smoke: 6, dur: 1100, wait: w1 }); shakeMap(4, 300, { wait: w1 }); cues.push({ t: w1, k: 'ram', tile: tgt, g: 1, b: 2, mine: true }); }
     else if (/간파/.test(txt)) ringFx(over(e.tile, 6), { col: [150, 190, 255, 1], r: 60, dur: 800, wait: w0 });
   }
 }

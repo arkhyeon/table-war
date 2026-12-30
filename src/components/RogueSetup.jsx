@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { rogueChoices, startRogue, FOG_GOAL } from '../game/rogueStart.js';
-import { CARDS, ORIGINS, SCHOOLS, LEVELS, RUN, UNI_LEN, levelInfo } from '../game/hex14rogue.js';
+import { CARDS, ORIGINS, SCHOOLS, LEVELS, RUN, TRIALS, uniLen, uniLv, levelInfo } from '../game/hex14rogue.js';
 import { loadMeta, cardPool, originPool, maxLevel } from '../game/achievements.js';
 import { ITEMS } from '../game/itemdata.js';
 import { fixJosa } from '../game/josa.js';
@@ -10,7 +10,8 @@ import { uiConfirm } from '../dialog.js';
 import { pref, setPref } from '../prefs.js';
 import { describe } from './SaveSlots.jsx';
 import { CardIcon, CardKind, Fame } from './RogueHud.jsx';
-import { BandMake, BandPanel } from './Band.jsx';
+import { BandMake, BandPanel, useRest } from './Band.jsx';
+import { outMen } from '../game/band.js';
 import Chest from './Chest.jsx';
 
 const newSeed = () => Math.random().toString(36).slice(2, 8);
@@ -24,7 +25,7 @@ export default function RogueSetup(props) {
 }
 
 function Pick({ onStart, onClose, setBusy, top, band, setBand }) {
-  const meta = useMemo(loadMeta, []);
+  const meta = useMemo(loadMeta, []); useRest(band); const none = !outMen(band).length; // none: 모두 다쳐 쉬는 중
   const cap = maxLevel(meta), origins = originPool(meta.fame), pool = cardPool(meta.fame);
   const [lv, setLv] = useState(() => Math.min(cap, pref('rogueLv', 1)));
   const [origin, setOrigin] = useState(() => { const o = pref('rogueOrigin', 'common'); return origins.includes(o) ? o : 'common'; });
@@ -44,8 +45,8 @@ function Pick({ onStart, onClose, setBusy, top, band, setBand }) {
     setBusy(true);
     setTimeout(() => { try { onStart(ch.world, ch.scn, startRogue(ch, ch.list[pick].id, { lv, origin, pool, fog, band })); } catch (e) { console.error(e); setBusy(false); } }, 60);
   };
-  const uni = lv >= LEVELS, goal = ch ? (uni ? ch.uni : Math.max(3, ch.goal - (fog ? FOG_GOAL : 0))) : '…';
-  const sum = uni ? [['👑', '천하통일', '마지막 단계의 목표'], ['⏳', `${UNI_LEN}순 안에`, '약 2년 8개월'], ['🏯', `성 ${goal}곳`, '모으면 천하 결전이 옴'], ['🃏', '천명 카드', '6순마다 하나']] : [['🎯', `성 ${goal}곳`, '마지막 순의 목표'], ['⏳', `${RUN}순 한 판`, '약 1년 4개월'], ['🃏', '천명 카드', '6순마다 하나']];
+  const uni = uniLv(lv), goal = ch ? (uni ? ch.uni : Math.max(3, ch.goal - (fog ? FOG_GOAL : 0))) : '…';
+  const sum = uni ? [['👑', '천하통일', `${lv}단계의 목표`], ['⏳', `${uniLen(lv)}순 안에`, lv < 10 ? '2년' : '2년 4개월'], ['🏯', `성 ${goal}곳`, '모으면 천하 결전이 옴'], ['🃏', '천명 카드', '6순마다 하나']] : [['🎯', `성 ${goal}곳`, '마지막 순의 목표'], ['⏳', `${RUN}순 한 판`, '약 1년 4개월'], ['🃏', '천명 카드', '6순마다 하나']];
   return (
     <div className="rogue-setup">
       <div className="row setup-top"><h2>🎲 난세 도전</h2><button onClick={onClose}>← 처음으로</button></div>
@@ -53,8 +54,9 @@ function Pick({ onStart, onClose, setBusy, top, band, setBand }) {
       <BandPanel band={band} setBand={setBand} onReset={() => setBand(null)} />
       {band.chest && <Chest band={band} setBand={setBand} onClose={() => {}} />}
       <h4>난세 단계</h4>
-      <div className="rs-lv">{Array.from({ length: LEVELS }, (_, i) => i + 1).map((n) => <button key={n} className={n === lv ? 'primary' : ''} disabled={n > cap} title={n > cap ? `${n - 1}단계를 이기면 열립니다` : ''} onClick={() => setLv(n)}>{n > cap ? '🔒' : n === LEVELS ? '👑' : ''}{n}</button>)}<small className="muted">{cap < LEVELS ? `${cap}단계를 이기면 다음이 열려요` : '모두 열렸어요'}</small></div>
+      <div className="rs-lv">{Array.from({ length: LEVELS }, (_, i) => i + 1).map((n) => <button key={n} className={n === lv ? 'primary' : ''} disabled={n > cap} title={n > cap ? `${n - 1}단계를 이기면 열립니다` : ''} onClick={() => setLv(n)}>{n > cap ? '🔒' : uniLv(n) ? '👑' : ''}{n}</button>)}<small className="muted">{cap < LEVELS ? `${cap}단계를 이기면 다음이 열려요` : '모두 열렸어요'}</small></div>
       <div className="rs-info">{levelInfo(lv).map(([ic, k, v]) => <span key={k}><i>{ic}</i><b>{k}</b><small>{v}</small></span>)}</div>
+      {lv >= TRIALS[0].lv && <div className="rs-info hard"><em>난제 {TRIALS.filter((t) => t.lv <= lv).length}가지 <small>한 단계마다 하나씩 늘어 끝까지 쌓여요</small></em>{TRIALS.filter((t) => t.lv <= lv).map((t) => <span key={t.id}><i>{t.icon}</i><b>{t.name}</b><small>{t.desc}</small></span>)}</div>}
       <div className="rs-sum">{sum.map(([icon, n, d], i) => <div key={i} className="cd-row"><CardIcon c={{ icon }} bg={{ '👑': '#a06c14', '⏳': '#7d6036', '🏯': '#3a7a38', '🎯': '#3a7a38', '🃏': '#6d489e' }[icon]} /><span><b>{n}</b><small>{d}</small></span></div>)}</div>
       {uni && <p className="rs-say">성 {goal}곳을 모으고 병력도 넉넉해지면 남은 나라들이 한꺼번에 뭉쳐요. 그때 맹주의 도읍을 빼앗으면 천하통일! 다른 나라가 먼저 천하를 거의 다 가지면 지고요.</p>}
       <div className="rs-fame"><Fame a={meta.fame} /><small className="muted">카드 {pool.length}/{Object.keys(CARDS).length} · 출신 {origins.length}/{Object.keys(ORIGINS).length} · 승리 {meta.wins}번 (져도 쌓여요)</small></div>
@@ -80,7 +82,7 @@ function Pick({ onStart, onClose, setBusy, top, band, setBand }) {
           {Object.entries(CARDS).filter(([, c]) => c.sch === k).sort((x, y) => (x[1].fame || 0) - (y[1].fame || 0)).map(([id, c]) => { const has = pool.includes(id); return <div key={id} className={'cd-row' + (has ? '' : ' off')}><CardIcon c={has ? c : { icon: '🔒' }} bg={has ? undefined : '#3a342d'} /><span><b>{c.name}<CardKind c={c} /></b><small>{has ? c.desc : `명성 ${c.fame}에 풀림`}</small></span></div>; })}
         </div>)}
       </details>
-      <div className="rs-go"><button className="primary" disabled={!ch} onClick={go}>{ch ? fixJosa(`${ch.list[pick].name}에서 시작 ▶`) : '준비 중…'}</button></div>
+      <div className="rs-go"><button className="primary" disabled={!ch || none} onClick={go}>{none ? '장수단이 모두 쉬는 중' : ch ? fixJosa(`${ch.list[pick].name}에서 시작 ▶`) : '준비 중…'}</button></div>
     </div>
   );
 }

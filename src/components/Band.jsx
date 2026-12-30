@@ -8,7 +8,7 @@ import { tlabel, tdesc } from '../game/hex14traits.js';
 import { ITEMS } from '../game/itemdata.js';
 import { itemText } from '../game/hex14items.js';
 import { fixJosa } from '../game/josa.js';
-import { STATS, KINDS, START_MEN, BAND_OUT, BAND_STEPS, rollMan, kindOf, newName, newBand, addMan, nextStep, menOf, outMen, toggleOut, letGo } from '../game/band.js';
+import { STATS, KINDS, START_MEN, BAND_OUT, BAND_STEPS, rollMan, kindOf, newName, newBand, addMan, nextStep, menOf, outMen, toggleOut, letGo, restLeft } from '../game/band.js';
 import { saveBand } from '../storage.js';
 import { fmtTroops } from '../game/format.js';
 import { uiConfirm } from '../dialog.js';
@@ -102,15 +102,21 @@ export function BandMake({ top, onDone, onClose }) {
 const Grow = ({ m }) => { const to = nextStep(m), lo = m.lv ? BAND_STEPS[m.lv - 1] : 0; return <span className="bd-grow" aria-label="자란 정도"><i style={{ width: `${to ? Math.max(3, Math.min(100, (((m.merit || 0) - lo) / (to - lo)) * 100)) : 100}%` }} /></span>; };
 const best = (m) => STATS.reduce((a, k) => (m[k] > m[a] ? k : a), 'war');
 
+// 쉬는 사람이 있으면 1초마다 다시 그림. 남은 시간은 4:07 꼴로
+export function useRest(band) { const [, tick] = useState(0), on = band?.men.some((m) => restLeft(m) > 0); useEffect(() => { if (!on) return; const id = setInterval(() => tick((v) => v + 1), 1000); return () => clearInterval(id); }, [on]); return on; }
+export const mmss = (ms) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
 // ── 난세 고르기 화면의 장수단 칸 ──
 export function BandPanel({ band, setBand, onReset }) {
-  const [open, setOpen] = useState(false), L = outMen(band), rest = band.men.length - L.length;
+  const [open, setOpen] = useState(false), L = outMen(band), hurt = band.men.filter((m) => restLeft(m) > 0), rest = band.men.length - L.length - hurt.length; useRest(band);
   return (
     <>
       <div className="row bd-head"><h4>내 장수단</h4><small className="muted">{band.runs ? `${band.runs}판을 함께함` : '첫 싸움을 기다림'}</small><button className="sm" onClick={() => setOpen(true)}>꾸리기{rest > 0 ? ` · 쉬는 ${rest}명` : ''}</button></div>
       <button className="bd-out" onClick={() => setOpen(true)} aria-label="장수단 자세히">
         {L.map((m) => <span key={m.k}><img src={portraitURL(m, m.me ? '#ffcf5a' : '#c8a45c')} alt="" width={64} height={64} /><b>{m.me ? '♛' : ''}{m.name}</b><small>{lab[best(m)]} {m[best(m)]}</small><Grow m={m} /></span>)}
+        {hurt.map((m) => <span key={m.k} className="hurt"><img src={portraitURL(m, '#6d655a')} alt="" width={64} height={64} /><b>{m.me ? '♛' : ''}{m.name}</b><small>🩹 {mmss(restLeft(m))}</small></span>)}
       </button>
+      {hurt.length > 0 && <small className="muted bd-hint">{L.length ? '크게 다친 사람은 다 나을 때까지 함께 가지 못해요.' : '모두 크게 다쳐 쉬고 있어요. 한 사람이라도 나으면 떠날 수 있어요.'}</small>}
       {band.items.length > 0 && <div className="bd-its">{band.items.map((k) => <span key={k} data-tip={`${ITEMS[k].name} — ${itemText(k)}`}>{ITEMS[k].icon}<small>{ITEMS[k].name}</small></span>)}</div>}
       {open && <BandSheet band={band} setBand={setBand} onClose={() => setOpen(false)} onReset={onReset} />}
     </>);
@@ -118,6 +124,7 @@ export function BandPanel({ band, setBand, onReset }) {
 
 // 장수단 꾸리기: 누가 갈지, 이름·얼굴 바꾸기, 떠나보내기
 export function BandSheet({ band, setBand, onClose, onReset }) {
+  useRest(band);
   const [sel, setSel] = useState(null), [pick, setPick] = useState(null), out = outMen(band), full = out.length >= BAND_OUT;
   const act = (f) => { const b = JSON.parse(JSON.stringify(band)); if (f(b) === false) { sfx('no'); return; } saveBand(b); setBand(b); };
   const L = [...band.men].sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0) || out.some((m) => m.k === b.k) - out.some((m) => m.k === a.k));
@@ -126,7 +133,7 @@ export function BandSheet({ band, setBand, onClose, onReset }) {
   return (
     <Sheet title={`내 장수단 · ${out.length}/${BAND_OUT}명 출전`} cls="bd-list" onClose={onClose}>
       {L.map((m) => {
-        const on = out.some((q) => q.k === m.k), to = nextStep(m), op = sel === m.k;
+        const on = out.some((q) => q.k === m.k), to = nextStep(m), op = sel === m.k, ill = restLeft(m);
         return (
           <div key={m.k} className={'bd-man' + (on ? ' on' : '')}>
             <button className="bd-mrow" onClick={() => setSel(op ? null : m.k)}>
@@ -135,7 +142,7 @@ export function BandSheet({ band, setBand, onClose, onReset }) {
                 <span className="bd-st">{STATS.map((s) => <i key={s} className={s === best(m) ? 'hi' : ''}>{lab[s][0]}<b>{m[s]}</b></i>)}</span>
                 <span className="bd-tr">{m.tr.map((t) => <Trait key={t[0]} t={t} />)}</span><Grow m={m} /></span>
             </button>
-            {m.me ? <span className="bd-go">항상<br />출전</span> : <button className={'bd-go' + (on ? ' primary' : '')} disabled={!on && full} onClick={() => act((b) => toggleOut(b, m.k))}>{on ? '출전' : full ? '자리\n없음' : '쉼'}</button>}
+            {ill > 0 ? <span className="bd-go ill">🩹 쉬는 중<br />{mmss(ill)}</span> : m.me ? <span className="bd-go">항상<br />출전</span> : <button className={'bd-go' + (on ? ' primary' : '')} disabled={!on && full} onClick={() => act((b) => toggleOut(b, m.k))}>{on ? '출전' : full ? '자리\n없음' : '쉼'}</button>}
             {op && <div className="bd-more"><small>{to ? `공적 ${fmtTroops(m.merit || 0)} — ${fmtTroops(to)}이면 능력치가 오르고 특성을 익혀요` : `공적 ${fmtTroops(m.merit || 0)} — 끝까지 자랐어요`}{` · 사병 ${fmtTroops(menOf(m))}과 함께 옴`}{m.from ? ` · ${m.from}에서 만남` : ''}{m.runs ? ` · ${m.runs}판 (${m.wins || 0}승)` : ''}</small>{m.tr.map((t) => <small key={t[0]}><b>{tlabel(t)}</b> {tdesc(...t)}</small>)}
               <div className="bd-btns"><button className="sm" onClick={() => setPick({ k: 'name', m })}>✏️ 이름</button><button className="sm" onClick={() => setPick({ k: 'face', m })}>🙂 얼굴</button>{!m.me && <button className="sm" disabled={band.men.length <= START_MEN} onClick={() => bye(m)}>떠나보내기</button>}</div></div>}
           </div>);

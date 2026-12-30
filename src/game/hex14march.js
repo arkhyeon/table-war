@@ -32,7 +32,7 @@ export function marchDay(s, grid) {
   // 성벽이 남은 성 앞에 닿으면 공성병기를 스스로 만듦 (u.eng: 총공격으로 나간 부대)
   for (const u of s.units) {
     if (!(u.march || u.eng) || u.nation !== pid || u.dead || u.routed || u.siege || u.order?.kind !== 'castle') continue;
-    const c = s.castles[u.order.id]; if (c.owner !== pid && enemy(s, pid, c.owner) && c.dur > 300 && grid.dist(u.tile, c.tile) <= 1 && (u.eng === 2 ? s.nations[pid].gold >= siegeCost(s, pid) : engines(s)) && buildSiege(s, u.id).ok && u.eng === 2) delete u.eng; // 2: 출진 창에서 「공성병기로 치기」를 고른 부대 (한 번만)
+    const c = s.castles[u.order.id]; if (c.owner !== pid && enemy(s, pid, c.owner) && c.dur > 300 && grid.dist(u.tile, c.tile) <= 1 && (u.eng === 2 ? s.nations[pid].gold >= siegeCost(s, pid, u.gens) : engines(s)) && buildSiege(s, u.id).ok && u.eng === 2) delete u.eng; // 2: 출진 창에서 「공성병기로 치기」를 고른 부대 (한 번만)
   }
   const idle = new Set(idleUnits(s, grid, pid, true)), now = absDay(s), wait = [];
   const busy = new Map(); for (const u of s.units) if (u.nation === pid && !u.dead && u.order?.kind === 'castle' && s.castles[u.order.id]?.owner !== pid) busy.set(u.order.id, (busy.get(u.order.id) || 0) + u.troops); // 이미 넉넉히 치러 간 성은 다른 부대가 안 감

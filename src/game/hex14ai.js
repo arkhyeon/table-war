@@ -1,9 +1,10 @@
 // ───────── 육각 전장 모드: 컴퓨터 나라 (전략 고르기·출진·공성·요격·귀환) ─────────
 import { inLeague } from './hex14league.js';
 import { bossFocus, bossGoal } from './hex14boss.js';
+import { envy } from './hex14rogue.js';
 import { guardOk, guardsOf } from './hex14guard.js';
 import { foodUse, HARVEST_MONTH, powerOf, trade, pactOf, propose, renewPact, hegemonOf, bordering } from './hex14gov.js';
-import { aiBuild, aiForts } from './hex14build.js';
+import { aiBuild } from './hex14build.js';
 import { aiPolicy } from './hex14policy.js';
 import { lordOf } from './hex14vassal.js';
 import { DIFFICULTY } from './rules.js';
@@ -317,6 +318,8 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     // 한꺼번에 몰려오지 않게: 확인할 때마다 절반만, 이미 두 나라와 싸우는 나라는 끼지 않음
     const busyWars = new Set(s.units.filter((u) => u.nation === nid && u.order?.kind === 'castle').map((u) => s.castles[u.order.id]?.owner).filter((o) => o !== null && o !== undefined && o >= 0 && o !== nid && o !== heg)).size;
     if (heg !== null && heg !== nid && n.focus !== heg && lordOf(s, nid) !== heg && busyWars < 2 && makeRng(`heg:${s.seed}:${s.turn}:${nid}`)() < 0.5 && neighbors(s, grid, nid).includes(heg)) { n.strat = 'coalition'; n.focus = heg; n.stratAt = s.turn; n.stratCities = citiesOf(s, nid); }
+    // 난세 3단계부터: 우리가 커질수록 이웃이 우리를 먼저 노림
+    else if (s.rogue && nid !== s.playerId && n.focus !== s.playerId && busyWars < 2 && !pactOf(s, nid, s.playerId) && lordOf(s, nid) !== s.playerId && makeRng(`envy:${s.seed}:${s.turn}:${nid}`)() < envy(s) && neighbors(s, grid, nid).includes(s.playerId)) { n.strat = 'coalition'; n.focus = s.playerId; n.stratAt = s.turn; n.stratCities = citiesOf(s, nid); }
   }
   const leaderStall = !scope && s.turn - (n.stallSince ?? s.turn) >= 24 && n.strat !== 'blitz' && s.turn - (n.stratAt || 0) >= 12; // 정체한 1등은 결전을 고를 수 있게 다시 생각
   if (!scope && (!n.strat || leaderStall || s.turn - (n.stratAt || 0) >= 36 || Math.abs(citiesOf(s, nid) - (n.stratCities ?? 0)) >= 3)) {
@@ -392,17 +395,6 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
         if (t && t.id !== c.id) { order(s, grid, u, 'castle', t.id); continue; }
         if (grid.dist(u.tile, c.tile) > 3 * grid.k) { order(s, grid, u, 'castle', home.id); continue; }
       }
-    }
-    // 2칸 안 적 망루(완공)에 맞고 있으면 성 바로 앞에서 공성 중이 아닌 한 먼저 부숨
-    const tw = (s.forts || []).find((f) => f.kind === 'tower' && !f.left && enemy(s, nid, f.owner) && grid.dist(f.tile, u.tile) <= 2);
-    if (tw && u.order?.kind !== 'fort' && !(u.order?.kind === 'castle' && grid.dist(u.tile, s.castles[u.order.id].tile) <= 1)) { order(s, grid, u, 'fort', tw.id); continue; }
-    if (u.order?.kind === 'fort') continue;
-    const o = u.order;
-    const bad = !o || (o.kind === 'castle' && !enemy(s, nid, s.castles[o.id].owner) && o.id !== home?.id) || (o.kind === 'unit' && !s.units.some((x) => x.id === o.id)) || (o.kind === 'tile' && !u.path.length);
-    if (bad || !u.path.length) {
-      const t = tgt(u.tile, u.troops * grip(gensOf(s, u.gens)));
-      if (t) order(s, grid, u, 'castle', t.id);
-      else if (home) order(s, grid, u, 'castle', home.id);
     }
     if (u.order?.kind === 'castle' && !u.siege) {
       const c = s.castles[u.order.id];
@@ -648,7 +640,6 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   // 시설·외교 (군단이 아닐 때만)
   if (!scope) {
     const threat = (c) => threatNear(s, grid, c);
-    aiForts(s, grid, nid, threat);
     aiPolicy(s, nid, mine.some((c) => threat(c) > 0), n.food < foodUse(s, nid) * 12);
     strategyDiplomacy(s, grid, nid, rng);
   }
@@ -787,7 +778,7 @@ function pickTarget(s, grid, nid, from, troops, P = STRATS.expand, focus = null,
 // 매일: 컴퓨터 나라의 쉬는 부대에게 바로 다음 명령 (순 첫날까지 멍하니 기다리지 않게)
 export function aiIdle(s, grid) {
   for (const u of s.units) {
-    if (u.dead || u.path.length || u.order?.kind === 'fort') continue;
+    if (u.dead || u.path.length) continue;
     const n = s.nations[u.nation];
     if (!n?.alive || (u.nation === s.playerId && !s.spectator && !u.corps)) continue; // 플레이어 부대(군단 제외)는 건드리지 않음
     if (u.order?.kind === 'castle' && enemy(s, u.nation, s.castles[u.order.id]?.owner) && grid.dist(u.tile, s.castles[u.order.id].tile) <= 1) continue; // 공성 중

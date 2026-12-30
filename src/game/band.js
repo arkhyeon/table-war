@@ -2,13 +2,16 @@
 // 처음 한 번 나(군주)와 동료 둘을 주사위로 만들고, 그 뒤로는 어느 나라를 고르든 이 장수들만 데리고 시작함 (판 안의 일은 hex14band.js)
 //   · 공적은 판을 넘어 쌓이고, 문턱(BAND_STEPS)을 넘을 때마다 능력치가 조금 오르고 특성을 하나 익힘 — 한 판짜리 장수보다 훨씬 더디지만 사라지지 않음
 //   · 새 장수는 판이 끝날 때의 상자에서만 얻음: 그 판에 사로잡았거나 함께한 적이 있는 사람 가운데서, 뛰어난 사람일수록 드물게
+//   · 판에서 크게 다친 사람(심한 부상)은 그 판이 끝난 뒤 REST_MS 동안 쉬고 돌아옴
 // band = { v, n: 다음 번호, men: [사람], items: [보물], out: 데려갈 번호들, chest: 아직 안 연 상자, dry: 이어서 허탕 친 수, runs }
-// 사람 = { k 번호, me 나(군주), name, face: { n, p, w, i } 얼굴 본, war·lead·intel·pol, tr: [[특성, 등급]], merit, lv, runs, wins, from: 만난 곳 }
+// 사람 = { k 번호, me 나(군주), name, face: { n, p, w, i } 얼굴 본, war·lead·intel·pol, tr: [[특성, 등급]], merit, lv, runs, wins, from: 만난 곳, rest: 쉬고 돌아오는 때(ms) }
 import { T14 } from './hex14traits.js';
 import { ITEMS } from './itemdata.js';
 
 export const BAND_OUT = 6, START_MEN = 3, STATS = ['war', 'lead', 'intel', 'pol'], STAT_NAME = { war: '무력', lead: '통솔', intel: '지력', pol: '정치' };
 export const BAND_STEPS = [40000, 120000, 250000, 440000, 700000, 1050000, 1500000, 2050000, 2700000, 3500000];
+export const REST_MS = 5 * 60000;
+export const restLeft = (m, now = Date.now()) => Math.max(0, Math.min(REST_MS, (m.rest || 0) - now)); // 돌아오기까지 (기기 시계를 되돌려도 REST_MS를 넘지 않게)
 export const nextStep = (m) => BAND_STEPS[m.lv || 0] ?? null;
 export const menOf = (m) => 4000 + 250 * (m.lv || 0); // 판이 시작될 때 데리고 오는 사병: 함께한 세월만큼 늘어남
 const any = (rng, L) => L[Math.floor(rng() * L.length)];
@@ -45,9 +48,9 @@ export function growStats(m, rng) {
 export const newBand = () => ({ v: 1, n: 1, men: [], items: [], out: [], chest: null, dry: 0, runs: 0 });
 export function addMan(b, m) { const k = b.n++; b.men.push({ merit: 0, lv: 0, runs: 0, wins: 0, tr: [], ...m, k }); if (b.out.length < BAND_OUT) b.out.push(k); return k; }
 export const meOf = (b) => b?.men.find((m) => m.me) || b?.men[0] || null;
-export const outMen = (b) => { const L = b.men.filter((m) => m.me || b.out.includes(m.k)); return [...L].sort((a, c) => (c.me ? 1 : 0) - (a.me ? 1 : 0)).slice(0, BAND_OUT); };
+export const outMen = (b) => { const L = b.men.filter((m) => (m.me || b.out.includes(m.k)) && !restLeft(m)); return [...L].sort((a, c) => (c.me ? 1 : 0) - (a.me ? 1 : 0)).slice(0, BAND_OUT); }; // 쉬는 사람은 빼고, 맨 앞이 이끔 (나, 내가 쉬면 그다음 사람)
 // 데려갈 장수 넣고 빼기 (나는 늘 감, 여섯까지)
-export function toggleOut(b, k) { const m = b.men.find((x) => x.k === k); if (!m || m.me) return false; if (b.out.includes(k)) b.out = b.out.filter((x) => x !== k); else if (outMen(b).length >= BAND_OUT) return false; else b.out = [...b.out, k]; return true; }
+export function toggleOut(b, k) { const m = b.men.find((x) => x.k === k); if (!m || m.me || restLeft(m)) return false; if (b.out.includes(k)) b.out = b.out.filter((x) => x !== k); else if (outMen(b).length >= BAND_OUT) return false; else b.out = [...b.out, k]; return true; }
 export function letGo(b, k) { const m = b.men.find((x) => x.k === k); if (!m || m.me || b.men.length <= START_MEN) return false; b.men = b.men.filter((x) => x !== m); b.out = b.out.filter((x) => x !== k); return true; }
 
 // ── 상자 ── 카드 석 장. 장마다 장수·보물·꽝 가운데 하나

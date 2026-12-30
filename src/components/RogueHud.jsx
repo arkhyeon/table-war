@@ -3,7 +3,7 @@ import { document, window, createPortal } from '../gl/host.js';
 import { fogOn, sightOf } from '../game/hex14.js';
 import { fmtTroops } from '../game/format.js';
 import { finalState } from '../game/hex14final.js';
-import { CARDS, CRISES, ORIGINS, SCHOOLS, RARE, RUN, LAST_LEN, uniNeed, CARD_EVERY, cityN, nextCrisis, schoolN, runEnd, earlyOk, earlyBonus } from '../game/hex14rogue.js';
+import { CARDS, TRIALS, CRISES, ORIGINS, SCHOOLS, RARE, RUN, LAST_LEN, uniNeed, CARD_EVERY, cityN, nextCrisis, schoolN, runEnd, earlyOk, earlyBonus } from '../game/hex14rogue.js';
 import { UNLOCKS } from '../game/achievements.js';
 import { SITES, siteKnown } from '../game/hex14sites.js';
 
@@ -46,6 +46,7 @@ export function RogueHud({ game, grid, Modal, open, setOpen, onCards, onFocus, o
         {cur && <div className={'rg-cr' + (r.cur.calm ? '' : ' now')}><b>{cur.icon} 지금: {cur.name}</b><small>{r.cur.calm ? '아무도 오지 않았어요. 이번 순만 지나면 넘긴 것으로 칩니다' : `${r.cur.until - game.turn}순 남음 · ${r.cur.id === 'last' ? `판이 끝날 때 성 ${r.goal}곳이면 승리` : '성을 하나도 안 잃고 넘기면 카드 한 장 더'}`}</small></div>}
         {raids.length > 0 && <div className="rg-raids">{raids.map((u) => sight && !sight[u.tile] ? <button key={u.id} className="sm" onClick={() => { setOpen(false); const c = game.castles[u.order?.id]; if (u.order?.kind === 'castle' && c) onFocus(c.tile); }}>🌫️ {game.generals[u.gens[0]]?.name} — 안개 속{u.order?.kind === 'castle' && game.castles[u.order.id] ? `, 노리는 성: ${game.castles[u.order.id].name}` : ''}</button> : <button key={u.id} className="sm" onClick={() => { setOpen(false); onFocus(u.tile); }}>📍 {game.generals[u.gens[0]]?.name} {fmtTroops(u.troops)}</button>)}</div>}
         {nx && <div className={'rg-cr' + (near ? ' now' : '')}><b>{nx.icon} {nx.in}순 뒤: {nx.name}</b><small>{nx.desc(game)}</small></div>}
+        {r.lv >= TRIALS[0].lv && <><div className="rg-h">난제 <small className="muted">이 단계에서 이겨 내야 할 것</small></div><div className="rs-info hard">{TRIALS.filter((t) => t.lv <= r.lv).map((t) => <span key={t.id}><i>{t.icon}</i><b>{t.name}</b><small>{t.desc}</small></span>)}</div></>}
         <div className="rg-h">내 카드 <small className="muted">다음 카드까지 {CARD_EVERY - ((game.turn - 1) % CARD_EVERY)}순</small></div>
         <div className="rg-mine">
           <div className="cd-row"><CardIcon c={ORIGINS[r.origin]} /><span><b>{ORIGINS[r.origin].name}<small className="cd-k">출신</small></b><small>{ORIGINS[r.origin].desc}</small></span></div>

@@ -1,5 +1,4 @@
 import { RANKS, rankNations } from '../game/nationRank.js';
-import { useGfx } from './GfxPanel.jsx';
 import SettingsPanel from './SettingsPanel.jsx';
 import { setScene } from '../audio.js';
 import CModal from './CModal.jsx';
@@ -7,15 +6,13 @@ import { document } from '../gl/host.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { versionText } from '../version.js';
 import InstallCard from './InstallCard.jsx';
-import { pref, setPref } from '../prefs.js';
-import { canVibrate } from '../haptics.js';
 import MapView from './MapView.jsx';
 import EditableName from './EditableName.jsx';
 import SaveSlots, { describe } from './SaveSlots.jsx';
 import RogueSetup from './RogueSetup.jsx';
 import { cloudList } from '../cloud.js';
 import { SCENARIOS, canWorld, worldVariant } from '../game/scenarios.js';
-import { generateWorld, MAP_DETAIL } from '../game/mapgen.js';
+import { generateWorld } from '../game/mapgen.js';
 import { fmtYear } from '../game/weather.js';
 import { createGame } from '../game/setup.js';
 import { createHex14 } from '../game/hex14.js';
@@ -29,6 +26,20 @@ import { tourSeen } from './HexTour.jsx';
 // 튜토리얼은 늘 같은 판: 삼국지 200년 · 조조 · 정해진 시드·역사 능력치 (나라마다 경우를 따지지 않게)
 const TUT_SCN = 'threekingdoms200', TUT_SEED = 'tutorial', TUT_NATION = '조조';
 
+// 게임 옵션: 저마다 고른 것의 뜻을 한 줄로 보여 줌
+const OPTS = [
+  ['difficulty', '난이도', [['easy', '쉬움', '내 수입과 처음 병력이 늘고, 반년 동안 적이 먼저 치지 않아요'], ['normal', '보통', '모든 나라가 같은 조건이에요'], ['hard', '어려움', '다른 나라의 수입과 처음 병력이 20% 많아요']]],
+  ['fog', '시야', [[false, '모두 보임', '온 지도와 모든 나라의 병력이 보여요'], [true, '안개', '내 성과 부대 둘레만 보여요. 한 번 본 땅은 옅게 남아요']]],
+  ['histStats', '장수 능력', [[true, '역사대로', '장비 무력 98처럼 역사 속 모습 그대로예요'], [false, '무작위', '능력치와 특성을 새로 섞어요. 나라마다 총합은 공평해요']]],
+  ['finalWar', '천하 결전', [[true, '있음', '크게 앞서면 남은 나라가 뭉쳐 덤벼요. 작은 나라는 이웃을 이끌고 가장 센 나라를 칠 기회가 와요'], [false, '없음', '도시 80%를 차지해야 이겨요']]],
+];
+
+const DETAILS = [['coarse', '작게', '성이 적어 한 판이 짧아요'], ['normal', '보통', '알맞은 크기예요'], ['fine', '크게', '성이 1.4배로 많아 한 판이 길어요'], ['ultra', '아주 크게', '성이 1.8배로 많고 오래 걸려요. 오래된 폰에서는 느릴 수 있어요']];
+const SCOPES = [['region', '이 지역만', '이 이야기의 땅에서만 겨뤄요'], ['world', '전 세계', '바깥도 같은 시대의 나라들로 채워져요. 처음 여는 데 몇 초 더 걸려요']];
+// 고르기 한 줄: 이름 · 단추들 · 고른 것의 뜻
+const Pick = ({ name, list, v, set, off }) => { const now = list.find(([k]) => k === v) || list[0]; return (
+  <div className="opt-row"><b>{name}</b><div className="seg" role="group" aria-label={name}>{list.map(([k, t]) => <button key={t} className={k === v ? 'on' : ''} aria-pressed={k === v} disabled={off} onClick={() => set(k)}>{t}</button>)}</div>{now[2] && <small className="muted">{now[2]}</small>}</div>); };
+
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
 
 export default function Setup({ onStart, onResume, hasSave, openRogue }) {
@@ -41,13 +52,11 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   const [scope, setScope] = useState('region');
   const [player, setPlayer] = useState(0);
   const [error, setError] = useState('');
-  const [box, setBox] = useState(null); // 제목 화면에서 연 창: saves 불러오기 · medals 업적 · snd·gfx 설정(소리·그래픽)
+  const [box, setBox] = useState(null); // 제목 화면에서 연 창: saves 불러오기 · medals 업적 · snd 설정
   const [cloudHas, setCloudHas] = useState(false); // 클라우드에 저장이 있으면 이어하기 버튼을 보임
   useEffect(() => { let on = true; cloudList(SLOT_COUNT).then((m) => on && setCloudHas(Object.keys(m).length > 0)); return () => { on = false; }; }, []);
-  const G = useGfx();
   useEffect(() => { setScene('title'); }, []);
-  const [vibe, setVibe] = useState(() => pref('vibe', true));
-  const [rules0, setRules] = useState({ revealMap: true, revealTroops: true, rememberExplored: true, showBattles: true, showArmy: true, finalWar: true, histStats: null, difficulty: 'normal' }); // histStats null = 고르지 않음: 역사 판은 역사 능력치, 랜덤 지도는 무작위
+  const [rules0, setRules] = useState({ fog: false, finalWar: true, histStats: null, difficulty: 'normal' }); // histStats null = 고르지 않음: 역사 판은 역사 능력치, 랜덤 지도는 무작위
   const [names, setNames] = useState({});
   const achieved = useMemo(loadAchievements, []), meta = useMemo(loadMeta, []);
   const played = tourSeen() || !!hasSave || cloudHas || meta.runs > 0 || Object.keys(achieved).length > 0; // 한 판이라도 해 봤으면 튜토리얼은 맨 아래 작은 단추로
@@ -104,7 +113,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
     setStarting(true);
     setTimeout(() => {
       try {
-        const state = createGame(world, scn, seed, pid, { ...opts, ...rules, names, spectator, detail }, loadHistory());
+        const state = createGame(world, scn, seed, pid, { ...opts, finalWar: rules.finalWar, revealMap: !rules.fog, revealTroops: !rules.fog, rememberExplored: true, names, spectator, detail }, loadHistory());
         onStart(world, scn, createHex14(world, state));
       } catch (e) { console.error(e); setStarting(false); }
     }, 60);
@@ -116,7 +125,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
     setTut(false);
     setTimeout(() => {
       try {
-        const tOpts = { histStats: true, difficulty: 'normal', revealMap: true, revealTroops: true, rememberExplored: true, showBattles: true, showArmy: true, detail: 'normal' };
+        const tOpts = { histStats: true, difficulty: 'normal', revealMap: true, revealTroops: true, rememberExplored: true, detail: 'normal' };
         const probe = createGame(world, scn, TUT_SEED, 0, tOpts);
         const me = Math.max(0, probe.nations.findIndex((n) => n.name === TUT_NATION));
         const h = createHex14(world, createGame(world, scn, TUT_SEED, me, tOpts));
@@ -210,72 +219,13 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
               </button>
             ))}
         </div>
-        {baseScn.group === 'region' && (
-          <div className="row" style={{ marginBottom: 8 }}>
-            <span>무대</span>
-            <button className={scope !== 'world' || !canWorld(baseScn) ? 'primary' : ''} onClick={() => setScope('region')}>🗺️ 이 지역만</button>
-            <button className={scope === 'world' && canWorld(baseScn) ? 'primary' : ''} disabled={!canWorld(baseScn)} onClick={() => { setScope('world'); setPlayer(0); }}>🌍 전 세계</button>
-            <span className="muted" style={{ fontSize: 12 }}>
-              전 세계: 무대는 잘게 나뉘고, 바깥은 같은 시대의 다른 나라들로 채워집니다(뒤가 비지 않음).
-            </span>
-          </div>
-        )}
-        <div className="row" style={{ marginBottom: 12 }}>
-          {scn.procedural && (
-            <>
-          <span>시드</span>
-          <input value={seed} onChange={(e) => setSeed(e.target.value || '0')} style={{ width: 120 }} />
-          <button onClick={() => setSeed(randomSeed())}>🎲 랜덤</button>
-            </>
-          )}
-          <span style={{ marginLeft: scn.procedural ? 12 : 0 }} title="지역을 얼마나 잘게 나눌지. 잘게 할수록 지역·나라 영토가 많아지고 한 판이 길어집니다.">🧩 지역 크기</span>
-          <select value={detail} onChange={(e) => setDetail(e.target.value)}>
-            {Object.entries(MAP_DETAIL).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v.name}
-              </option>
-            ))}
-          </select>
-          {scn.procedural && (
-            <>
-              <span style={{ marginLeft: 12 }}>국가 수 {nationCount}</span>
-              <input type="range" min={4} max={14} value={nationCount} onChange={(e) => setNationCount(+e.target.value)} />
-              <button className="sm" title="국가 수를 4~14 중 무작위로" onClick={() => setNationCount(4 + Math.floor(Math.random() * 11))}>🎲</button>
-            </>
-          )}
-          <span className="muted" style={{ fontSize: 12 }}>
-            {scn.procedural ? '같은 시드는 같은 지도를 만듭니다.' : '역사 시나리오는 그 시대의 정해진 지도·국가 배치로 시작합니다.'}
-          </span>
-        </div>
         <h3>2. 게임 옵션</h3>
-        <div className="setup-gfx"><button onClick={() => setBox('gfx')}>⚙️ 그래픽 설정 (지금: {G.mode === 'auto' ? `자동 · ${['고', '중', '저'][G.q]}` : ['고', '중', '저'][G.q]})</button></div>
-        <div className="setup-opts">
-          {[
-            ['revealMap', '🗺️ 지도 전체 공개', '끄면 내 성 둘레 5칸·내 부대 둘레 4칸 밖은 안개로 가려지고 적 부대·못 본 성이 안 보임'],
-            ['revealTroops', '👁️ 병력 전체 공개', '끄면 시야 밖 적 성·부대의 병력은 ?로 표시'],
-            ['rememberExplored', '🧭 탐색 지역 기억', '한 번 본 땅·성은 옅은 안개로 계속 보임 (지도 전체 공개를 껐을 때)'],
-            ['showBattles', '⚔️ 일기토·전법 장면', '내 장수가 낀 일기토 장면과 고유 전법 컷인을 보여 줌'],
-            ['showArmy', '💂 이동 애니메이션', '부대가 칸을 따라 움직이는 모습을 보여 줌. 끄면 하루가 바로 넘어감'],
-            ['finalWar', '👑 천하 결전', '큰 나라: 한 해가 지나 홀로 크게 앞서면(도시 넷 가운데 하나) 남은 나라가 모두 뭉쳐 덤빕니다. 작은 나라: 30순부터 이웃들이 우리를 맹주로 모셔 가장 센 나라를 함께 칩니다. 상대의 도읍을 빼앗으면 승리. 끄면 도시 80%까지 차지해야 이김'],
-            ['histStats', '📜 역사 능력치 사용', '켜면 장비 무력 98처럼 역사 속 능력치 그대로 (역사 시나리오의 기본). 끄면 능력치·특성이 무작위, 나라마다 총합만 공평하게 (랜덤 지도의 기본)'],
-          ].map(([k, label, tip]) => (
-            <label key={k} title={tip}>
-              <input type="checkbox" checked={rules[k]} onChange={(e) => setRules({ ...rules0, [k]: e.target.checked })} /> {label}
-            </label>
-          ))}
-          {canVibrate() && (
-            <label title="내 부대가 부딪힐 때, 성을 얻거나 잃을 때, 적이 내 성을 노릴 때 폰이 진동 (이 기기에 저장, 게임 중 ⋯ 메뉴의 📳로도 바꿈)">
-              <input type="checkbox" checked={vibe} onChange={(e) => { setPref('vibe', e.target.checked); setVibe(e.target.checked); }} /> 📳 진동
-            </label>
-          )}
-          <label className="so-diff" title="쉬움: 내 수입·처음 병력이 늘고 18순 동안 먼저 쳐들어오지 않으며 적이 약함 · 어려움: 적의 수입·처음 병력 +20%">
-            🎚️ 난이도{' '}
-            <select value={rules.difficulty} onChange={(e) => setRules({ ...rules0, difficulty: e.target.value })}>
-              <option value="easy">쉬움</option>
-              <option value="normal">보통</option>
-              <option value="hard">어려움</option>
-            </select>
-          </label>
+        <div className="opt-rows">
+          {canWorld(baseScn) && <Pick name="무대" list={SCOPES} v={scope} set={(v) => { setScope(v); setPlayer(0); }} />}
+          <Pick name="지도 크기" list={DETAILS} v={detail} set={setDetail} />
+          {scn.procedural && <div className="opt-row"><b>나라 {nationCount}곳</b><input type="range" min={4} max={14} value={nationCount} onChange={(e) => setNationCount(+e.target.value)} /></div>}
+          {scn.procedural && <div className="opt-row"><b>지도 번호</b><div className="row" style={{ flexWrap: 'nowrap' }}><input value={seed} onChange={(e) => setSeed(e.target.value || '0')} style={{ width: 0, flex: 1 }} /><button onClick={() => setSeed(randomSeed())}>🎲 다른 지도</button></div><small className="muted">같은 번호는 같은 지도를 만들어요</small></div>}
+          {OPTS.map(([k, name, L]) => <Pick key={k} name={name} list={L} v={rules[k]} set={(v) => setRules({ ...rules0, [k]: v })} />)}
         </div>
         <h3 ref={nationRef} style={{ scrollMarginTop: 12 }}>3. 국가 선택</h3>
         <p className="muted" style={{ marginTop: -4, fontSize: 13 }}>쉬움~매우 어려움은 이웃과 힘을 견준 어림입니다. 나라 이름은 ✏️로 바꿀 수 있습니다. 장수 이름은 게임 중 장수 목록에서 바꿉니다.</p>
@@ -339,7 +289,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
       <CModal open={box === 'medals'} title={`🏅 업적 ${medals}/${ACHIEVEMENTS.length}`} onClose={() => setBox(null)}>
         <div className="medals">{ACHIEVEMENTS.map((a) => { const g = achieved[a.id]; return <div key={a.id} className={'cd-row' + (g ? ' on' : '')}><CardIcon c={a} bg={g ? '#5b3f8c' : '#3a342d'} /><span><b>{a.name}</b><small>{a.desc}{g ? ` — ${g.nation}, ${g.turn}순` : ''}</small></span></div>; })}</div>
       </CModal>
-      <CModal open={box === 'gfx' || box === 'snd'} title="⚙️ 설정" onClose={() => setBox(null)}><SettingsPanel tab={box} /></CModal>
+      <CModal open={box === 'snd'} title="⚙️ 설정" onClose={() => setBox(null)}><SettingsPanel tab="snd" /></CModal>
     </div>
   );
 }

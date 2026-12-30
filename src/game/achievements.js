@@ -21,7 +21,8 @@ export const ACHIEVEMENTS = [
   { id: 'nofog', icon: '🌫️', name: '안개 속 승리', desc: '지도 전체 공개를 끄고 승리', ok: (s) => won(s) && s.opts?.revealMap === false },
   { id: 'rogue1', icon: '🎲', name: '난세를 넘다', desc: '난세 도전에서 처음으로 승리', ok: (s) => won(s) && !!s.rogue },
   { id: 'rogue3', icon: '🌪️', name: '난세의 주인', desc: '난세 3단계에서 승리', ok: (s) => won(s) && s.rogue?.lv >= 3 },
-  { id: 'rogue5', icon: '☄️', name: '하늘이 내린 자', desc: '난세 마지막 단계에서 천하통일', ok: (s) => won(s) && s.rogue?.lv >= 5 },
+  { id: 'rogue5', icon: '☄️', name: '하늘이 내린 자', desc: '난세 5단계에서 천하통일', ok: (s) => won(s) && s.rogue?.lv >= 5 },
+  { id: 'rogue10', icon: '🌠', name: '천하제일인', desc: '난세 10단계에서 천하통일', ok: (s) => won(s) && s.rogue?.lv >= 10 },
   { id: 'double', icon: '🏰', name: '파죽지세', desc: '난세 도전에서 목표의 1.5배 넘게 성을 갖고 승리', ok: (s) => won(s) && !!s.rogue && !s.rogue.unify && cityN(s) >= s.rogue.goal * 1.5 },
 ];
 

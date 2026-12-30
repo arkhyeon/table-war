@@ -118,7 +118,7 @@ export function gridAll(g, grid, see, px) {
   for (let i = 0; i < grid.N; i++) { if (!grid.passable(i) && !grid.water[i]) continue; const [x, y] = grid.center(i); if (!see(x, y)) continue; g.moveTo(x + D[0][0], y + D[0][1]); for (let d = 1; d < 4; d++) g.lineTo(x + D[d][0], y + D[d][1]); }
   g.strokeStyle = 'rgba(30,24,16,0.26)'; g.stroke();
 }
-// 묶음의 둘레를 부드러운 줄로 (며칠 안에 닿는 땅, 망루가 쏘는 땅). ok(i, j): 이 두 칸 사이의 둘레를 그을지
+// 묶음의 둘레를 부드러운 줄로 (며칠 안에 닿는 땅). ok(i, j): 이 두 칸 사이의 둘레를 그을지
 export function outline(grid, set, ok) {
   const all = new Set(set), O = new Uint8Array(grid.N); for (const i of set) { O[i] = 1; for (const j of grid.nb[i]) all.add(j); }
   return border({ ...grid, passable: () => true }, [...all].map((i) => [i, ...grid.center(i)]), O, ok).map((c) => c.p);

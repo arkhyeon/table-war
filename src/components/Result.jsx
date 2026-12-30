@@ -90,7 +90,7 @@ export default function Result({ game, onExit, onContinue }) {
           <div className="res-rows">{r.rows.map(([k, v]) => <span key={k}><i>{icOf(k)}</i><em>{k}</em><b>+{v.toLocaleString()}</b></span>)}{r.mult !== 1 && <span><i>🎲</i><em>{rg ? `난세 ${rg.lv}단계` : '난이도'}</em><b>×{r.mult}</b></span>}</div>
           {r.band?.length > 0 && <>
             <div className="sec-h">내 장수단</div>
-            <div className="res-band">{r.band.map((m) => <span key={m.k}><img src={portraitURL(m, me.color)} alt="" width={52} height={52} /><span><b>{m.me ? '♛ ' : ''}{m.name}{m.lv[1] > m.lv[0] && <em>{m.lv[1]}단!</em>}</b><small>공적 +{fmtTroops(m.gain)}</small><Grow m={{ merit: m.merit, lv: m.lv[1] }} /></span><span className="rb-up">{m.up ? STATS.filter((k) => m.up[k]).map((k) => <i key={k}>{lab[k]} +{m.up[k]}</i>) : nextStep({ lv: m.lv[1] }) > m.merit ? <small>다음 단까지 {fmtTroops(nextStep({ lv: m.lv[1] }) - m.merit)}</small> : null}</span></span>)}</div>
+            <div className="res-band">{r.band.map((m) => <span key={m.k}><img src={portraitURL(m, me.color)} alt="" width={52} height={52} /><span><b>{m.me ? '♛ ' : ''}{m.name}{m.lv[1] > m.lv[0] && <em>{m.lv[1]}단!</em>}</b><small>{m.hurt ? <i className="rb-hurt">🩹 크게 다침 · 5분 쉼</i> : `공적 +${fmtTroops(m.gain)}`}</small><Grow m={{ merit: m.merit, lv: m.lv[1] }} /></span><span className="rb-up">{m.up ? STATS.filter((k) => m.up[k]).map((k) => <i key={k}>{lab[k]} +{m.up[k]}</i>) : nextStep({ lv: m.lv[1] }) > m.merit ? <small>다음 단까지 {fmtTroops(nextStep({ lv: m.lv[1] }) - m.merit)}</small> : null}</span></span>)}</div>
           </>}
           {!r.band && r.heroes.length > 0 && <>
             <div className="sec-h">으뜸 공신</div>

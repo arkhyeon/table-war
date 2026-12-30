@@ -234,7 +234,7 @@ export function affairTurn(s, grid) {
   const rng = makeRng(`affair:${s.seed}:${s.turn}`);
   if (s.turn < 3 || s.turn - (s.affairAt || 0) < GAP || rng() > RATE) return;
   if ((s.eventsQ || []).some((e) => e.big)) return; // 천하 결전을 알리는 순에는 쉼
-  if (s.rogue && (s.rogue.offers.length || s.turn % 10 === 0 || nextCrisis(s)?.in === 1)) return; // 카드·고비와 겹치지 않게
+  if (s.rogue && (s.rogue.offers.length || (nextCrisis(s)?.in ?? 9) <= 1)) return; // 카드·고비와 겹치지 않게
   const f = rollAffair(s, grid, rng); if (!f) return;
   s.affair = f; s.affairAt = s.turn; s.afSeen = [...(s.afSeen || []), f.id].slice(-KEEP);
 }

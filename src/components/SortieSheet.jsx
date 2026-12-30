@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import CModal from './CModal.jsx';
 import Roles, { usedBy } from './Roles.jsx';
 import Slider from './Slider.jsx';
-import { sortie, orderNew, commandCap, gensOf, fogOn, sightOf, troopsHidden, enemy, findPath, siegeCost, unitStats, draft14, draftMax14, draftLeft14, draftCost, noteDraft } from '../game/hex14.js';
+import { sortie, orderNew, commandCap, gensOf, fogOn, sightOf, troopsHidden, enemy, findPath, siegeCost, unitStats, draft14, draftMax14, draftLeft14, draftCost } from '../game/hex14.js';
 import { ROLES, jobGen } from '../game/hex14gov.js';
 import { foeDistances, pathDays } from '../game/hex14reach.js';
 import { siegeOdds, foeOdds, wouldBe, bestGens, party, holdBack, knownGuard, RANK, GRADES } from '../game/hex14odds.js';
@@ -44,7 +44,7 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
   }, [open, ids.join(), game, grid, castle]); // eslint-disable-line react-hooks/exhaustive-deps
   const eyes = useMemo(() => open && canScout(game) && scoutAim(game, grid, { ...wouldBe(game, castle, [], K), id: -1 })?.kind === 'look', [open, game, grid, castle]); // 아직 못 본 땅이 있을 때만 「정찰」
   if (!open) return null;
-  const cost = siegeCost(game, pid), gold = game.nations[pid].gold, engOk = (x) => x?.kind === 'castle' && gold >= cost && (knownGuard(game, grid, game.castles[x.id], pid)?.dur || 0) > 300;
+  const cost = siegeCost(game, pid, ids), gold = game.nations[pid].gold, engOk = (x) => x?.kind === 'castle' && gold >= cost && (knownGuard(game, grid, game.castles[x.id], pid)?.dur || 0) > 300;
   const pals = foes.length ? [] : [...new Set(game.castles.filter((c) => c.owner !== null && c.owner !== pid && c.owner >= 0 && see(c.tile) && !enemy(game, pid, c.owner)).sort((a, b) => grid.dist(a.tile, castle.tile) - grid.dist(b.tile, castle.tile)).map((c) => game.nations[c.owner].name))].slice(0, 3); // 칠 곳이 하나도 없을 때: 약조한 이웃들
   const look = aim?.kind === 'scout' && eyes, cur = aim && foes.find((x) => x.kind === aim.kind && x.id === aim.id);
   // 징병: 목표에 공성병기를 쓸 수 있으면 그 금은 남기고 셈
@@ -68,7 +68,7 @@ export default function SortieSheet({ open, onClose, castle, game, grid, pid, ge
   const go = () => {
     let u = null;
     const r = act((s) => {
-      if (d) { const x = draft14(s, castle.id, d); if (!x.ok) return x; noteDraft(s, castle.id, d); }
+      if (d) { const x = draft14(s, castle.id, d); if (!x.ok) return x; }
       const q = sortie(s, grid, castle.id, ids, n, false, cur ? cur.tile : null); if (!q.ok) return q; u = q.unit; const dm1 = d ? `💂 ${fmtTroops(d)} 징병(금 -${fmtGold(d * dcost)}) · ` : '';
       if (look) { const o = startScout(s, grid, q.unit); return { ...q, went: o.ok, msg: dm1 + o.msg }; }
       if (cur) { const o = orderNew(s, grid, q.unit, cur.kind, cur.id); if (on3) q.unit.march = 1; if (od?.eng) q.unit.eng = 2; return { ...q, went: o.ok, msg: o.ok ? `${dm1}${gensOf(s, q.unit.gens)[0].name} 부대 ${fmtTroops(q.unit.troops)} → ${nameOf(cur)} 공격 · ${cur.days <= 1 ? '바로 앞' : `${cur.days}일 뒤`}` : '' }; }

@@ -67,7 +67,7 @@ function bind(s, grid) {
   const L = [P, ...f.allies];
   for (const a of L) for (const b of L) { if (a >= b) continue; const p = pactOf(s, a, b); if (!p) makePact(s, a, b, 'truce'); else if (p.type !== 'vassal') p.until = Math.max(p.until, s.turn + 4); }
   for (const a of [...bloc(s), ...f.allies]) for (const b of f.ids) cut(s, a, b);
-  f.bound = 1; s.inbox = (s.inbox || []).filter((x) => !f.ids.includes(x.from) || x.type === 'ransom');
+  f.bound = 1; s.inbox = (s.inbox || []).filter((x) => !f.ids.includes(x.from));
   if (f.stage !== 'war') return;
   f.front = f.allies.filter((id) => bordering(s, grid, id, f.head));
   for (const id of f.front) { const n = s.nations[id]; n.strat = 'coalition'; n.focus = f.head; n.stratAt = s.turn; n.stratCities = own(s, id); }

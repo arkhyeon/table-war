@@ -72,7 +72,6 @@ export function absorb(s, a, b) {
     if (g.status === 'active') { g.nation = a; g.meritAt = g.merit || 0; if (g.ruler) g.ruler = undefined; } // meritAt: 우리 편이 되기 전의 공 (으뜸 공신을 셀 때 뺌)
   }
   for (const u of s.units) if (u.nation === b) { u.nation = a; u.order = null; u.path = []; u.queue = []; }
-  for (const f of s.forts || []) if (f.owner === b) f.owner = a;
   s.pacts = s.pacts.filter((p) => p.a !== b && p.b !== b);
   nb.alive = false;
   log(s, `🏳️ ${nb.name}이(가) ${s.nations[a].name}에 항복해 하나가 되었습니다!`, 'capture', [a, b]);
@@ -172,5 +171,5 @@ export function vassalTurn(s, grid, rng) {
   }
 }
 
-export const vassalInboxText = (s, p) => fixJosa(p.type.startsWith('lord_') ? lordText(s, p) : p.type === 'ransom' ? `사로잡은 ${s.generals[p.gid]?.name}을(를) 금 ${fmtGold(p.price)}에 돌려주겠다고 합니다. (지금 금 ${fmtGold(s.nations[s.playerId].gold)})` : p.type === 'vassal_offer' ? `우리의 속국이 되겠다고 청합니다. 받아들이면 서로 치지 않고, 순마다 금 수입의 15%를 바치며 우리 전쟁을 돕습니다.` : p.type === 'vassal_demand' ? `우리에게 속국이 되라고 요구합니다. 받아들이면 그 나라와 싸우지 않게 되지만 순마다 금 수입의 15%(지금 약 ${fmtGold(Math.round(incomeOf(s, s.playerId) * 0.15))})를 바칩니다.` : null);
+export const vassalInboxText = (s, p) => fixJosa(p.type.startsWith('lord_') ? lordText(s, p) : p.type === 'vassal_offer' ? `우리의 속국이 되겠다고 청합니다. 받아들이면 서로 치지 않고, 순마다 금 수입의 15%를 바치며 우리 전쟁을 돕습니다.` : p.type === 'vassal_demand' ? `우리에게 속국이 되라고 요구합니다. 받아들이면 그 나라와 싸우지 않게 되지만 순마다 금 수입의 15%(지금 약 ${fmtGold(Math.round(incomeOf(s, s.playerId) * 0.15))})를 바칩니다.` : null);
 export { PACT, answerLord };

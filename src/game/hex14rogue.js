@@ -16,10 +16,22 @@ import { RATES } from './band.js';
 import { joinBand, meetBoss } from './hex14band.js';
 import { siteMods } from './hex14sites.js';
 
-export const RUN = 48, CARD_EVERY = 6, CRISIS_AT = [10, 20, 30, 40], LEVELS = 5, LAST_LEN = 8;
-// 마지막 단계는 천하통일: 순을 채우는 대신, 성 UNI_CITY만큼(과 남은 나라들 힘의 UNI_POW배)을 모으면 온 천하와의 결전(hex14final.js)이 오고 맹주의 도읍을 빼앗으면 끝. 고비는 끝날 때까지 열 순마다
-export const UNI_LEN = 96, UNI_CITY = 0.43, UNI_POW = 0.6;
-export const uniNeed = (s) => Math.max(0.15, UNI_POW - Math.max(0, s.turn - 44) * 0.0125); // 성은 모았는데 병력이 모자라 결전이 영영 안 오는 일이 없게, 44순부터는 문턱이 차츰 낮아짐
+export const RUN = 48, CARD_EVERY = 6, CRISIS_AT = [10, 20, 30, 40], LEVELS = 10, LAST_LEN = 8;
+// 5단계와 10단계는 천하통일. 6단계부터는 한 단계마다 난제가 하나씩 늘어 10단계까지 쌓임
+export const uniLv = (lv) => lv === 5 || lv === 10;
+export const TRIALS = [
+  { lv: 6, id: 'ace', icon: '🗡️', name: '명장의 시대', desc: '다른 나라마다 이름난 장수가 한 명씩 더 있어요' },
+  { lv: 7, id: 'often', icon: '☄️', name: '잇따른 고비', desc: '고비가 여덟 순마다 닥쳐요' },
+  { lv: 8, id: 'poor', icon: '🥀', name: '메마른 땅', desc: '우리 금 수입이 20% 줄어요' },
+  { lv: 9, id: 'lord', icon: '🐅', name: '패왕의 나라', desc: '가장 센 나라가 처음부터 성 셋을 더 갖고 있어요' },
+];
+const onTrial = (s, id) => s.rogue.lv >= TRIALS.find((t) => t.id === id).lv;
+export const everyOf = (s) => s.rogue?.every || 10; // 고비가 오는 사이 (순)
+// 3단계부터: 우리가 커질수록 이웃들이 우리를 먼저 노림 (여섯 순마다 나라별로 이 확률로 마음을 굳힘. 약조를 맺은 나라는 빼고)
+export const envy = (s) => (s.rogue && !s.spectator ? Math.min(0.6, Math.max(0, s.rogue.lv - 2) * 0.1) * Math.min(1, (cityN(s) * 1.25) / Math.max(1, s.rogue.goal)) : 0);
+// 천하통일 단계: 순을 채우는 대신, 성 uniCity만큼(과 남은 나라들 힘의 UNI_POW배)을 모으면 온 천하와의 결전(hex14final.js)이 오고 맹주의 도읍을 빼앗으면 끝. 고비는 끝날 때까지 열 순마다
+export const UNI_POW = 0.6, uniLen = (lv) => (lv < 10 ? 72 : 84), uniCity = (lv) => (lv < 10 ? 0.5 : 0.53);
+export const uniNeed = (s) => Math.max(0.15, UNI_POW - Math.max(0, s.turn - ((s.rogue.end || 96) - 50)) * 0.0125); // 성은 모았는데 병력이 모자라 결전이 영영 안 오는 일이 없게, 끝나기 50순 전부터는 문턱이 차츰 낮아짐
 export const runEnd = (s) => s.rogue?.end || RUN; // 이 판이 끝나는 순 (결전을 앞당기면 줄어듦)
 const p = (v) => `${Math.round(Math.abs(v) * 100)}%`;
 const mine = (s) => s.castles.filter((c) => c.owner === s.playerId);
@@ -120,7 +132,8 @@ export const CRISES = {
 };
 
 export const strongest = (s) => s.nations.filter((n) => n.alive && !n.horde && n.id !== s.playerId).sort((a, b) => powerOf(s, b.id) - powerOf(s, a.id))[0] || null;
-const hard = (s) => 0.8 + 0.2 * s.rogue.lv;
+export const crisisPow = (lv) => 0.8 + 0.2 * Math.min(5, lv) + 0.08 * Math.max(0, lv - 5); // 고비의 세기
+const hard = (s) => crisisPow(s.rogue.lv);
 const foeSize = (s, k) => Math.round(Math.max(8000, Math.min(60000, powerOf(s, s.playerId) * k)) * hard(s) / 1000) * 1000;
 
 // 카드·출신 효과를 모두 더함 (조건부 카드가 있어 순마다 다시)
@@ -131,6 +144,7 @@ export function refresh(s) {
   for (const [id, n] of Object.entries(r.cards)) { const c = CARDS[id]; if (c && (!c.when || c.when(s))) add(c.m, n); }
   for (const k in SCHOOLS) { const n = schoolN(r, k); for (const [need, , , fx] of SCHOOLS[k].sets) if (n >= need) add(fx); }
   for (const fx of siteMods(s)) add(fx); // 찾은 기연의 힘
+  if (onTrial(s, 'poor')) add({ gold: -0.2 });
   m.eat = Math.max(-0.7, m.eat || 0); m.draft = Math.max(-0.5, m.draft || 0);
   r.m = m;
 }
@@ -227,7 +241,7 @@ export function fixRogue(s) {
 }
 
 // 새 판 준비: createHex14로 만든 상태에 덧씌움
-export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null }) {
+export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null, grid }) {
   const rng = makeRng(`rogue:${s.seed}`), n = s.castles.filter((c) => c.kind !== 'pass').length;
   s.rogue = {
     lv, origin, id: `${s.seed}:${Date.now().toString(36)}`, pool, cards: {}, m: {}, cm: null, offers: [], reroll: 1, n: 0,
@@ -238,28 +252,41 @@ export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null }) 
     if (c.owner === null) { c.troops = Math.round((c.kind === 'pass' ? 3000 : 4000 + c.pop * 60 + rng() * 3000) / 100) * 100; c.dur = Math.round(c.maxDur * 0.4); }
     else if (c.owner === s.playerId) c.troops += 3000;
   }
-  if (lv >= LEVELS) { const A = Object.keys(CRISES).filter((k) => k !== 'last'), a = rng.shuffle([...A]), b = rng.shuffle(A.filter((k) => k !== a[a.length - 1])); Object.assign(s.rogue, { unify: true, end: UNI_LEN, goal: Math.round(n * UNI_CITY), plan: [...a, ...b].slice(0, Math.floor((UNI_LEN - 1) / 10)) }); }
+  if (lv >= 7) { s.rogue.every = 8; s.rogue.plan = [...rng.shuffle(Object.keys(CRISES).filter((k) => k !== 'last')).slice(0, 4), 'last']; }
+  if (uniLv(lv)) { const A = Object.keys(CRISES).filter((k) => k !== 'last'), a = rng.shuffle([...A]), b = rng.shuffle(A.filter((k) => k !== a[a.length - 1])); Object.assign(s.rogue, { unify: true, end: uniLen(lv), goal: Math.round(n * uniCity(lv)), plan: [...a, ...b].slice(0, Math.floor((uniLen(lv) - 1) / everyOf(s))) }); }
   s.kmScale = Math.max(s.kmScale || 1, 1.5);
   if (band) joinBand(s, band); // 내 장수단만 데리고 감
   for (const x of s.nations) if (x.alive && !x.horde) x.gold += 20000;
+  trials(s, rng, grid);
   ORIGINS[origin]?.now?.(s, rng);
   refresh(s);
   offer(s, '시작 카드');
   return s;
 }
-export const goalOf = (n, lv) => Math.round(n * (0.265 + 0.025 * lv));
+// 난제 가운데 판을 차릴 때 들어가는 것: 이름난 장수 · 패왕의 나라
+function trials(s, rng, grid) {
+  const L = s.nations.filter((x) => x.alive && !x.horde && !x.outlaw && x.id !== s.playerId), seat = (x) => s.castles.find((c) => c.owner === x.id && c.capital) || s.castles.find((c) => c.owner === x.id);
+  if (onTrial(s, 'ace')) for (const x of L) { const c = seat(x); if (c) hire(s, x.id, c, rng, { lo: 86, span: 9, free: 0 }); }
+  const k = onTrial(s, 'lord') && strongest(s), at = k && seat(k); if (!at) return;
+  for (const c of s.castles.filter((x) => x.owner === null && x.kind !== 'pass').sort((a, b) => grid.dist(a.tile, at.tile) - grid.dist(b.tile, at.tile)).slice(0, 3)) {
+    c.owner = k.id; c.troops = Math.max(c.troops, 9000); c.dur = c.maxDur;
+    for (let i = 0; i < s.owner.length; i++) if (s.district[i] === c.id && s.owner[i] < 0) s.owner[i] = k.id;
+  }
+}
+// 목표 성: 난이도를 가장 크게 좌우함(성 하나에 승률 8%쯤. 적의 수입·병력은 0.25 올려도 6%쯤). 6단계부터는 난제가 붙는 만큼 천천히
+export const goalOf = (n, lv) => Math.round(n * (lv <= 5 ? 0.255 + 0.045 * lv : 0.39 + 0.01 * lv));
 // 단계마다 무엇이 달라지는지 (고르기 화면에 보여 줌)
 export const levelInfo = (lv) => {
-  const chance = (i) => `${(RATES.win[i] * 100 + 0.5 * (lv - 1)).toFixed(1).replace('.0', '')}%`, D = DIFFICULTY[`r${lv}`], pc = (v) => `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}%`, uni = lv >= LEVELS;
+  const chance = (i) => `${(RATES.win[i] * 100 + 0.5 * (lv - 1)).toFixed(1).replace('.0', '')}%`, D = DIFFICULTY[`r${lv}`], pc = (v) => `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}%`, gap = lv >= 7 ? 8 : 10, end = uniLv(lv) ? uniLen(lv) : RUN;
   return [
-    ['🧠', '적의 솜씨', lv < 3 ? '서툶 — 부대를 따로따로 보내요' : '영리함 — 부대를 합쳐 장수를 섞고, 공성병기를 쓰고, 한 나라씩 노려요'],
-    ['⚔️', '적의 힘', `첫 병력 ${pc(D.troops - 1)} · 수입 ${pc(D.tax)}`],
-    ['☄️', '고비', `10순마다 ${uni ? '아홉' : '네'} 번 · 세기 ×${(0.8 + 0.2 * lv).toFixed(1)}`],
+    ['🧠', '적의 솜씨', lv < 3 ? '서툶 — 부대를 따로따로 보내요' : `영리함 — 부대를 합치고 장수를 섞어요. 우리가 커지면 이웃이 우리를 ${lv < 5 ? '가끔' : lv < 7 ? '자주' : '앞다투어'} 노려요`],
+    ['⚔️', '적의 힘', D.tax ? `첫 병력 ${pc(D.troops - 1)} · 수입 ${pc(D.tax)}` : '우리와 같은 조건'],
+    ['☄️', '고비', `${gap}순마다 ${Math.floor((end - 1) / gap)}번 · 세기 ×${crisisPow(lv).toFixed(1)}`],
     ['🎁', '이기면', `상자에서 카드마다 장수 ${chance(0)} · 보물 ${chance(1)} · 점수 ×${1 + 0.25 * (lv - 1)}`],
   ];
 };
 // 치첸이트사의 달력으로 피해 가는 고비(r.skip: 차례 번호)는 빼고
-export const nextCrisis = (s) => { const r = s.rogue; let i = r.ci; while (r.skip?.includes(i)) i++; return i < r.plan.length ? { i, id: r.plan[i], in: (i + 1) * 10 - s.turn, ...CRISES[r.plan[i]] } : null; };
+export const nextCrisis = (s) => { const r = s.rogue; let i = r.ci; while (r.skip?.includes(i)) i++; return i < r.plan.length ? { i, id: r.plan[i], in: (i + 1) * everyOf(s) - s.turn, ...CRISES[r.plan[i]] } : null; };
 
 // 우리 성을 노리는 무리 하나: 성에서 5~10칸 떨어진 땅에서 일어남
 function raid(s, grid, rng, near, troops, o) {
@@ -317,11 +344,11 @@ function startCrisis(s, grid, id) {
     text = `${n?.name || '적'}이(가) 천하를 걸고 총공격합니다!${u ? ` 선봉대 ${fmtTroops(u.troops)}이 ${at.name}(으)로 옵니다.` : ''} ${runEnd(s)}순이 끝날 때 성 ${r.goal}곳을 지키면 승리입니다.`;
   }
   r.cur = cur; r.cm = C.m || null; r.ci += 1; (r.at ||= []).push([s.turn, id]);
-  tell(s, `${C.icon} 고비 ${r.ci}${r.unify ? '' : '/4'}: ${C.name}`, text, spot);
+  tell(s, `${C.icon} 고비 ${r.ci}${r.unify ? '' : `/${r.plan.length}`}: ${C.name}`, text, spot);
 }
 
 // 결전 앞당기기: 목표를 이미 채웠으면 마지막 고비를 지금 불러 여덟 순 만에 판을 끝냄 (남은 순을 기다리기만 하지 않게). 일찍 부를수록 점수가 많음
-export const earlyOk = (s) => { const r = s.rogue; return !!r && !r.unify && !s.over && r.ci < r.plan.length && s.turn >= 12 && s.turn < CRISIS_AT[3] - 1 && !(r.cur && !r.cur.calm) && cityN(s) >= r.goal; };
+export const earlyOk = (s) => { const r = s.rogue; return !!r && !r.unify && !s.over && r.ci < r.plan.length && s.turn >= 12 && s.turn < r.plan.length * everyOf(s) - 1 && !(r.cur && !r.cur.calm) && cityN(s) >= r.goal; };
 export const earlyBonus = (end) => Math.max(0, RUN - end) * 25;
 export function callLast(s, grid) {
   if (!earlyOk(s)) return { ok: false, msg: '목표를 채우고 치르는 고비가 없을 때 부를 수 있습니다.' };
@@ -371,7 +398,7 @@ export function rogueTurn(s, grid) {
   refresh(s);
   // 고비의 순이 다 참
   if (r.cur && s.turn >= r.cur.until) { const C = CRISES[r.cur.id]; log(s, `✅ 고비 「${C.name}」을(를) 넘겼습니다.${endCrisis(s)}`, 'info', [pid]); }
-  if (r.ci < r.plan.length && s.turn === (r.ci + 1) * 10) {
+  if (r.ci < r.plan.length && s.turn === (r.ci + 1) * everyOf(s)) {
     if (s.final) r.ci += 1; // 천하 결전 중에는 고비가 겹치지 않음
     else if (r.skip?.includes(r.ci)) { const C = CRISES[r.plan[r.ci]]; r.ci += 1; r.clear += 1; tell(s, `🗓️ 고비 「${C.name}」을(를) 피해 감`, '치첸이트사의 달력이 일러 준 날에 미리 대비해, 아무 일 없이 지나갔습니다.', { site: 'chichen' }, 'info'); }
     else startCrisis(s, grid, r.plan[r.ci]);

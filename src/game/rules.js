@@ -49,10 +49,15 @@ export const DIFFICULTY = {
   easy: { name: '쉬움', tax: -0.15, troops: 0.85, me: { tax: 0.2, aid: 5000, troops: 1.5, grace: 18 } },
   normal: { name: '보통', tax: 0, troops: 1 },
   hard: { name: '어려움', tax: 0.2, troops: 1.2 },
-  // 난세 도전 1~5단계 (1·2단계는 컴퓨터가 쉬움처럼 생각함)
-  r1: { name: '난세 1', tax: -0.2, troops: 0.78 },
-  r2: { name: '난세 2', tax: -0.1, troops: 0.86 },
-  r3: { name: '난세 3', tax: -0.15, troops: 0.85 },
-  r4: { name: '난세 4', tax: -0.04, troops: 0.95 },
-  r5: { name: '난세 5', tax: 0.1, troops: 1.1 },
+  // 난세 도전 1~10단계 (1·2단계는 컴퓨터가 쉬움처럼 생각함)
+  r1: { name: '난세 1', tax: 0, troops: 1 },
+  r2: { name: '난세 2', tax: 0.1, troops: 1.1 },
+  r3: { name: '난세 3', tax: 0.25, troops: 1.25 },
+  r4: { name: '난세 4', tax: 0.3, troops: 1.3 },
+  r5: { name: '난세 5', tax: 0.3, troops: 1.3 },
+  r6: { name: '난세 6', tax: 0.35, troops: 1.35 },
+  r7: { name: '난세 7', tax: 0.35, troops: 1.35 },
+  r8: { name: '난세 8', tax: 0.35, troops: 1.35 },
+  r9: { name: '난세 9', tax: 0.4, troops: 1.4 },
+  r10: { name: '난세 10', tax: 0.45, troops: 1.45 },
 };

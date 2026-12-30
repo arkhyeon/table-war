@@ -2,7 +2,7 @@ import { document, window, createPortal } from '../gl/host.js';
 import { useEffect } from 'react';
 import { uiSfx } from '../audio.js';
 
-// 성 작업 창(출진·징병·병력 받기·내정·시설·야전 시설): 패널 밖(문서 맨 위)에 띄움 — 폰에선 아래에서 올라오는 창
+// 성 작업 창(출진·병력 채우기·내정·시설): 패널 밖(문서 맨 위)에 띄움 — 폰에선 아래에서 올라오는 창
 // foot: 내용을 밀어도 늘 아래에 남는 줄 (출진 단추처럼 꼭 보여야 하는 것)
 export default function CModal({ open, title, onClose, children, foot = null }) {
   useEffect(() => {

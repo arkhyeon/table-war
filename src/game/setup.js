@@ -310,7 +310,7 @@ export function createGame(world, scn, seed, playerId, opts = {}, appearHistory 
     return seen.size < world.landCount * 0.15;
   })();
   s.stats = { startRank: pw.filter((v) => v > pw[playerId]).length, startCount: pw.length, startIsland: isl };
-  s.opts = { revealMap: true, revealTroops: false, rememberExplored: true, showBattles: true, ...opts };
+  s.opts = { revealMap: true, revealTroops: false, rememberExplored: true, ...opts };
   delete s.opts.names;
   if (opts.spectator) s.spectator = true;
   s.weather = rollWeather(world, 1, hashString(String(seed)) & 0xffff);

@@ -23,10 +23,11 @@ import { EXTRA, FREE_NAMES, RULERS, homesOf, fitsNation } from './hex14roster.js
 import { log, districtTiles, landShare, enemy } from './hex14.js';
 import { hasPolicy, policyKeep } from './hex14policy.js';
 import { bl, topOf, foodMake, marketGold } from './hex14build.js';
-import { initPeople, peopleTurn } from './hex14people.js';
 import { makeVassal, vassalTurn, answerLord } from './hex14vassal.js';
 import { shut } from './hex14final.js';
-import { escape } from './hex14band.js';
+import { jailTurn, freed, TRIES } from './hex14fate.js';
+import { hire } from './hex14hire.js';
+import { runEnd } from './hex14rogue.js';
 
 export const ROLES = { farm: '농업', trade: '상업', draft: '징병' };
 const FOOD_PER = 0.03; // 병사 1명이 한 순(10일)에 먹는 병량 (예전 0.02의 1.5배 — 0.02였을 땐 병량이 늘 170순 치씩 남았음)
@@ -94,7 +95,6 @@ export function initGov(s, rng) {
     addFree(s, d, rng.pick(cities), `f0_${i}`, rng);
   }
   for (const c of s.castles) if (c.owner !== null) autoJobs(s, c);
-  initPeople(s, rng);
 }
 
 // 「역사 능력치 사용」을 껐을 때: 이 모드가 더하는 장수도 능력치를 무작위로 (나라마다 총합은 공평하게)
@@ -283,16 +283,6 @@ export function answerInbox(s, i, yes) {
   const p = s.inbox[i];
   if (!p) return;
   s.inbox.splice(i, 1);
-  if (p.type === 'ransom') {
-    const g = s.generals[p.gid], me = s.nations[s.playerId];
-    if (!yes || !g || g.status !== 'prisoner') { addRel(s, p.from, s.playerId, -3); return; }
-    if (me.gold < p.price) { log(s, `금이 모자라 ${g.name}의 몸값 ${fmtGold(p.price)}을(를) 낼 수 없습니다.`, 'bad', [s.playerId]); return; }
-    me.gold -= p.price; s.nations[p.from].gold += p.price;
-    const home = s.castles.find((c) => c.owner === s.playerId);
-    Object.assign(g, { status: 'active', castle: home?.id ?? null, held: 0, captor: null });
-    log(s, `💰 몸값 금 ${fmtGold(p.price)}을(를) 내고 ${g.name}을(를) 데려왔습니다.`, 'diplo', [s.playerId, p.from]);
-    return;
-  }
   if (p.type.startsWith('lord_')) { answerLord(s, p, yes); return; }
   if (!yes) { addRel(s, p.from, s.playerId, p.type === 'vassal_demand' ? -10 : -5); return; }
   if (p.type === 'vassal_offer') makeVassal(s, s.playerId, p.from);
@@ -314,6 +304,16 @@ export function trade(s, nid, kind, amt) {
   return { ok: true, msg: `금 +${fmtGold(Math.round(amt * MARKET.sell))} (병량 -${fmtTroops(amt)})` };
 }
 
+// 병량은 저절로 (내 나라): 다음 순에 먹을 것이 모자라면 그만큼 금으로 사고, 다 못 먹을 만큼 쌓이면 팖. 컴퓨터는 제 형편대로 사고팖(aiTurn)
+export const foodEat = (s, nid) => Math.max(0, foodUse(s, nid) - foodIn(s, nid)); // 둔전 몫을 뺀, 순마다 줄어드는 병량
+export const feedCost = (s, nid) => (isHarvest(s) ? 0 : Math.ceil(Math.max(0, foodEat(s, nid) * 2 - s.nations[nid].food) / MARKET.buy)); // 이번 순이 끝날 때 병량을 사는 데 나갈 금
+function feed(s, n) {
+  const eat = foodEat(s, n.id), pay = Math.min(n.gold, Math.ceil(Math.max(0, eat - n.food) / MARKET.buy));
+  if (pay > 0) { n.gold -= pay; n.food += Math.round(pay * MARKET.buy); if (n.fed !== s.turn - 1) log(s, `🍚 모아 둔 병량이 다 떨어져, 이제 순마다 금으로 사서 먹입니다 (이번 순 금 ${fmtGold(pay)}).`, 'info', [n.id]); n.fed = s.turn; return; }
+  const left = s.rogue ? Math.max(1, runEnd(s) + 1 - s.turn) : 999, wait = (((HARVEST_MONTH * 3 - (s.turn - 1)) % 36) + 36) % 36, keep = eat * Math.min(left, wait + 36) * 1.5 + 40000;
+  if (n.food > keep + 10000) { const x = Math.round((n.food - keep) / 1000) * 1000; n.food -= x; n.gold += Math.round(x * MARKET.sell); log(s, `🌾 남아도는 병량 ${fmtTroops(x)}을(를) 팔아 금 ${fmtGold(Math.round(x * MARKET.sell))}을 벌었습니다.`, 'info', [n.id]); }
+}
+
 // ── 인재 ──
 // 군주였던 사람은 남의 신하가 되지 않음
 export const isRuler = (g) => !!(g.ruler || g.exRuler);
@@ -322,7 +322,7 @@ export function recruitChance(s, g, nid, cityId) {
   const pol = Math.max(0, ...Object.values(s.generals).filter((x) => x.nation === nid && x.status === 'active' && (cityId === undefined || x.castle === cityId)).map((x) => x.pol));
   if (s.nations[g.nation]?.outlaw || g.boss) return 0; // 도적 두목은 등용 불가
   const jin = nationT(s, nid, '인덕');
-  if (g.status === 'prisoner') return rm(s, nid, 'pris') + Math.max(0.05, Math.min(0.35 + jin, 0.08 + jin + (pol - 50) / 250 + (!s.nations[g.nation]?.alive ? 0.08 : 0)));
+  if (g.status === 'prisoner') return rm(s, nid, 'pris') + Math.max(0.08, Math.min(0.42 + jin, 0.14 + jin + (pol - 50) / 220 + (!s.nations[g.nation]?.alive ? 0.1 : 0))); // 세 번까지만 권하므로(hex14fate.js) 한 번에 셋 중 하나꼴
   return Math.max(0.1, Math.min(0.9, 0.3 + jin + rm(s, nid, 'free') + (pol - 50) / 100 + (hasPolicy(s, nid, 'talent') ? 0.15 : 0)));
 }
 
@@ -334,11 +334,14 @@ export function recruit(s, gid, nid, rng = Math.random) {
   const city = g.status === 'free' ? s.castles[g.castle] : s.castles[g.heldAt]?.owner === nid ? s.castles[g.heldAt] : s.castles.find((c) => c.owner === nid); // 포로는 갇힌 성(잡힌 곳 가까운 성)에서 일함
   if (!city || (g.status === 'free' && city.owner !== nid)) return { ok: false, msg: '내 도시에 있는 재야만 등용할 수 있습니다.' };
   g.tried = s.turn;
-  if (rng() >= recruitChance(s, g, nid, g.status === 'free' ? city.id : undefined)) return { ok: true, msg: `${g.name}이(가) 거절했습니다.` };
+  if (rng() >= recruitChance(s, g, nid, g.status === 'free' ? city.id : undefined)) { // 포로는 세 번 거절하면 처형 (hex14fate.js)
+    if (g.status === 'prisoner') g.no = (g.no || 0) + 1;
+    return { ok: true, msg: g.status === 'prisoner' ? `${g.name}이(가) 거절했습니다 (${g.no}/${TRIES}번).` : `${g.name}이(가) 거절했습니다.` };
+  }
   const at = city;
   if (g.status === 'prisoner' && s.nations[g.nation]?.alive) addRel(s, nid, g.nation, -5);
   if (g.status === 'prisoner') at.troops += rm(s, nid, 'bring'); // 카드 「항장 우대」
-  Object.assign(g, { nation: nid, status: 'active', castle: at.id, held: 0, captor: null });
+  Object.assign(g, { nation: nid, status: 'active', castle: at.id, held: 0, no: 0, captor: null, heldAt: null });
   log(s, `⭐ ${g.name}(무${g.war}/통${g.lead}/지${g.intel}/정${g.pol})이(가) ${s.nations[nid].name}에 들어왔습니다.`, 'info', [nid]);
   return { ok: true, msg: `${g.name} 등용 성공!` };
 }
@@ -354,42 +357,6 @@ function autoRecruit(s) {
   }
 }
 
-// ── 몸값 흥정: 포로의 가치(능력치 합, 군주는 3배)보다 싸게 부를수록 잘 받아 줌. 돈이 모자라면 못 냄 ──
-export const ransomValue = (g) => Math.round(((g.war + g.lead + g.intel + g.pol) * 150 * (isRuler(g) ? 3 : 1)) / 1000) * 1000;
-export function ransomChance(s, g, price) {
-  const payer = s.nations[g.nation];
-  if (!payer?.alive || price > payer.gold) return 0;
-  const r = price / Math.max(1, ransomValue(g));
-  return Math.max(0.03, Math.min(0.95, 1.2 - r * 0.7));
-}
-// 내가(또는 by가) 잡은 포로를 돌려주는 대가로 몸값을 부름
-export function offerRansom(s, by, gid, price, rng = Math.random) {
-  const g = s.generals[gid];
-  if (!g || g.status !== 'prisoner' || g.captor !== by) return { ok: false, msg: '내 포로가 아닙니다.' };
-  if (g.ransomAsked === s.turn) return { ok: false, msg: '이번 순에 이미 몸값을 불렀습니다.' };
-  const payer = s.nations[g.nation];
-  if (!payer?.alive) return { ok: false, msg: '돌려보낼 나라가 없습니다.' };
-  g.ransomAsked = s.turn;
-  if (rng() < ransomChance(s, g, price)) {
-    payer.gold -= price; s.nations[by].gold += price;
-    const home = s.castles.find((c) => c.owner === g.nation);
-    Object.assign(g, { status: 'active', castle: home?.id ?? null, held: 0, captor: null });
-    log(s, `💰 ${payer.name}이(가) 금 ${fmtGold(price)}을(를) 내고 ${g.name}을(를) 데려갔습니다.`, 'diplo', [by, g.nation]);
-    return { ok: true, msg: `몸값 금 ${fmtGold(price)}을(를) 받고 ${g.name}을(를) 돌려보냈습니다.` };
-  }
-  addRel(s, by, g.nation, -3);
-  return { ok: true, msg: `${payer.name}이(가) 금 ${fmtGold(price)}은(는) 너무 비싸다며 거절했습니다.` };
-}
-// 컴퓨터가 잡은 플레이어 장수: 가끔 몸값을 요구하는 사신 (가치의 0.8~1.2배)
-function ransomDemands(s, rng) {
-  const me = s.spectator ? null : s.playerId;
-  if (me === null || s.inbox.length || s.turn - (s.envoyAt ?? -99) < 3) return;
-  const g = Object.values(s.generals).find((x) => x.status === 'prisoner' && x.nation === me && x.captor !== me && x.captor !== null && s.nations[x.captor]?.alive && (x.held || 0) >= 1 && rng() < 0.35);
-  if (!g) return;
-  const price = Math.round((ransomValue(g) * (0.8 + rng() * 0.4)) / 1000) * 1000;
-  s.inbox.push({ from: g.captor, type: 'ransom', gid: g.id, price });
-  s.envoyAt = s.turn;
-}
 export function release(s, gid, by = s.playerId) {
   const g = s.generals[gid];
   const home = s.nations[g.nation]?.alive ? s.castles.find((c) => c.owner === g.nation) : null;
@@ -401,7 +368,7 @@ export function release(s, gid, by = s.playerId) {
     if (s.nations[by]) s.nations[by].gold += pay;
     extra = pay > 0 ? ` 몸값 금 ${fmtGold(pay)}을(를) 받았습니다.` : '';
   }
-  if (home) { Object.assign(g, { status: 'active', castle: home.id, held: 0, captor: null }); addRel(s, by, g.nation, 8); }
+  if (home) { freed(g, home); addRel(s, by, g.nation, 8); }
   else if (isRuler(g)) { Object.assign(g, { status: 'gone', castle: null, captor: null }); return { ok: true, msg: `${g.name}은(는) 풀려나 은거했습니다.` }; }
   else Object.assign(g, { status: 'free', nation: null, castle: s.castles.find((c) => c.owner === by && c.kind !== 'pass')?.id ?? s.castles.find((c) => c.kind !== 'pass').id, captor: null });
   return { ok: true, msg: `${g.name}을(를) 풀어 주었습니다.${extra}` };
@@ -409,7 +376,7 @@ export function release(s, gid, by = s.playerId) {
 
 export function execute(s, gid) {
   const g = s.generals[gid];
-  g.status = 'gone';
+  g.status = 'gone'; g.cut = 1;
   if (s.nations[g.nation]?.alive) addRel(s, s.playerId, g.nation, -25);
   log(s, `🗡️ ${g.name}이(가) 처단되었습니다.`, 'info', [s.playerId]);
   return { ok: true, msg: `${g.name} 처단` };
@@ -492,6 +459,7 @@ export function govTurn(s, grid) {
     n.food = Math.round(n.food + food - foodUse(s, n.id));
     if (harvest && n.id === s.playerId) log(s, `🌾 가을 수확! 병량 +${fmtTroops(food)}`, 'info', [n.id]);
     if (n.gold < 0) n.gold = 0;
+    if (n.id === s.playerId && !s.spectator) feed(s, n);
     {
       const capG = 100000 + s.castles.filter((c) => c.owner === n.id && c.kind !== 'pass').length * 10000;
       if (n.gold > capG) { const loss = Math.round((n.gold - capG) * 0.05); n.gold -= loss; if (n.id === s.playerId && loss >= 5000 && s.turn % 6 === 0) log(s, `💸 국고가 넘쳐(${fmtGold(capG)} 넘음) 금 ${fmtGold(loss)}이 새어 나갔습니다. 징병·용병·시설에 쓰세요.`, 'info', [n.id]); }
@@ -505,10 +473,8 @@ export function govTurn(s, grid) {
     }
   }
   spreadLand(s, grid);
-  peopleTurn(s);
   autoRecruit(s);
   diplomacyTurn(s, rng, grid);
-  ransomDemands(s, rng);
   vassalTurn(s, grid, rng);
   people(s, rng);
 }
@@ -549,8 +515,8 @@ function spreadLand(s, grid) {
       back -= 1;
     }
   }
-  // 외딴 한 칸(둘레에 제 땅도, 제 부대·시설·성도 없음)은 둘러싼 나라 땅이 됨 — 국경선에 싸여 구슬처럼 보이지 않게
-  const hold = new Set([...s.castles, ...(s.forts || [])].map((x) => x.tile));
+  // 외딴 한 칸(둘레에 제 땅도, 제 부대·성도 없음)은 둘러싼 나라 땅이 됨 — 국경선에 싸여 구슬처럼 보이지 않게
+  const hold = new Set(s.castles.map((x) => x.tile));
   for (let t = 0; t < grid.N; t++) {
     const o = s.owner[t]; if (o < 0 || hold.has(t) || by(t, o) || grid.nb[t].some((x) => s.owner[x] === o)) continue;
     const n = {}; let m = -1; for (const x of grid.nb[t]) { const q = s.owner[x]; if (q >= 0) { n[q] = (n[q] || 0) + 1; if (n[q] > (n[m] || 2)) m = q; } }
@@ -559,12 +525,11 @@ function spreadLand(s, grid) {
   fadeTrails(s, grid, dt);
 }
 // 주인 없는 성 둘레에 부대가 지나가며 칠한 땅: 순이 바뀌면 걷힘 (지나간 자국이 지도에 줄줄이 남지 않게).
-// 다만 그 나라 부대·시설이 딛고 있으면, 제 땅에서 거기까지 이어지는 가장 짧은 한 줄(보급로)은 남김
+// 다만 그 나라 부대가 딛고 있으면, 제 땅에서 거기까지 이어지는 가장 짧은 한 줄(보급로)은 남김
 export function fadeTrails(s, grid, dt = districtTiles(s)) {
   const free = new Uint8Array(grid.N), seen = new Uint8Array(grid.N), at = {};
   for (const c of s.castles) if (c.owner === null) for (const t of dt[c.id] || []) free[t] = 1;
   for (const u of s.units) (at[u.nation] ||= []).push(u.tile, ...(u.scout ? [] : u.path.slice(0, 2)));
-  for (const f of s.forts || []) if (!f.left) (at[f.owner] ||= []).push(f.tile);
   for (let i = 0; i < grid.N; i++) {
     const o = s.owner[i]; if (!free[i] || o < 0 || seen[i]) continue;
     const comp = [i], S = new Set(comp); seen[i] = 1; // 이어진 한 덩어리
@@ -642,7 +607,7 @@ function people(s, rng) {
   const cities = s.castles.filter((c) => c.kind !== 'pass');
   // 인재 우대를 펼친 나라에는 소문을 듣고 재야가 찾아옴
   const seek = s.nations.filter((n) => n.alive && !n.horde && hasPolicy(s, n.id, 'talent') && rng() < 0.12).map((n) => cities.filter((c) => c.owner === n.id)).filter((l) => l.length);
-  for (const near of [...(rng() < 0.25 ? [cities] : []), ...seek]) {
+  for (const near of [...(rng() < 0.35 ? [cities] : []), ...seek]) {
     const pool = [...new Set(s.nations.flatMap((n) => n.pools || []))].flatMap((k) => [...(POOLS[k] || []), ...(EXTRA[k] || [])]).concat(POOLS.tk_free || [], EXTRA.tk_free || []).filter((x) => !used.has(x.name) && !homesOf(s, x.name).length);
     if (pool.length) {
       const c = rng.pick(near), who = rng.pick(pool); used.add(who.name);
@@ -655,25 +620,12 @@ function people(s, rng) {
     const mine = cities.filter((c) => c.owner === n.id);
     const gens = Object.values(s.generals).filter((g) => g.nation === n.id && g.status === 'active');
     if (ai) for (const g of Object.values(s.generals)) if (g.status === 'free' && s.castles[g.castle]?.owner === n.id && rng() < 0.4) recruit(s, g.id, n.id, rng);
-    // 장수가 너무 모자라면 지방 무관이 나섬
-    if (gens.length < Math.ceil(mine.length / 3) + 1 && rng() < 0.3 && mine.length) {
-      const at = rng.pick(mine), id = `h${s.turn}_${n.id}_${Math.floor(rng() * 1e6)}`;
-      s.generals[id] = { id, pool: n.pools?.[0], name: `${at.name} 교위`, war: rng.int(45, 70), lead: rng.int(45, 70), intel: rng.int(35, 65), pol: rng.int(35, 65), traits: [], nation: n.id, castle: at.id, unit: null, status: 'active' };
-      if (!ai) log(s, `⭐ ${at.name} 교위가 벼슬길에 나섰습니다.`, 'info', [n.id]);
+    // 새 인재: 나라 크기에 견줘 장수가 모자라면 이름 있는 사람이 벼슬길에 나섬 (처형·부상이 이어져도 장수가 마르지 않게). 많이 모자랄수록 자주
+    const want = s.rogue?.band && !ai ? Math.ceil(mine.length / 3) + 1 : Math.ceil(mine.length * 0.9) + 2, lack = want - gens.length; if (!mine.length || lack <= 0 || n.outlaw) continue; // 난세는 내 장수단이 주인공이라 조금만
+    for (let k = 0; k < Math.min(3, Math.ceil(lack / 4)); k++) if ((!ai && !gens.length && !k) || rng() < Math.min(0.6, 0.15 + lack / want)) { // 내 장수가 하나도 안 남았으면 꼭 한 사람은 나섬
+      const g = hire(s, n.id, rng.pick(mine), rng, { lo: 52, span: 32, free: 0.5 });
+      if (!ai) log(s, `⭐ ${g.name}이(가) ${s.castles[g.castle].name}에서 벼슬길에 나섰습니다.`, 'info', [n.id]);
     }
   }
-  for (const g of Object.values(s.generals)) {
-    if (g.status !== 'prisoner') continue;
-    g.held = (g.held || 0) + 1;
-    const cap = s.nations[g.captor];
-    if (!cap?.alive) { release(s, g.id, g.captor); continue; }
-    if (g.captor === s.playerId && !s.spectator) continue; // 내 포로는 내가 처리
-    if (g.band) { escape(s, g); continue; } // 내 장수단은 남의 사람이 되지 않음
-    if (rng() < 0.3) { recruit(s, g.id, cap.id, () => 0); continue; }
-    if (g.held >= 6) {
-      const home = s.nations[g.nation]?.alive ? s.castles.find((c) => c.owner === g.nation) : null;
-      if (home) Object.assign(g, { status: 'active', castle: home.id, held: 0, captor: null });
-      else Object.assign(g, { status: 'free', nation: null, castle: rng.pick(cities).id, captor: null });
-    }
-  }
+  jailTurn(s, rng); // 포로: 달래기 · 몸값 · 처형 (hex14fate.js)
 }

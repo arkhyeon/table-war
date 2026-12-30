@@ -6,13 +6,21 @@ const NAMES = ['백운', '조휘', '서린', '곽진', '윤회', '장헌', '유�
 const MILT = ['맹장', '돌격', '기마', '공성', '무쌍', '신속', '천기', '보좌'], CIVT = ['책략', '화공', '의술', '수성', '매복', '정치', '인덕', '건축'];
 const any = (rng, L) => L[Math.floor(rng() * L.length)];
 
+// 긴 판에서 이름이 바닥나면 지어냄: 중국·삼국지는 성 + 이름, 그 밖은 그 문화권 이름을 물려받은 「○○ 2세」
+const SUR = [...'장왕이조유진손서마주곽하황고임정양허두위방채풍석노전오강반심등엄공범송'], GIV = [...'경상평무혁준규환청담의순흠호량탁회익융현응충개백건찬온각봉제렴습예'];
+function made(rng, used, pool) {
+  if (!pool || /^(tk|china)/.test(pool)) for (let i = 0; i < 60; i++) { const n = any(rng, SUR) + any(rng, GIV); if (!used.has(n)) return n; }
+  const L = POOLS[pool]?.length ? POOLS[pool] : POOLS.china; for (let k = 2; k < 12; k++) for (let i = 0; i < 6; i++) { const n = `${any(rng, L).name} ${k}세`; if (!used.has(n)) return n; }
+  return '무명객';
+}
+
 // 이름: 그 나라 문화권에서 아직 안 나온 사람 → 이 판에 있는 다른 문화권 → 지어낸 이름
 export function freshName(s, nid, rng) {
   const used = new Set(Object.values(s.generals).map((g) => g.name)), of = (ks) => ks.flatMap((k) => [...(POOLS[k] || []), ...(EXTRA[k] || [])]).filter((d) => !used.has(d.name) && fitsNation(s, d.name, nid));
   const own = s.nations[nid].pools || [], tk = own.some((k) => k.startsWith('tk'));
   const L = [own, tk ? ['tk_free'] : [], [...new Set(s.nations.flatMap((n) => n.pools || []))]].map(of).find((l) => l.length);
   if (L) { const d = any(rng, L); return { name: d.name, pool: d.pool }; }
-  const N = NAMES.filter((x) => !used.has(x)); return { name: N.length ? any(rng, N) : '무명객', pool: own[0] };
+  const N = NAMES.filter((x) => !used.has(x)); return { name: N.length ? any(rng, N) : made(rng, used, own[0]), pool: own[0] };
 }
 
 // 장수 한 명이 c 성으로 옴. mil: 무장이면 true·문관이면 false. lo~lo+span: 잘하는 능력치. 재야에 있던 이가 오기도 함

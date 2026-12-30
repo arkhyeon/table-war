@@ -4,7 +4,8 @@ import { fmtTroops, fmtGold } from './format.js';
 import { t14 } from './hex14traits.js';
 import { rm } from './hex14mod.js';
 import { T } from './rules.js';
-import { log, gensOf, enemy, districtTiles } from './hex14.js';
+import { log, gensOf, enemy, districtTiles, DAYS } from './hex14.js';
+import { HURT, jail, wound } from './hex14fate.js';
 import { makePact, powerOf } from './hex14gov.js';
 
 // ── 계절·날씨: 턴(10일)마다 정함 ──
@@ -215,62 +216,73 @@ export function siegePlot(s, u, rng, grid, c) {
 }
 const wetRiver = (s, grid, t) => groundAt(s, grid, t).wet >= 0.3 && (grid.river[t] || grid.nb[t].some((j) => grid.river[j]));
 
-// ── 일기토: 무력 75 이상 대장끼리 붙으면 가끔 ──
+// ── 일기토: 무력 75 이상 대장끼리 붙으면 가끔. 내 장수가 걸리면 싸울지 먼저 물음 (승낙 · 거절) ──
+export const REFUSE = [-12, 6]; // 거절하면: 우리 사기 · 적 사기. 지는 것(사기 −30 · 병사 8%)보다 가벼워서, 무력이 열쯤 낮으면 거절이 나음
+const duelPow = (s, g, nid) => g.war + t14([g], '맹장') * 60 + t14([g], '무쌍') + rm(s, nid, 'duel'); // 무력 + 특성(맹장·무쌍) + 카드 「패왕」
+// 다섯 합까지: 무력 + 운으로 체력을 깎음. 차이 10이면 아래쪽이 여덟 번에 한 번, 20이면 스무 번에 한 번쯤 이김
+function duelRounds(pa, pb, rng) {
+  let ha = 100, hb = 100; const rounds = [];
+  for (let r = 0; r < 5 && ha > 0 && hb > 0; r++) {
+    const da = Math.round(Math.max(4, (pa - pb) * 0.16 + 14 + rng() * 28)), db = Math.round(Math.max(4, (pb - pa) * 0.16 + 14 + rng() * 28));
+    hb = Math.max(0, hb - da); ha = Math.max(0, ha - db); rounds.push([ha, hb]);
+  }
+  return rounds;
+}
 export function maybeDuel(s, u, t, rng) {
   if (s.duelDone?.[`${u.id}-${t.id}`] || s.duelDone?.[`${t.id}-${u.id}`]) return null;
-  const a = gensOf(s, u.gens).sort((x, y) => y.war - x.war)[0], b = gensOf(s, t.gens).sort((x, y) => y.war - x.war)[0];
-  const da0 = rm(s, u.nation, 'duel'), db0 = rm(s, t.nation, 'duel'); // 카드 「만인지적」
-  if (!a || !b || a.war < 75 || b.war < 75 || rng() > (da0 || db0 ? 0.18 : 0.06)) return null;
-  s.duelDone = s.duelDone || {};
-  s.duelDone[`${u.id}-${t.id}`] = 1;
-  // 세 합: 무력 + 운으로 체력을 깎음
-  // 위력 = 무력 + 특성(맹장·무쌍)
-  const pw = (g) => g.war + t14([g], '맹장') * 60 + t14([g], '무쌍');
-  const pa = pw(a) + da0, pb = pw(b) + db0;
-  let ha = 100, hb = 100;
-  const rounds = [];
-  for (let r = 0; r < 5 && ha > 0 && hb > 0; r++) {
-    // 무력 차이는 반영하되 운도 커서 아래 무력도 이길 수 있음 (차이 10이면 약 30%, 20이면 약 13%)
-    const da = Math.round(Math.max(4, (pa - pb) * 0.16 + 14 + rng() * 28));
-    const db = Math.round(Math.max(4, (pb - pa) * 0.16 + 14 + rng() * 28));
-    hb = Math.max(0, hb - da);
-    ha = Math.max(0, ha - db);
-    rounds.push([ha, hb]);
-  }
-  // 둘 다 쓰러지면(체력 0 대 0) 무승부: 둘 다 물러나고 양쪽 사기만 조금 꺾임
+  const top = (x) => gensOf(s, x.gens).sort((p, q) => q.war - p.war)[0], a = top(u), b = top(t);
+  if (!a || !b || a.war < 75 || b.war < 75 || rng() > (rm(s, u.nation, 'duel') || rm(s, t.nation, 'duel') ? 0.18 : 0.06)) return null;
+  const ask = !s.spectator && !s.tutGame && (u.nation === s.playerId || t.nation === s.playerId); if (ask && (s.duelAsk || s.day >= DAYS)) return null; // 한 번에 하나씩, 순의 마지막 날에는 묻지 않음 (다음 순에 다시 만남)
+  (s.duelDone ||= {})[`${u.id}-${t.id}`] = 1;
+  if (ask) { s.duelAsk = { u: u.id, t: t.id, a: a.id, b: b.id, tile: t.tile }; return null; }
+  return duel(s, u, t, a, b, rng);
+}
+function duel(s, u, t, a, b, rng) {
+  const rounds = duelRounds(duelPow(s, a, u.nation), duelPow(s, b, t.nation), rng), [ha, hb] = rounds[rounds.length - 1], base = { a: a.name, b: b.name, an: u.nation, bn: t.nation, rounds, tile: t.tile };
+  s.duels ||= [];
+  // 둘 다 쓰러지면 무승부: 둘 다 물러나고 양쪽 사기만 조금 꺾임
   if (ha <= 0 && hb <= 0) {
     u.morale -= 10; t.morale -= 10;
-    const d = { a: a.name, b: b.name, an: u.nation, bn: t.nation, rounds, winner: null, fate: ' 둘 다 말에서 떨어져 무승부!', tile: t.tile };
-    s.duels = s.duels || []; s.duels.push(d);
+    const d = { ...base, winner: null, fate: ' 둘 다 말에서 떨어져 무승부!' }; s.duels.push(d);
     log(s, `⚔️ 일기토! ${a.name} 대 ${b.name} — 둘 다 쓰러져 무승부.`, 'battle', [u.nation, t.nation]);
     return d;
   }
-  const winA = ha === hb ? pa >= pb : ha > hb;
-  const [W, Lo, wu, lu] = winA ? [a, b, u, t] : [b, a, t, u];
+  const winA = ha === hb ? duelPow(s, a, u.nation) >= duelPow(s, b, t.nation) : ha > hb, [W, Lo, wu, lu] = winA ? [a, b, u, t] : [b, a, t, u];
   // 이긴 쪽: 사기 크게 오르고 진 쪽 병사가 겁먹고 흩어짐, 이긴 장수는 무력이 자라기도 함
-  lu.morale -= 30;
-  wu.morale = Math.min(100, wu.morale + 20);
-  const flee = Math.round(lu.troops * ((winA ? da0 : db0) ? 0.25 : 0.08));
-  lu.troops -= flee;
-  const big = Math.abs(ha - hb) > 45;
+  lu.morale -= 30; wu.morale = Math.min(100, wu.morale + 20);
+  const flee = Math.round(lu.troops * (rm(s, wu.nation, 'duel') ? 0.25 : 0.08)); lu.troops -= flee;
   let fate = ` ${Lo.name}의 병사 ${flee.toLocaleString()}명이 달아났습니다.`;
   if (W.war < 100 && rng() < 0.3) { W.war += 1; fate += ` ${W.name} 무력 +1!`; }
-  if (s.nations[Lo.nation]?.outlaw && big && rng() < 0.25) {
-    // 도적 두목은 사로잡지 않고 베어 버림
-    Lo.status = 'gone'; Lo.unit = null; lu.gens = lu.gens.filter((id) => id !== Lo.id); if (!lu.gens.length) lu.morale = 0;
-    fate += ` ${Lo.name}이(가) 목이 베였습니다!`;
-  } else if (big && rng() < 0.25 && !t14([Lo], '무쌍') && !s.nations[W.nation]?.outlaw) {
-    // 크게 지면 사로잡힘
-    Lo.status = 'prisoner'; Lo.captor = W.nation; Lo.castle = null; Lo.unit = null; Lo.capTile = wu.tile; Lo.heldAt = null;
-    lu.gens = lu.gens.filter((id) => id !== Lo.id);
-    if (!lu.gens.length) lu.morale = 0;
-    fate += ` ${Lo.name}이(가) 사로잡혔습니다!`;
+  // 진 장수: 크게 지면 넷에 한 번 사로잡히고 넷에 한 번 크게 다침, 아슬아슬하게 져도 가끔 다침 (「무쌍」과 고비의 적장은 말고). 도적 두목은 목이 베임
+  const big = Math.abs(ha - hb) > 45, x = rng(), off = () => { lu.gens = lu.gens.filter((id) => id !== Lo.id); Lo.unit = null; if (!lu.gens.length) lu.morale = 0; };
+  if (s.nations[Lo.nation]?.outlaw) { if (big && x < 0.25) { off(); Lo.status = 'gone'; fate += ` ${Lo.name}이(가) 목이 베였습니다!`; } }
+  else if (!t14([Lo], '무쌍') && !Lo.boss) {
+    if (big && x < 0.25 && !s.nations[W.nation]?.outlaw) { off(); jail(s, Lo, W.nation, { tile: wu.tile }); fate += ` ${Lo.name}이(가) 사로잡혔습니다!`; }
+    else if (x > 1 - (big ? HURT.duelBig : HURT.duel)) { off(); wound(s, Lo, `${W.name}의 창에 크게 다쳐`); fate += ` ${Lo.name}이(가) 크게 다쳤습니다!`; }
   }
-  const d = { a: a.name, b: b.name, an: u.nation, bn: t.nation, rounds, winner: W.name, fate, tile: t.tile };
-  s.duels = s.duels || [];
-  s.duels.push(d);
+  const d = { ...base, winner: W.name, fate }; s.duels.push(d);
   log(s, `⚔️ 일기토! ${a.name} 대 ${b.name} — ${W.name}의 승리.${fate}`, 'battle', [u.nation, t.nation]);
   return d;
+}
+// 묻는 중인 일기토: 두 부대와 장수 (그새 사라졌으면 null). me·foe는 내 쪽·적 쪽
+export function duelCase(s) {
+  const q = s.duelAsk, u = q && s.units.find((x) => x.id === q.u && !x.dead), t = q && s.units.find((x) => x.id === q.t && !x.dead), a = q && s.generals[q.a], b = q && s.generals[q.b];
+  if (!u || !t || a?.unit !== u.id || b?.unit !== t.id) return null;
+  const mine = u.nation === s.playerId; return { u, t, a, b, me: mine ? a : b, foe: mine ? b : a, mu: mine ? u : t, fu: mine ? t : u };
+}
+// 이길·비길·질 확률(%)과, 져서 장수를 잃을(사로잡히거나 크게 다칠) 확률(%)
+export function duelOdds(s) {
+  const q = duelCase(s); if (!q) return null; const pa = duelPow(s, q.me, q.mu.nation), pb = duelPow(s, q.foe, q.fu.nation), rng = makeRng(`odds:${s.seed}:${q.me.id}:${q.foe.id}`), N = 4000, safe = t14([q.me], '무쌍'), W = { win: 0, draw: 0, lose: 0, risk: 0 };
+  for (let i = 0; i < N; i++) { const L = duelRounds(pa, pb, rng), [x, y] = L[L.length - 1]; if (x <= 0 && y <= 0) W.draw += 1; else if (x === y ? pa >= pb : x > y) W.win += 1; else { W.lose += 1; if (!safe) W.risk += Math.abs(x - y) > 45 ? (s.nations[q.foe.nation]?.outlaw ? 0 : 0.25) + HURT.duelBig : HURT.duel; } }
+  const pc = (v) => Math.round((v / N) * 100), win = pc(W.win), lose = pc(W.lose); return { win, lose, draw: 100 - win - lose, risk: pc(W.risk) };
+}
+export const duelWise = (s) => { const o = duelOdds(s); return !!o && o.win - o.lose >= -25; }; // 알아서 정할 때: 거절의 벌보다 손해가 클 때만 거절
+export function answerDuel(s, yes = duelWise(s)) {
+  const q = duelCase(s); s.duelAsk = null; if (!q) return null;
+  if (yes) { const d = duel(s, q.u, q.t, q.a, q.b, makeRng(`duel:${s.seed}:${s.turn}:${s.day}:${q.u.id}:${q.t.id}`)); if (d.winner === q.me.name) { s.tally ||= {}; s.tally.duel = (s.tally.duel || 0) + 1; } return d; }
+  q.mu.morale = Math.max(0, q.mu.morale + REFUSE[0]); q.fu.morale = Math.min(100, q.fu.morale + REFUSE[1]);
+  log(s, `🛡️ ${q.me.name}이(가) ${q.foe.name}의 일기토를 받지 않았습니다. (우리 사기 ${REFUSE[0]} · 적 사기 +${REFUSE[1]})`, 'battle', [q.mu.nation, q.fu.nation]);
+  return { refused: true, me: q.me.name, foe: q.foe.name };
 }
 
 // ── 사건: 삼국지는 역사 사건, 그 밖은 무작위 사건 ──
@@ -320,12 +332,9 @@ const HISTORY = [
     id: 'yuanshao', at: (s) => turnAt(s, 202, 5),
     run(s, grid) {
       const g = findGen(s, '원소');
-      if (!g || g.status !== 'active') return false;
-      g.status = 'gone'; g.castle = null;
-      const heir = g.ruler && Object.values(s.generals).find((x) => x.nation === g.nation && x.status === 'active' && (x.name === '원상' || x.name === '원담'));
-      if (heir) { g.ruler = false; heir.ruler = true; }
+      if (!g || g.status !== 'active' || !g.ruler) return false;
       for (const u of s.units) if (u.nation === g.nation) u.morale = Math.max(0, u.morale - 15);
-      pushEvent(s, { title: '원소 병사', text: `관도의 패배 뒤 원소가 병으로 죽었습니다.${heir ? ` ${heir.name}이(가) 뒤를 이었으나 형제 사이가 벌어졌습니다.` : ''}`, faces: ['원소', heir?.name].filter(Boolean), nations: [g.nation] });
+      pushEvent(s, { title: '원소의 병환', text: '관도의 패배 뒤 원소가 병으로 자리에 누웠습니다. 아들들이 서로 뒤를 잇겠다고 다투어 군의 사기가 꺾였습니다.', faces: ['원소'], nations: [g.nation] });
       return true;
     },
   },
@@ -346,16 +355,14 @@ const HISTORY = [
     run(s, grid) {
       const lb = nationNamed(s, '유표'), cao = nationNamed(s, '조조');
       const g = findGen(s, '유표');
-      if (!lb || !g || g.status !== 'active') return false;
+      if (!lb || !g || g.status !== 'active' || !cao || g.nation !== lb.id || !g.ruler || (lb.id === s.playerId && !s.spectator) || powerOf(s, cao.id) <= powerOf(s, lb.id) * 2) return false;
+      // 유종이 조조에게 항복: 형주가 통째로 넘어감 (유표는 물러나 은거)
       g.status = 'gone'; g.castle = null;
-      if (cao && g.nation === lb.id && g.ruler && powerOf(s, cao.id) > powerOf(s, lb.id) * 2) {
-        // 유종이 조조에게 항복: 형주가 통째로 넘어감
-        for (const c of s.castles) if (c.owner === lb.id) { c.owner = cao.id; c.capital = false; for (const t of districtTiles(s)[c.id] || []) if (s.owner[t] === lb.id) s.owner[t] = cao.id; s.owner[c.tile] = cao.id; }
-        for (const x of Object.values(s.generals)) if (x.nation === lb.id && x.status === 'active') x.nation = cao.id;
-        for (const u of s.units) if (u.nation === lb.id) u.nation = cao.id;
-        lb.alive = false;
-        pushEvent(s, { title: '유종의 항복', text: '유표가 병으로 죽자 뒤를 이은 유종이 싸우지도 않고 형주를 조조에게 바쳤습니다.', faces: ['유표', '조조'], nations: [lb.id, cao.id] });
-      } else pushEvent(s, { title: '유표 병사', text: '형주목 유표가 병으로 세상을 떠났습니다.', faces: ['유표'], nations: [lb.id] });
+      for (const c of s.castles) if (c.owner === lb.id) { c.owner = cao.id; c.capital = false; for (const t of districtTiles(s)[c.id] || []) if (s.owner[t] === lb.id) s.owner[t] = cao.id; s.owner[c.tile] = cao.id; }
+      for (const x of Object.values(s.generals)) if (x.nation === lb.id && x.status === 'active') x.nation = cao.id;
+      for (const u of s.units) if (u.nation === lb.id) u.nation = cao.id;
+      lb.alive = false;
+      pushEvent(s, { title: '유종의 항복', text: '병석의 유표가 자리에서 물러나자, 뒤를 이은 유종이 싸우지도 않고 형주를 조조에게 바쳤습니다.', faces: ['유표', '조조'], nations: [lb.id, cao.id] });
       return true;
     },
   },

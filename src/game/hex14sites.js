@@ -57,8 +57,8 @@ export const siteKnown = (s, x) => !!x.by || !fogOn(s) || !!s.seen?.[x.tile]; //
 export function placeSites(s, grid) {
   const rng = makeRng(`sites:${s.seed}`), cap = home(s), K = grid.k || 1, d = new Int32Array(grid.N).fill(-1), q = [cap.tile]; d[cap.tile] = 0;
   for (let i = 0; i < q.length; i++) for (const j of grid.nb[q[i]]) if (d[j] < 0 && grid.passable(j)) { d[j] = d[q[i]] + 1; q.push(j); }
-  const row = (t) => Math.floor(t / grid.cols), off = (t) => Math.min(...s.castles.map((c) => grid.dist(c.tile, t))), forts = new Set((s.forts || []).map((f) => f.tile));
-  const land = rng.shuffle(q.filter((t) => row(t) > 2 && row(t) < grid.rows - 3 && (grid.wrap || (t % grid.cols > 2 && t % grid.cols < grid.cols - 3)) && !grid.river[t] && !forts.has(t) && grid.nb[t].length === 6 && off(t) >= 4));
+  const row = (t) => Math.floor(t / grid.cols), off = (t) => Math.min(...s.castles.map((c) => grid.dist(c.tile, t)));
+  const land = rng.shuffle(q.filter((t) => row(t) > 2 && row(t) < grid.rows - 3 && (grid.wrap || (t % grid.cols > 2 && t % grid.cols < grid.cols - 3)) && !grid.river[t] && grid.nb[t].length === 6 && off(t) >= 4));
   const out = [], left = new Set(Object.keys(SITES)), shore = (t) => grid.nb[t].some((j) => grid.water[j]), apart = (t, r) => out.every((x) => grid.dist(x.tile, t) >= r);
   const fit = (t, near) => { const L = rng.shuffle([...left].filter((k) => !near || !FAR.has(k))), sea = shore(t); return L.find((k) => SITES[k].sea && sea) || L.find((k) => !SITES[k].sea && SITES[k].on[0] === grid.terrain[t]) || L.find((k) => !SITES[k].sea && SITES[k].on.includes(grid.terrain[t])); };
   const put = (ok, r, near) => { for (const t of land) { if (!ok(d[t]) || !apart(t, r)) continue; const k = fit(t, near); if (k) { left.delete(k); out.push({ k, tile: t, by: 0 }); return true; } } return false; };
