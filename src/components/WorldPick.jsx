@@ -15,15 +15,15 @@ export default function WorldPick({ game, grid, id, onFly, onPick, onStart, onBa
   return (
     <>
       <div className="wp-top">
-        <div className="wp-head"><button onClick={onBack} aria-label="뒤로">←</button><span><b>시작할 성을 고르세요</b><small>{WORLD_DIFF[game.picking.diff]?.name} · 나라 {game.nations.filter((x) => x.alive && !x.horde).length}곳이 세계를 나눠 갖고 있어요</small></span></div>
-        <div className="wp-lands"><button className="wp-luck" onClick={lucky}>🎲 골라 줘</button>{LANDS.map(([nm, lon, lat]) => <button key={nm} onClick={() => onFly(lon, lat)}>{nm}</button>)}</div>
+        <div className="wp-head"><button onClick={onBack} aria-label="뒤로">←</button><span><b>거점 선택</b><small>{WORLD_DIFF[game.picking.diff]?.name} · 세력 {game.nations.filter((x) => x.alive && !x.horde).length}개</small></span></div>
+        <div className="wp-lands"><button className="wp-luck" onClick={lucky}>🎲 추천</button>{LANDS.map(([nm, lon, lat]) => <button key={nm} onClick={() => onFly(lon, lat)}>{nm}</button>)}</div>
       </div>
       <div className="wp-card">
-        {!c || !q ? <div className="wp-none"><b>지도를 밀고 벌려 둘러보다가 성을 누르세요</b><small>어느 나라의 성이든, 도읍이라도 괜찮아요. 고른 성이 내 도읍이 됩니다.</small></div> : (
+        {!c || !q ? <div className="wp-none"><b>성을 눌러 거점으로 선택하세요</b><small>다른 세력의 성이나 도읍도 선택할 수 있습니다. 선택한 성이 도읍이 됩니다.</small></div> : (
           <>
             <div className="wp-name"><b>{c.capital ? '♛ ' : ''}{c.name}</b>{c.port && <small>⚓ 항구</small>}<em style={{ background: HARDNESS[q.hard][1] }}>{HARDNESS[q.hard][0]}</em></div>
-            <div className="wp-own">{N ? <><span className="chip" style={{ background: N.color }} /><span><b>{N.name}의 {c.capital ? '도읍' : '성'}</b><small>{n > 1 ? '빼앗긴 나라는 남은 성으로 물러나 우리를 미워해요' : '하나뿐인 성이라 이 나라는 사라져요'}</small></span></> : <span><b>주인 없는 고을</b><small>누구의 미움도 사지 않아요</small></span>}</div>
-            <div className="wp-near">{q.foes.length ? q.foes.slice(0, 4).map((f) => { const x = game.nations[f.id]; return <span key={f.id}><span className="chip" style={{ background: x.color }} /><b>{x.name}</b><small>성 {cityN(game, f.id)} · {fmtTroops(powerOf(game, f.id))} · {f.d}칸</small></span>; }) : <span className="wide"><small>가까이에 아무 나라도 없는 외딴 땅이에요. 안전하지만 뻗어 나가는 데 오래 걸려요.</small></span>}</div>
+            <div className="wp-own">{N ? <><span className="chip" style={{ background: N.color }} /><span><b>{N.name}의 {c.capital ? '도읍' : '성'}</b><small>{n > 1 ? '원래 주인은 남은 성으로 물러나 적대합니다' : '마지막 성이라 이 세력은 사라집니다'}</small></span></> : <span><b>중립 성</b><small>적대 세력 없음</small></span>}</div>
+            <div className="wp-near">{q.foes.length ? q.foes.slice(0, 4).map((f) => { const x = game.nations[f.id]; return <span key={f.id}><span className="chip" style={{ background: x.color }} /><b>{x.name}</b><small>성 {cityN(game, f.id)} · {fmtTroops(powerOf(game, f.id))} · {f.d}칸</small></span>; }) : <span className="wide"><small>주변에 세력이 없는 변방입니다. 안전하지만 확장이 느립니다.</small></span>}</div>
             <button className="primary" data-snd="day" onClick={() => onStart(c.id)}>{fixJosa(`${c.name}에서 시작`)} ▶</button>
           </>)}
         <div className="wp-key">{HARDNESS.map(([nm, col]) => <span key={nm}><i style={{ background: col }} />{nm}</span>)}</div>

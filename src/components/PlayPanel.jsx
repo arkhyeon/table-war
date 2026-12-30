@@ -4,10 +4,10 @@ import { buzz, canVibrate } from '../haptics.js';
 
 // 진행 설정: 묻기 · 장면 · 움직임 · 진동 (이 기기에 저장. 시작 화면과 게임 메뉴에서 같이 씀)
 const ROWS = [
-  ['duelAsk', '일기토를 받을지 물어보기', '끄면 승산을 보고 알아서 받거나 꾀로 피해요'],
-  ['scenes', '일기토·전법 장면', '끄면 결과만 알려 줘요'],
-  ['moveAnim', '부대 움직임', '끄면 부대가 바로 옮겨 가서 하루가 금방 지나가요'],
-  ['vibe', '진동', '내 부대가 부딪힐 때, 성을 얻거나 잃을 때, 적이 내 성을 노릴 때'],
+  ['duelAsk', '일기토 승낙 여부 확인', '끄면 승산에 따라 자동으로 결정'],
+  ['scenes', '일기토·전법 연출', '끄면 결과만 표시'],
+  ['moveAnim', '부대 이동 연출', '끄면 부대가 즉시 이동해 진행이 빨라집니다'],
+  ['vibe', '진동', '전투, 성 점령·상실, 적의 공격'],
 ];
 export default function PlayPanel() {
   const [v, set] = useState(() => Object.fromEntries(ROWS.map(([k]) => [k, pref(k, true)])));

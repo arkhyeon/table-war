@@ -36,7 +36,7 @@ export const TRAITS = {
   철벽: { cat: 'mil', scope: 'region', val: [0.2, 0.35, 0.5], desc: (v) => `주둔지 방어 시 아군 손실 -${pct(v / (1 + v))}` },
   // ── 문관 ──
   정치: { cat: 'civ', scope: 'region', val: [0.1, 0.2, 0.3], desc: (v) => `주둔지 세수 +${pct(v)}` },
-  인덕: { cat: 'civ', scope: 'region', val: [1, 2, 3], desc: (v) => `주둔지 자원병 +${v * 20}%, 포로 등용 +${v * 5}%, 나라 장수 충성 목표 +${v * 5}` },
+  인덕: { cat: 'civ', scope: 'region', val: [1, 2, 3], desc: (v) => `주둔지 자원병 +${v * 20}%, 포로 등용 +${v * 5}%, 세력 장수 충성 목표 +${v * 5}` },
   외교: { cat: 'civ', scope: 'nation', val: [6, 11, 16], desc: (v) => `외교 수락 점수 +${v}` },
   건축: { cat: 'civ', scope: 'region', val: [0.1, 0.2, 0.3], desc: (v) => `주둔지 건설비 -${pct(v)}` },
   축성: { cat: 'civ', scope: 'region', val: [0.1, 0.2, 0.3], desc: (v) => `성벽 방어 +${pct(v)}, 성벽 복구 +1/턴` },

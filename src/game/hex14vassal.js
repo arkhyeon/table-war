@@ -1,5 +1,5 @@
 // ───────── 육각 전장 모드: 속국·항복 권유·세력 흡수 ─────────
-// 속국: 종주국과 서로 칠 수 없고, 순마다 금 수입의 15%를 바치며, 종주국이 싸우는 나라를 함께 침
+// 속국: 종주국과 서로 칠 수 없고, 턴마다 금 수입의 15%를 바치며, 종주국이 싸우는 나라를 함께 침
 // 항복 권유: 아주 약한 나라(또는 오래된 속국)를 통째로 흡수 — 도시·장수·부대가 넘어옴
 import { fixJosa } from './josa.js';
 import { fmtGold } from './format.js';
@@ -17,7 +17,7 @@ const ratio = (s, a, b) => powerOf(s, b) / Math.max(1, powerOf(s, a)); // b가 a
 // 가까운 나라: 내 성이나 내 속국의 성에서 12칸 안 (지구 반대편 나라가 속국이 되지는 않게)
 export const nearRealm = (s, grid, a, b) => !grid || [a, ...vassalsOf(s, a)].some((x) => x !== b && bordering(s, grid, x, b));
 export const VASSAL_WAIT = 36, SURR_REST = 6;
-// 항복 권유를 다시 할 수 있을 때까지 남은 순
+// 항복 권유를 다시 할 수 있을 때까지 남은 턴
 export const surrWait = (s, a, b) => Math.max(0, (s.nations[a].surrNo?.[b] ?? -99) + SURR_REST - s.turn);
 
 export function makeVassal(s, lord, vas) {
@@ -33,7 +33,7 @@ export function makeVassal(s, lord, vas) {
   log(s, `👑 ${s.nations[vas].name}이(가) ${s.nations[lord].name}의 속국이 되었습니다.`, 'diplo', [lord, vas]);
 }
 
-// 경계: 요 여섯 순 사이에 속국을 얻었으면 다른 나라들이 경계해 다음 요구가 잘 안 통함 (큰 나라가 첫 순에 말 몇 마디로 천하를 다 얻지 않게)
+// 경계: 요 여섯 턴 사이에 속국을 얻었으면 다른 나라들이 경계해 다음 요구가 잘 안 통함 (큰 나라가 첫 턴에 말 몇 마디로 천하를 다 얻지 않게)
 export const WARY = 6;
 export const fresh = (s, a) => (s.pacts || []).filter((p) => p.type === 'vassal' && p.a === a && s.turn - p.since < WARY);
 // a가 b에게 속국이 되라고 요구할 때 받아들일 확률
@@ -53,7 +53,7 @@ export function protectChance(s, a, b) {
   if (r < 2) return 0;
   return Math.max(0.1, Math.min(0.95, 0.5 + (relOf(s, a, b) - 30) / 100));
 }
-// a가 b에게 항복(흡수)을 권할 때: 도시 3곳 이하에 아주 약하거나, 1년(36순) 넘은 속국 — 큰 나라일수록 버팀
+// a가 b에게 항복(흡수)을 권할 때: 도시 3곳 이하에 아주 약하거나, 1년(36턴) 넘은 속국 — 큰 나라일수록 버팀
 export function surrenderChance(s, a, b, grid = null) {
   if (shut(s, a, b)) return 0; // 천하 결전 중인 나라는 말로 꺾이지 않음
   if (!nearRealm(s, grid, a, b)) return 0;
@@ -75,14 +75,14 @@ export function absorb(s, a, b) {
   for (const u of s.units) if (u.nation === b) { u.nation = a; u.order = null; u.path = []; u.queue = []; }
   s.pacts = s.pacts.filter((p) => p.a !== b && p.b !== b);
   nb.alive = false;
-  log(s, `🏳️ ${nb.name}이(가) ${s.nations[a].name}에 항복해 하나가 되었습니다!`, 'capture', [a, b]);
+  log(s, `🏳️ ${nb.name}이(가) ${s.nations[a].name}에 항복해 흡수되었습니다!`, 'capture', [a, b]);
 }
 
 // 플레이어(또는 누구든) 행동 — 플레이어에게 오는 것은 사신 창으로
 export function demandVassal(s, a, b, rng = Math.random, grid = null) {
   const n = s.nations[a], why = vassalShut(s, a, b);
   if (why) return { ok: false, msg: why };
-  if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
+  if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 턴에 이미 사신을 보냈습니다.' };
   n.lastAsk = { ...(n.lastAsk || {}), [b]: s.turn };
   if (b === s.playerId && !s.spectator) { if (!s.inbox.length && s.turn - (s.envoyAt ?? -99) >= 3) { s.inbox.push({ from: a, type: 'vassal_demand' }); s.envoyAt = s.turn; } return { ok: true, msg: '' }; }
   if (rng() < vassalChance(s, a, b, grid)) { makeVassal(s, a, b); return { ok: true, msg: `${s.nations[b].name}이(가) 속국이 되었습니다!` }; }
@@ -92,18 +92,18 @@ export function demandVassal(s, a, b, rng = Math.random, grid = null) {
 export function askProtection(s, a, b, rng = Math.random) {
   const n = s.nations[a], why = vassalShut(s, b, a);
   if (why) return { ok: false, msg: why };
-  if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
+  if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 턴에 이미 사신을 보냈습니다.' };
   n.lastAsk = { ...(n.lastAsk || {}), [b]: s.turn };
   if (b === s.playerId && !s.spectator) { if (!s.inbox.length && s.turn - (s.envoyAt ?? -99) >= 3) { s.inbox.push({ from: a, type: 'vassal_offer' }); s.envoyAt = s.turn; } return { ok: true, msg: '' }; }
-  if (rng() < protectChance(s, a, b)) { makeVassal(s, b, a); return { ok: true, msg: `${s.nations[b].name}의 속국이 되었습니다. 서로 치지 않고, 순마다 금 수입의 15%를 바칩니다.` }; }
-  return { ok: true, msg: `${s.nations[b].name}이(가) 받아 주지 않았습니다.` };
+  if (rng() < protectChance(s, a, b)) { makeVassal(s, b, a); return { ok: true, msg: `${s.nations[b].name}의 속국이 되었습니다. 상호 불가침 · 매 턴 금 수입의 15% 조공.` }; }
+  return { ok: true, msg: `${s.nations[b].name}이(가) 거절했습니다.` };
 }
 export function urgeSurrender(s, a, b, rng = Math.random, grid = null) {
   const n = s.nations[a];
-  if (surrWait(s, a, b)) return { ok: false, msg: `거절당한 지 얼마 안 됐습니다. ${surrWait(s, a, b)}순 뒤에 다시 권할 수 있습니다.` };
-  if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
+  if (surrWait(s, a, b)) return { ok: false, msg: `재시도 대기 중: ${surrWait(s, a, b)}턴 뒤 다시 권유할 수 있습니다.` };
+  if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 턴에 이미 사신을 보냈습니다.' };
   n.lastAsk = { ...(n.lastAsk || {}), [b]: s.turn };
-  if (rng() < surrenderChance(s, a, b, grid)) { absorb(s, a, b); return { ok: true, msg: `${s.nations[b].name}이(가) 항복했습니다! 도시와 장수가 모두 우리 것이 되었습니다.` }; }
+  if (rng() < surrenderChance(s, a, b, grid)) { absorb(s, a, b); return { ok: true, msg: `${s.nations[b].name}이(가) 항복했습니다! 모든 도시와 장수를 획득했습니다.` }; }
   addRel(s, a, b, -10);
   n.surrNo = { ...(n.surrNo || {}), [b]: s.turn };
   return { ok: true, msg: `${s.nations[b].name}이(가) 항복을 거절했습니다. (우호 −10)` };
@@ -115,7 +115,7 @@ export function declareIndependence(s, vas) {
   addRel(s, vas, lord, -30);
   if (vas === s.playerId && !s.spectator) lordAngry(s, lord); // 종주국은 가만있지 않음
   log(s, `⚔️ ${s.nations[vas].name}이(가) ${s.nations[lord].name}에게서 독립을 선언했습니다!`, 'diplo', [vas, lord]);
-  return { ok: true, msg: `독립! ${s.nations[lord].name}과(와)의 우호가 크게 떨어졌습니다.` };
+  return { ok: true, msg: `독립! ${s.nations[lord].name}과(와)의 우호가 크게 하락했습니다.` };
 }
 
 // 종주국이 지금 가장 많이 싸우는 나라
@@ -129,7 +129,7 @@ function lordEnemy(s, lord) {
   return [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
-// 순마다: 조공, 속국이 종주국 전쟁을 돕기, 끼인 약소국은 속국을 청함, 오래된 속국은 흡수되기도
+// 턴마다: 조공, 속국이 종주국 전쟁을 돕기, 끼인 약소국은 속국을 청함, 오래된 속국은 흡수되기도
 export function vassalTurn(s, grid, rng) {
   for (const p of (s.pacts || []).filter((x) => x.type === 'vassal')) {
     const lord = s.nations[p.a], vas = s.nations[p.b];
@@ -163,7 +163,7 @@ export function vassalTurn(s, grid, rng) {
     if (!n.alive || n.horde || (n.id === s.playerId && !s.spectator) || lordOf(s, n.id) !== null || vassalsOf(s, n.id).length) continue;
     const mine = s.castles.filter((c) => c.owner === n.id);
     if (!mine.length || mine.length > 3) continue;
-    // 적 부대가 우리 성 앞까지 왔으면 훨씬 자주 (멸망 직전에 강국에 기댐) — 도시 2곳 이하는 처음부터 서둘러 기댐 (통일 시험: 2성 나라가 16순 만에 멸망)
+    // 적 부대가 우리 성 앞까지 왔으면 훨씬 자주 (멸망 직전에 강국에 기댐) — 도시 2곳 이하는 처음부터 서둘러 기댐 (통일 시험: 2성 나라가 16턴 만에 멸망)
     const pressed = s.units.some((u) => u.nation !== n.id && enemy(s, n.id, u.nation) && mine.some((m) => grid.dist(m.tile, u.tile) <= 4 * grid.k));
     const tiny = mine.length <= 2;
     if (rng() > (tiny ? (pressed ? 0.5 : 0.25) : pressed ? 0.2 : 0.05)) continue;
@@ -174,5 +174,5 @@ export function vassalTurn(s, grid, rng) {
   }
 }
 
-export const vassalInboxText = (s, p) => fixJosa(p.type.startsWith('lord_') ? lordText(s, p) : p.type === 'vassal_offer' ? `우리의 속국이 되겠다고 청합니다. 받아들이면 서로 치지 않고, 순마다 금 수입의 15%를 바치며 우리 전쟁을 돕습니다.` : p.type === 'vassal_demand' ? `우리에게 속국이 되라고 요구합니다. 받아들이면 그 나라와 싸우지 않게 되지만 순마다 금 수입의 15%(지금 약 ${fmtGold(Math.round(incomeOf(s, s.playerId) * 0.15))})를 바칩니다.` : null);
+export const vassalInboxText = (s, p) => fixJosa(p.type.startsWith('lord_') ? lordText(s, p) : p.type === 'vassal_offer' ? `우리의 속국이 되기를 청합니다. 수락 시 상호 불가침, 매 턴 금 수입의 15%를 조공으로 받고 우리 전쟁에 참전합니다.` : p.type === 'vassal_demand' ? `우리에게 속국이 되라고 요구합니다. 수락 시 상호 불가침이지만 매 턴 금 수입의 15%(현재 약 ${fmtGold(Math.round(incomeOf(s, s.playerId) * 0.15))})를 조공으로 바칩니다.` : null);
 export { PACT, answerLord };

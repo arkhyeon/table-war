@@ -3,7 +3,7 @@
 //   · 홀로(solo): 난세 도전·세계 정복 — 그 나라의 장수들이 물러나고 장수단만 남음 (그 나라 보물은 물려받음). 맨 앞사람이 군주
 //   · 손님: 역사 판 — 고른 나라의 군주와 장수들 곁에 함께 섬
 // 판 안에서: 장수단은 남의 나라로 넘어가지 않음. 크게 다치거나 옥에서 끝내 못 나오면 그 판에서 빠지고, 판이 끝난 뒤 몇 분 쉬면 돌아옴. 새로 얻은 장수는 그 판에서만 함께함
-// 나올 때: 공적·자란 능력치·익힌 특성은 순이 바뀔 때마다 장수단에 적음(creditBand — 긴 판을 끝내지 않아도 남음). 판이 끝나면 만난 사람들로 상자를 꾸림(leaveBand)
+// 나올 때: 공적·자란 능력치·익힌 특성은 턴이 바뀔 때마다 장수단에 적음(creditBand — 긴 판을 끝내지 않아도 남음). 판이 끝나면 만난 사람들로 상자를 꾸림(leaveBand)
 // s.band = { id 판 이름표, solo, ids 장수 번호들, was 들어올 때의 능력치·단, items 가져온 보물, met 만난 사람, got 얻은 보물 }
 import { makeRng } from './rng.js';
 import { getScenario } from './scenarios.js';
@@ -18,7 +18,7 @@ export const CHEST_FROM = 36; // 역사 판·세계 정복은 한 해를 채우�
 const bare = (g) => Object.fromEntries(STATS.map((k) => [k, (g[k] || 0) - (g.itemAdd?.[k] || 0)])); // 보물을 뺀 제 능력치
 
 export function joinBand(s, band, { solo = true, id = s.rogue?.id || `${s.scenarioId}:${s.seed}:${Date.now().toString(36)}` } = {}) {
-  const pid = s.playerId, me = s.nations[pid], men = outMen(band), names = new Set((solo ? band.men : men).map((m) => m.name)), rng = makeRng(`band:${s.seed}`);
+  const pid = s.playerId, me = s.nations[pid], men = outMen(band), names = new Set(men.map((m) => m.name)), rng = makeRng(`band:${s.seed}`);
   const cap = s.castles.find((c) => c.owner === pid && c.capital) || s.castles.find((c) => c.owner === pid && c.kind !== 'pass'); if (!men.length || !cap) return s;
   for (const g of Object.values(s.generals)) {
     if (solo && g.nation === pid) { Object.assign(g, { status: 'gone', nation: null, castle: null, unit: null, ruler: undefined }); continue; } // 이 나라에 있던 장수들은 물러남
@@ -33,7 +33,7 @@ export function joinBand(s, band, { solo = true, id = s.rogue?.id || `${s.scenar
   if (solo) for (const k of Object.keys(s.items || {})) if (s.items[k].n === pid) giveItem(s, pid, k); // 물러난 장수가 지니던 이 나라 보물
   for (const k of band.items) giveItem(s, pid, k);
   s.band = { id, solo, ids, was, items: [...band.items], met: {}, got: [] };
-  if (!solo) { const who = men.map((m) => m.name).join('·'), text = `${who}이(가) 병사 ${fmtTroops(own)}과 함께 ${cap.name}에 들어왔습니다. 이 판에서 쌓은 공적과 자란 능력은 장수단에 그대로 남습니다.`; log(s, `🚩 내 장수단이 왔습니다: ${text}`, 'info', [pid]); (s.eventsQ ||= []).push({ title: '🚩 내 장수단이 왔습니다', text, faces: men.map((m) => m.name), nations: [pid], tile: cap.tile }); }
+  if (!solo) { const who = men.map((m) => m.name).join('·'), text = `${who}이(가) 병사 ${fmtTroops(own)}과 함께 ${cap.name}에 합류했습니다. 이번 게임에서 얻은 공적과 능력치는 장수단에 그대로 유지됩니다.`; log(s, `🚩 내 장수단 합류: ${text}`, 'info', [pid]); (s.eventsQ ||= []).push({ title: '🚩 내 장수단 합류', text, faces: men.map((m) => m.name), nations: [pid], tile: cap.tile }); }
   return s;
 }
 // 옛 저장(난세 안에 적어 두던 때): 그때까지 자란 몫은 이미 자란 것으로 옮김
@@ -72,7 +72,7 @@ export function creditBand(s, band) {
 // 판이 끝남: 마저 적고 상자를 꾸림. 판마다 한 번만 (이기고 계속하는 판에서 다시 끝나도 상자는 한 번)
 export function leaveBand(s, band, how) {
   const b = s.band; if (!b || band.led?.[b.id]?.end) return null; bandDay(s); const rows = [];
-  for (const id of b.ids) if (s.generals[id]) meritUp(s, s.generals[id]); if (s.traitOffers?.length) answerAll(s, b.ids); // 순 중간에 끝난 판: 마지막에 세운 공적으로 넘은 단과 못 고른 특성까지 마저
+  for (const id of b.ids) if (s.generals[id]) meritUp(s, s.generals[id]); if (s.traitOffers?.length) answerAll(s, b.ids); // 턴 중간에 끝난 판: 마지막에 세운 공적으로 넘은 단과 못 고른 특성까지 마저
   creditBand(s, band); band.led[b.id].end = 1;
   for (const id of b.ids) {
     const g = s.generals[id], m = band.men.find((x) => x.k === g?.band); if (!m) continue; const w = b.was?.[m.k] || { ...bare(g), ...Object.fromEntries(STATS.map((k) => [k, bare(g)[k] - (g.gift?.[k] || 0)])), lv: m.lv || 0, tr: '' }, up = Object.fromEntries(STATS.map((k) => [k, m[k] - w[k]]).filter(([, v]) => v > 0));

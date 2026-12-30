@@ -7,17 +7,17 @@ import { usedSlots, slotsOf } from './hex14build.js';
 
 export const POLICIES = {
   commerce: { name: '상업 장려', icon: '🏪', desc: '금 수입 +20%' },
-  conscript: { name: '징병령', icon: '🥁', desc: '자원병 +15%, 징병 1명당 9금' },
-  military: { name: '군비 확장', icon: '⚔️', desc: '부대 공격 +8%, 지휘 한도(데려갈 병력) +20%' },
-  farming: { name: '군량 비축', icon: '🌾', desc: '병량 소모 절반, 가을 수확 1.5배' },
-  fortify: { name: '축성 장려', icon: '🧱', desc: '시설 값 −30%, 한 순 만에 완공, 성벽 수리 2배, 지키는 병사 피해 −9%' },
-  talent: { name: '인재 우대', icon: '🎓', desc: '등용 확률 +15%, 재야가 더 자주 나타남, 장수 공적 +30%, 녹봉 −40%' },
-  post: { name: '파발 정비', icon: '🐎', desc: '모든 부대 이동 +8%, 수송대 2배 빠름' },
-  relief: { name: '구휼', icon: '🍚', desc: '인구 회복 두 배, 변방 반란이 안 일어남' },
-  navy: { name: '수군 육성', icon: '⛵', desc: '모든 부대가 물 위에서 약해지지 않고, 바다에서 25% 빠름' },
+  conscript: { name: '징병령', icon: '🥁', desc: '자원병 +15%, 징병 비용 1명당 금 9' },
+  military: { name: '군비 확장', icon: '⚔️', desc: '부대 공격 +8%, 지휘 한도 +20%' },
+  farming: { name: '군량 비축', icon: '🌾', desc: '병량 소모 −50%, 가을 수확 1.5배' },
+  fortify: { name: '축성 장려', icon: '🧱', desc: '건설 비용 −30%, 건설 기간 1턴, 성벽 회복 2배, 수성 피해 −9%' },
+  talent: { name: '인재 우대', icon: '🎓', desc: '등용 확률 +15%, 재야 출현 증가, 장수 공적 +30%, 녹봉 −40%' },
+  post: { name: '파발 정비', icon: '🐎', desc: '모든 부대 이동 속도 +8%, 수송 속도 2배' },
+  relief: { name: '구휼', icon: '🍚', desc: '인구 회복 2배, 변방 반란 방지' },
+  navy: { name: '수군 육성', icon: '⛵', desc: '모든 부대의 수전 약화 없음, 해상 이동 속도 +25%' },
 };
 export const POLICY_COST = 20000; // 처음 펼칠 때
-export const POLICY_UPKEEP = 1000; // 순마다 하나당
+export const POLICY_UPKEEP = 1000; // 턴마다 하나당
 export const policyCost = (s, nid) => (rm(s, nid, 'law') ? 0 : POLICY_COST); // 카드 「변법」이면 공짜
 export const policyKeep = (s, nid) => (rm(s, nid, 'law') ? 0 : (s.nations[nid].policies || []).length * POLICY_UPKEEP);
 
@@ -27,23 +27,23 @@ export const policySlots = (s, nid) => { let n = 0, school = 0; for (const c of 
 export function adoptPolicy(s, nid, k) {
   const n = s.nations[nid];
   n.policies = n.policies || [];
-  if (n.policies.includes(k)) return { ok: false, msg: '이미 펼친 정책입니다.' };
-  if (n.policies.length >= policySlots(s, nid)) return { ok: false, msg: `정책 칸이 다 찼습니다 (${policySlots(s, nid)}칸, 도시 8곳마다 1칸 더).` };
+  if (n.policies.includes(k)) return { ok: false, msg: '이미 시행 중인 정책입니다.' };
+  if (n.policies.length >= policySlots(s, nid)) return { ok: false, msg: `정책 칸이 부족합니다 (${policySlots(s, nid)}칸, 도시 8곳마다 +1칸).` };
   const cost = policyCost(s, nid);
-  if (n.gold < cost) return { ok: false, msg: `금이 모자랍니다 (${fmtGold(cost)}).` };
+  if (n.gold < cost) return { ok: false, msg: `금이 부족합니다 (${fmtGold(cost)}).` };
   n.gold -= cost;
   n.policies = [...n.policies, k];
-  log(s, `${POLICIES[k].icon} ${n.name}이(가) 「${POLICIES[k].name}」 정책을 펼쳤습니다.`, 'info', [nid]);
+  log(s, `${POLICIES[k].icon} ${n.name}이(가) 「${POLICIES[k].name}」 정책을 시행했습니다.`, 'info', [nid]);
   return { ok: true, msg: `「${POLICIES[k].name}」 시행!` };
 }
 
 export function dropPolicy(s, nid, k) {
   const n = s.nations[nid];
   n.policies = (n.policies || []).filter((x) => x !== k);
-  return { ok: true, msg: `「${POLICIES[k].name}」을(를) 거두었습니다.` };
+  return { ok: true, msg: `「${POLICIES[k].name}」을(를) 폐지했습니다.` };
 }
 
-// 추천: 정책마다 한 순에 얼마나 이득인지(금으로 어림) — 유지비를 넘는 것만, 큰 것부터 [{ k, v }]
+// 추천: 정책마다 한 턴에 얼마나 이득인지(금으로 어림) — 유지비를 넘는 것만, 큰 것부터 [{ k, v }]
 export function policyTips(s, nid) {
   const mine = s.castles.filter((c) => c.owner === nid && c.kind !== 'pass'), gold = mine.reduce((a, c) => a + goldOf(s, c), 0), vol = mine.reduce((a, c) => a + volOf(s, c), 0), use = foodUse(s, nid), n = s.nations[nid];
   const all = mine.reduce((a, c) => a + c.troops, 0), out = s.units.filter((u) => u.nation === nid).reduce((a, u) => a + u.troops, 0), field = Math.max(out, (all + out) * 0.3) / 1000, room = mine.reduce((a, c) => a + Math.max(0, slotsOf(c) - usedSlots(c)), 0), gens = Object.values(s.generals).filter((g) => g.nation === nid && g.status === 'active').length;

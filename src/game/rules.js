@@ -45,19 +45,19 @@ export const COST = {
 
 // 난이도: 컴퓨터 세수·초기 병력 보정
 export const DIFFICULTY = {
-  // me: 플레이어를 직접 도움 — 적만 약하게 해서는 작은 나라가 쉬워지지 않았음. tax 수입, aid 순마다 금·병량, troops 처음 병력, grace 적이 쳐들어오지 않는 처음 몇 순
+  // me: 플레이어를 직접 도움 — 적만 약하게 해서는 작은 나라가 쉬워지지 않았음. tax 수입, aid 턴마다 금·병량, troops 처음 병력, grace 적이 쳐들어오지 않는 처음 몇 턴
   easy: { name: '쉬움', tax: -0.15, troops: 0.85, me: { tax: 0.2, aid: 5000, troops: 1.5, grace: 18 } },
   normal: { name: '보통', tax: 0, troops: 1 },
   hard: { name: '어려움', tax: 0.2, troops: 1.2 },
   // 난세 도전 1~10단계 (1·2단계는 컴퓨터가 쉬움처럼 생각함)
-  r1: { name: '난세 1', tax: 0, troops: 1 },
-  r2: { name: '난세 2', tax: 0.1, troops: 1.1 },
-  r3: { name: '난세 3', tax: 0.25, troops: 1.25 },
-  r4: { name: '난세 4', tax: 0.3, troops: 1.3 },
-  r5: { name: '난세 5', tax: 0.4, troops: 1.4 },
-  r6: { name: '난세 6', tax: 0.4, troops: 1.4 },
-  r7: { name: '난세 7', tax: 0.4, troops: 1.4 },
-  r8: { name: '난세 8', tax: 0.45, troops: 1.45 },
-  r9: { name: '난세 9', tax: 0.5, troops: 1.5 },
-  r10: { name: '난세 10', tax: 0.9, troops: 1.9 },
+  r1: { name: '난세 1', tax: -0.3, troops: 0.7 },
+  r2: { name: '난세 2', tax: -0.05, troops: 0.94 },
+  r3: { name: '난세 3', tax: 0.02, troops: 0.98 },
+  r4: { name: '난세 4', tax: 0.04, troops: 1 },
+  r5: { name: '난세 5', tax: 0.05, troops: 1 },
+  r6: { name: '난세 6', tax: 0.07, troops: 1.02 },
+  r7: { name: '난세 7', tax: 0.12, troops: 1.07 },
+  r8: { name: '난세 8', tax: 0.18, troops: 1.12 },
+  r9: { name: '난세 9', tax: 0.28, troops: 1.19 },
+  r10: { name: '난세 10', tax: 0.5, troops: 1.45 },
 };

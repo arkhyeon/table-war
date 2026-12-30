@@ -1,7 +1,7 @@
 // ───────── 보물: 이름난 말·무기·책. 지닌 장수의 능력치와 특성이 오름 ─────────
 // 얻는 길: 도읍을 빼앗음(그 나라 보물 하나) · 지닌 장수를 사로잡음 · 나라를 무너뜨림 · 이름난 적장을 쓰러뜨림 · 카드·사건
 // s.items = { 보물: { n: 가진 나라, g: 지닌 장수(없으면 창고), pin: 손수 준 것 } } — 아직 세상에 안 나온 보물은 여기에 없음
-// 누가 지닐지는 순마다 알아서 맞춤 (tidyItems). 손수 준 것(pin)은 그대로 둠
+// 누가 지닐지는 턴마다 알아서 맞춤 (tidyItems). 손수 준 것(pin)은 그대로 둠
 import { ITEMS } from './itemdata.js';
 import { log, gensOf } from './hex14.js';
 import { makeRng } from './rng.js';
@@ -37,15 +37,15 @@ export function matchItems(s, nid) {
   for (const [id, k] of plan) { on(s.generals[id], k); s.items[k].g = id; }
   return moved.map(([id, k]) => [k, s.generals[id]]);
 }
-// 순마다: 모든 나라가 보물을 알맞은 장수에게 (내 나라는 「알아서 키우기」를 껐으면 그대로)
+// 턴마다: 모든 나라가 보물을 알맞은 장수에게 (내 나라는 「알아서 키우기」를 껐으면 그대로)
 export function tidyItems(s) {
   for (const n of s.nations) {
     if (!n.alive || n.outlaw || (n.id === s.playerId && s.handGens && !s.spectator)) continue; const mv = matchItems(s, n.id);
-    if (n.id === s.playerId && !s.spectator) for (const [k, g] of mv) log(s, `🎁 이제 ${g.name}이(가) 「${itemName(s, k)}」을(를) 지닙니다.`, 'info', [n.id]);
+    if (n.id === s.playerId && !s.spectator) for (const [k, g] of mv) log(s, `🎁 ${g.name}이(가) 「${itemName(s, k)}」을(를) 장착했습니다.`, 'info', [n.id]);
   }
 }
 // 손수 준 보물을 다시 맡김
-export function letItem(s, k) { const it = s.items?.[k]; if (!it) return { ok: false, msg: '없는 보물입니다.' }; delete it.pin; matchItems(s, it.n); return { ok: true, msg: `「${itemName(s, k)}」은(는) 이제 알아서 맡깁니다${it.g ? ` — ${s.generals[it.g].name}` : ''}` }; }
+export function letItem(s, k) { const it = s.items?.[k]; if (!it) return { ok: false, msg: '없는 보물입니다.' }; delete it.pin; matchItems(s, it.n); return { ok: true, msg: `「${itemName(s, k)}」은(는) 이제 자동으로 장착합니다${it.g ? ` — ${s.generals[it.g].name}` : ''}` }; }
 // 나라 nid가 보물 k를 가짐 (알맞은 장수에게 바로 줌. why가 있으면 내 나라일 때 알림 창)
 export function giveItem(s, nid, k, why = '', gid = null) {
   s.items ||= {};
@@ -53,8 +53,8 @@ export function giveItem(s, nid, k, why = '', gid = null) {
   const g = (gid && s.generals[gid]) || bestFor(s, nid, k); if (g) { if (g.item) { s.items[g.item].g = null; off(g); } on(g, k); }
   s.items[k] = { n: nid, g: g?.id ?? null };
   if (why && nid === s.playerId && !s.spectator) {
-    const text = `${why} ${ITEMS[k].note}. ${g ? `${g.name}이(가) 지닙니다 — ${itemText(k)}` : '지닐 장수가 없어 창고에 둡니다.'}`;
-    log(s, `🎁 보물 「${itemName(s, k)}」을(를) 얻었습니다 — ${text}`, 'info', [nid]);
+    const text = `${why} ${ITEMS[k].note}. ${g ? `${g.name} 장착 — ${itemText(k)}` : '장착할 장수가 없어 창고에 보관합니다.'}`;
+    log(s, `🎁 보물 「${itemName(s, k)}」을(를) 획득했습니다 — ${text}`, 'info', [nid]);
     (s.fx ||= []).push({ type: 'item', text: `「${itemName(s, k)}」`, sub: g ? `${g.name} — ${itemText(k)}` : `${ITEMS[k].note}` }); // 지도 위에 큰 글씨로 잠깐 (창을 띄워 멈추지 않음)
   }
   return g;
@@ -63,11 +63,11 @@ export function giveItem(s, nid, k, why = '', gid = null) {
 export function freshItem(s, rng) { const L = Object.keys(ITEMS).filter((k) => !s.items?.[k]); return L.length ? L[Math.floor(rng() * L.length)] : null; }
 // 보물을 다른 장수에게 (둘 다 지녔으면 맞바꿈)
 export function moveItem(s, k, gid) {
-  const it = s.items?.[k], g = s.generals[gid]; if (!it || !g || g.nation !== it.n || g.status !== 'active') return { ok: false, msg: '줄 수 없는 장수입니다.' };
-  const from = it.g ? s.generals[it.g] : null, swap = g.item; if (from === g) return { ok: false, msg: '이미 지니고 있습니다.' };
+  const it = s.items?.[k], g = s.generals[gid]; if (!it || !g || g.nation !== it.n || g.status !== 'active') return { ok: false, msg: '장착할 수 없는 장수입니다.' };
+  const from = it.g ? s.generals[it.g] : null, swap = g.item; if (from === g) return { ok: false, msg: '이미 장착 중입니다.' };
   if (from) off(from); if (swap) off(g);
   on(g, k); it.g = gid; it.pin = 1; if (swap) { s.items[swap].g = from?.id ?? null; delete s.items[swap].pin; if (from) on(from, swap); }
-  return { ok: true, msg: `${g.name}에게 「${itemName(s, k)}」을(를) 주었습니다${swap && from ? ` (${from.name}은(는) 「${itemName(s, swap)}」)` : ''}` };
+  return { ok: true, msg: `${g.name}에게 「${itemName(s, k)}」을(를) 장착했습니다${swap && from ? ` (${from.name}은(는) 「${itemName(s, swap)}」)` : ''}` };
 }
 
 // 새 판: 이름난 임자가 있으면 그 사람에게, 나머지는 나라마다 하나씩 (남는 것은 나중에 세상에 나옴)
@@ -91,18 +91,18 @@ export function itemsDay(s) {
     if (!real(to)) to = s.nations[to]?.slain;
     if (g) off(g);
     if (!real(to)) { delete s.items[k]; continue; } // 임자 없이 사라짐: 나중에 다시 세상에 나옴
-    if (to === was) { if (g || !it.g) { it.g = null; delete it.pin; const b = bestFor(s, to, k); if (b) { on(b, k); it.g = b.id; if (g && to === s.playerId && !s.spectator) log(s, `🎁 「${itemName(s, k)}」을(를) ${b.name}이(가) 물려받았습니다.`, 'info', [to]); } } continue; }
-    giveItem(s, to, k, g ? `${g.name}이(가) 지니던 것을 거두었습니다.` : `${s.nations[was]?.name}의 창고에서 찾았습니다.`);
-    if (was === s.playerId && !s.spectator) log(s, `💔 보물 「${itemName(s, k)}」을(를) ${s.nations[to].name}에 빼앗겼습니다.`, 'bad', [was]);
+    if (to === was) { if (g || !it.g) { it.g = null; delete it.pin; const b = bestFor(s, to, k); if (b) { on(b, k); it.g = b.id; if (g && to === s.playerId && !s.spectator) log(s, `🎁 「${itemName(s, k)}」을(를) ${b.name}이(가) 이어받았습니다.`, 'info', [to]); } } continue; }
+    giveItem(s, to, k, g ? `${g.name}이(가) 보유하던 보물을 회수했습니다.` : `${s.nations[was]?.name}의 창고에서 발견했습니다.`);
+    if (was === s.playerId && !s.spectator) log(s, `💔 보물 「${itemName(s, k)}」을(를) ${s.nations[to].name}에 잃었습니다.`, 'bad', [was]);
   }
 }
 // 도읍을 빼앗음: 그 나라 보물 하나를 얻음
 export function lootCapital(s, from, to, c) {
   const k = itemsOf(s, from).sort((a, b) => (s.items[a].g ? 1 : 0) - (s.items[b].g ? 1 : 0))[0];
-  if (k && !s.nations[to]?.outlaw) giveItem(s, to, k, `${s.nations[from].name}의 도읍 ${c.name}에서 찾아냈습니다.`);
+  if (k && !s.nations[to]?.outlaw) giveItem(s, to, k, `${s.nations[from].name}의 도읍 ${c.name}에서 획득했습니다.`);
 }
 // 이름난 적장을 쓰러뜨림: 정해진 보물(이미 나왔으면 아무거나)
-export function bossItem(s, nid, k, who, rng) { const x = k && !s.items?.[k] ? k : freshItem(s, rng); if (x) giveItem(s, nid, x, `${who}에게서 빼앗았습니다.`); return x; }
+export function bossItem(s, nid, k, who, rng) { const x = k && !s.items?.[k] ? k : freshItem(s, rng); if (x) giveItem(s, nid, x, `${who}에게서 획득했습니다.`); return x; }
 
 // ── 의형제: 한 부대에서 오래 함께 싸운 장수들 (셋까지). 같은 부대면 공격·방어 +8% ──
 export const BOND_AT = 20000, BOND = 0.08;
@@ -117,6 +117,6 @@ export function bondCredit(s, gs, amt) {
     a.pal = { ...(a.pal || {}), [b.id]: (a.pal?.[b.id] || 0) + Math.round(amt) };
     if (a.pal[b.id] < BOND_AT) continue;
     a.bro = b.bro = L || `b${a.id}`; delete a.pal; delete b.pal;
-    if (a.nation === s.playerId && !s.spectator) { const text = `${a.name}과(와) ${b.name}이(가) 여러 싸움을 함께 넘기고 의형제를 맺었습니다. 같은 부대에 있으면 공격·방어가 8% 오릅니다.`; log(s, `🤝 ${text}`, 'info', [a.nation]); }
+    if (a.nation === s.playerId && !s.spectator) { const text = `${a.name}과(와) ${b.name}이(가) 여러 전투를 함께 치르고 의형제를 맺었습니다. 같은 부대에 편성하면 공격·방어 +8%.`; log(s, `🤝 ${text}`, 'info', [a.nation]); }
   }
 }

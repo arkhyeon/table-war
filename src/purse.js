@@ -1,9 +1,10 @@
 // 옥 지갑: 이 기기에 저장 (장수단을 새로 만들어도 남음). 벌이와 값은 game/jade.js
-// purse = { v, jade 지금 가진 것, got 모두 번 것, used 모두 쓴 것, day 「오늘의 첫 판」을 준 날, log: [[때, 까닭, 몫]…] }
+// purse = { v, jade 지금 가진 것, got 모두 번 것, used 모두 쓴 것, day 「오늘의 첫 판」을 준 날, free 무료 모집을 쓴 날, log: [[때, 까닭, 몫]…] }
 import { useEffect, useState } from 'react';
 import { loadPurse, savePurse } from './storage.js';
 import { loadMeta, loadAchievements } from './game/achievements.js';
 import { JADE } from './game/jade.js';
+import { bookJade } from './game/recruit.js';
 
 const subs = new Set();
 const put = (p) => { savePurse(p); subs.forEach((f) => f()); return p; };
@@ -17,6 +18,10 @@ export function spend(n, why) { const p = purse(); if (!(n >= 0) || p.jade < n) 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 export const freshDay = () => purse().day !== today();
 export function markDay() { const p = purse(); p.day = today(); put(p); }
+// 하루 한 번 무료 모집 (나중에 「광고 보고 한 번 더」를 넣을 자리)
+export const freeDraw = () => purse().free !== today();
+export function takeFree() { const p = purse(); p.free = today(); put(p); }
+export function payBook(was, now) { const n = bookJade(was, now); if (n > 0) earn([['도감', n]]); return n; } // 도감 열 사람마다
 export function hello() { const p = purse(); if (!p.hello) return 0; const n = p.log[0]?.[2] || p.jade; delete p.hello; put(p); return n; } // 처음 받은 옥을 한 번만 알려 줌
 export function useJade() { const [n, set] = useState(jadeNow); useEffect(() => { const f = () => set(jadeNow()); subs.add(f); f(); return () => subs.delete(f); }, []); return n; }
 

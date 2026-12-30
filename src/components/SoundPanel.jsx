@@ -4,9 +4,9 @@ import Slider from './Slider.jsx';
 
 export const useAudio = () => { const [a, set] = useState(audioOpt()); useEffect(() => onAudio(set), []); return a; };
 const ROWS = [
-  ['bgm', 'vm', '🎵', '배경음악', '평온할 때 · 적이 다가올 때 · 싸울 때 곡이 저절로 바뀌고, 고른 나라에 따라 악기도 달라요'],
-  ['sfx', 'vs', '🔔', '효과음', '단추 · 명령 · 북과 나팔 · 칼 부딪는 소리'],
-  ['amb', 'va', '🌊', '자연 소리', '비 · 바람 · 파도 · 새소리 (보고 있는 땅과 날씨를 따라가요)'],
+  ['bgm', 'vm', '🎵', '배경음악', '평온·긴장·전투 상황에 따라 곡이 바뀌고, 세력마다 악기가 다릅니다'],
+  ['sfx', 'vs', '🔔', '효과음', '버튼 · 명령 · 북과 나팔 · 무기 소리'],
+  ['amb', 'va', '🌊', '자연 소리', '비 · 바람 · 파도 · 새소리 (화면 속 땅과 날씨에 맞춤)'],
 ];
 // 소리 설정: 셋을 따로 켜고 끄고 크기를 맞춤 (시작 화면·게임 메뉴에서 같이 씀)
 export default function SoundPanel() {
@@ -20,8 +20,8 @@ export default function SoundPanel() {
           <small className="muted">{d}</small>
         </div>
       ))}
-      <div className="row"><button data-snd="" onClick={() => sfx('capture')}>🔔 들어 보기</button></div>
-      <div className="muted gfx-desc">다른 앱으로 넘어가면 소리도 함께 멈춰요. 아이폰은 옆면의 무음 스위치를 켜 두면 게임 소리도 나지 않아요.</div>
+      <div className="row"><button data-snd="" onClick={() => sfx('capture')}>🔔 미리 듣기</button></div>
+      <div className="muted gfx-desc">다른 앱으로 전환하면 소리도 멈춥니다. 아이폰은 무음 스위치를 켜 두면 게임 소리도 나지 않습니다.</div>
     </div>
   );
 }

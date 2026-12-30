@@ -2,7 +2,7 @@
 import { speedOf, moveCost, wayCost, unitAt, findPath, enemy } from './hex14.js';
 import { rm } from './hex14mod.js';
 
-export const BANDS = [3, 6, 10]; // 며칠 안에 닿는 땅을 나눠 보여 줄 날수 (10일 = 한 순)
+export const BANDS = [3, 6, 10]; // 며칠 안에 닿는 땅을 나눠 보여 줄 날수 (10일 = 한 턴)
 
 const begin = (s, u) => { const sp = Math.max(0.05, speedOf(s, u)); return { sp, d: 1 + Math.max(0, u.stun || 0), mp: Math.min(3, (u.mp || 0) + sp) }; };
 // 한 칸 가기: 이동력이 모자라면 날을 보냄 (가득 3이면 아무리 험해도 한 칸은 감)

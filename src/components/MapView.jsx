@@ -247,7 +247,7 @@ export default function MapView({ world, regions, nations, selected, me, onClick
               <line x1={ax} y1={ay} x2={bx} y2={by} stroke="#fffdf6" strokeWidth={s * 0.2} strokeDasharray={`${s * 0.35} ${s * 0.25}`} strokeLinecap="round" />
             </g>
           ))}
-          {/* 나라마다 도읍 점과 이름 */}
+          {/* 세력마다 도읍 점과 이름 */}
           {marks.slice().reverse().map(({ n, r, fs, name }) => (
             <g key={n.id} transform={`translate(${r.cx},${r.cy})`}>
               <circle r={(n.id === me ? 4.6 : 3.4) * px} fill={n.id === me ? '#ffd34d' : '#f3e6c6'} stroke="#1a120a" strokeWidth={1.3 * px} />
@@ -260,7 +260,7 @@ export default function MapView({ world, regions, nations, selected, me, onClick
         <span className="zoom-lv" title="전체 지도 대비 확대 배율">×{(world.W / vb[2]).toFixed(1)}</span>
         <button className="zoom-btn" onClick={() => zoom(1 / 1.5)}>＋</button>
         <button className="zoom-btn" onClick={() => zoom(1.5)}>－</button>
-        <button aria-label="온 지도 보기 / 고른 나라 보기" onClick={whole}>⤢</button>
+        <button aria-label="온 지도 보기 / 고른 세력 보기" onClick={whole}>⤢</button>
       </div>
     </div>
   );

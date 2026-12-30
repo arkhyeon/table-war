@@ -28,7 +28,7 @@ export function collapse(s, grid, nid, at, by) {
     const home = all ? null : nearestCastle(s, grid, s.castles[g.castle].tile, nid); if (home) g.castle = home.id; else Object.assign(g, { status: 'free', nation: null, unit: null });
   }
   for (const u of s.units) if (u.nation === by && u.order?.kind === 'castle' && took.has(u.order.id) && !u.path.length) u.order = null;
-  const nm = (A, k) => A.slice(0, k).map((x) => x.name).join('·') + (A.length > k ? ` 등 ${A.length}` : ''), text = `도읍 ${at.name}이(가) 떨어지자 ${nm(L, 4)}${L.length > 4 ? '곳' : ''}이(가) 따라 항복했습니다.${joined.length ? ` ${nm(joined, 3)}${joined.length > 3 ? '명' : ''}이(가) ${me ? '우리' : s.nations[by].name} 편이 되었습니다.` : ''}${all ? '' : ` ${n.name}은(는) 남은 성으로 물러나 새 도읍을 세웁니다.`}`;
+  const nm = (A, k) => A.slice(0, k).map((x) => x.name).join('·') + (A.length > k ? ` 등 ${A.length}` : ''), text = `도읍 ${at.name}이(가) 함락되자 ${nm(L, 4)}${L.length > 4 ? '곳' : ''}이(가) 함께 항복했습니다.${joined.length ? ` ${nm(joined, 3)}${joined.length > 3 ? '명' : ''}이(가) ${me ? '우리' : s.nations[by].name} 휘하에 합류했습니다.` : ''}${all ? '' : ` ${n.name}은(는) 남은 성으로 퇴각해 새 도읍을 세웁니다.`}`;
   log(s, `🏳️ ${n.name}: ${text}`, 'capture', [by, nid]);
   if (me) (s.eventsQ ||= []).push({ title: all ? `🏳️ ${n.name} 멸망` : `🏳️ ${n.name}의 절반이 항복`, text, faces: joined.slice(0, 5).map((g) => g.name), nations: [by], tile: at.tile });
 }

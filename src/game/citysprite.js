@@ -34,3 +34,4 @@ function pass(g, col) { // 관문: 길목을 가로막는 두꺼운 성벽 + 두
 // st = 지역 모양 (citystyle.js, 없으면 중국식)
 export const drawCastle = (g, kind, capital, col, x, y, w, snow = 0, st = '') => { const P1 = kind === 'pass', far = !P1 && w * g.m[0] < 118; if (st === 'cn') st = ''; return g.drawSprite(`${P1 ? 'p' : capital ? 'k' : 'c'}${far ? 'f' : ''}${snow || ''}${st}${col}`, U, (c) => snowed(snow, () => { const k = c.rgba(col).slice(0, 3); if (st) (P1 ? styledPass(c, st, k) : styledCity(c, st, k, capital, far)); else if (P1) pass(c, k); else (far ? cityFar : city)(c, k, capital); }), x, y, w); };
 export const GROUND = OY / U; // 그림에서 땅 가운데의 높이 비율
+export const castlePic = (g, st, rgb) => (st && st !== 'cn' ? styledCity(g, st, rgb, true, false) : city(g, rgb, true)); // 도읍 한 채만 (꾸미기 창의 미리보기)

@@ -9,9 +9,9 @@ import { Val } from './Num.jsx';
 const ROLE = [['war', 'atk', '⚔️', '공격', '무', '돌격'], ['lead', 'def', '🛡️', '방어', '통', '방원진'], ['intel', 'wit', '🧠', '계략', '지', '화계']];
 const per = (v) => `${Math.round(tacRate(v) * 100)}%`, n100 = (v) => Math.round(v / 1.1);
 const DO = {
-  war: ['들판의 적과 성의 수비병을 많이 쓰러뜨립니다', '성에서 쏘는 화살이 셉니다'],
-  lead: ['병사를 덜 잃고, 성벽을 빨리 무너뜨립니다', '수비병이 잘 버팁니다'],
-  intel: ['계략으로 큰 군대도 태우고, 성에는 땅굴을 팝니다', '적의 땅굴·불·돌격을 간파하고, 밤에 적진을 덮칩니다(야습)'],
+  war: ['적 부대와 수비병에게 주는 피해가 커집니다', '성에서 쏘는 화살이 강해집니다'],
+  lead: ['받는 피해가 줄고 성벽을 빠르게 무너뜨립니다', '수비병의 피해가 줄어듭니다'],
+  intel: ['계략으로 대군에 큰 피해를 주고, 공성 중 땅굴을 팝니다', '적의 땅굴·화계·돌격을 간파하고 야습을 펼칩니다'],
 };
 // 어느 능력을 누가 맡나 (장수 목록에서 그 능력에 밑줄)
 export const usedBy = (gens, castle = false) => Object.fromEntries(ROLE.map(([k]) => { const g = ace(gens, k); return [k, g && !(castle && g[k] < GARRISON[k]) ? g.id : null]; }));
@@ -29,6 +29,6 @@ export default function Roles({ gens, v, castle = false }) {
 export const abilityTip = (s, g) => [
   ...ROLE.map(([k, , icon, name, , tac]) => `${icon} ${{ war: '무력', lead: '통솔', intel: '지력' }[k]} ${g[k]} — ${name} ${n100(40 + g[k])}${tacRate(g[k]) ? ` · ${tac} ${per(g[k])}` : k === 'intel' ? ' (계략은 70부터)' : ''}`),
   `🏛️ 정치 ${g.pol} — 상업·농업 +${Math.round(g.pol * 0.5)}%`,
-  `병사 ${fmtTroops(commandCap(s, [g.id]))}까지 거느림`,
+  `병사 ${fmtTroops(commandCap(s, [g.id]))}까지 지휘`,
   '(100이 보통 · %는 하루에 나올 확률)',
 ].join('\n');

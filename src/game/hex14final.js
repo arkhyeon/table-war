@@ -1,10 +1,10 @@
 // ───────── 천하 결전: 대세가 기운 뒤의 긴 뒷정리 대신, 온 천하가 한꺼번에 맞서는 마지막 싸움 (통일 모드) ─────────
-// 18순부터, 우리(속국 포함)가 도시 절반(힘이 크게 앞서면 셋 가운데 하나)을 넘기고 힘도 나머지 모두를 합친 것보다 세지면, 남은 나라가 맹주 아래 뭉침 (한 해가 지나면 도시 넷 가운데 하나로 홀로 앞서도 옴 → LEAD)
+// 18턴부터, 우리(속국 포함)가 도시 절반(힘이 크게 앞서면 셋 가운데 하나)을 넘기고 힘도 나머지 모두를 합친 것보다 세지면, 남은 나라가 맹주 아래 뭉침 (한 해가 지나면 도시 넷 가운데 하나로 홀로 앞서도 옴 → LEAD)
 //   · 맹주의 도읍(멀면 전선 가까운 본진)을 빼앗으면 남은 나라가 모두 항복해 천하통일
 //   · 우리와 약조(정전·동맹·공동 방어)를 맺은 나라는 결전에 끼지 않고 지켜봄 — 외교를 해 둔 보람. 다만 우리와 힘을 견줄 만한 큰 나라는 약조를 깨고 나섬
 //   · 기한까지 못 빼앗으면 연합은 흩어지고 겁먹은 작은 나라들이 속국이 됨. 우리 도시가 3할 아래로 줄어도 끝
 // 우리가 아직 작을 때는 거꾸로 이웃들과 함께 가장 센 나라를 침 → hex14boss.js (s.final.boss)
-// s.final = { stage: 'call' 모이는 중 · 'war' 싸우는 중, head: 맹주, cap: 맹주의 도읍, ids: 뭉친 나라들, at: 시작 순, until: 끝 순 }
+// s.final = { stage: 'call' 모이는 중 · 'war' 싸우는 중, head: 맹주, cap: 맹주의 도읍, ids: 뭉친 나라들, at: 시작 턴, until: 끝 턴 }
 import { log, order, findPath, moveCost, besieged, sendTroops } from './hex14.js';
 import { powerOf, pactOf, makePact } from './hex14gov.js';
 import { lordOf, vassalsOf, makeVassal } from './hex14vassal.js';
@@ -14,7 +14,7 @@ import { uniNeed } from './hex14rogue.js';
 import { fieldShut } from './hex14field.js';
 
 export const FINAL_CALL = 2, FINAL_LEN = 18, FINAL_REST = 12;
-const FROM = 18, BIG = 0.55; // FROM: 이 순부터 올 수 있음 · BIG: 우리 힘의 이만큼을 넘는 나라는 약조가 있어도 맞섬
+const FROM = 18, BIG = 0.55; // FROM: 이 턴부터 올 수 있음 · BIG: 우리 힘의 이만큼을 넘는 나라는 약조가 있어도 맞섬
 const cities = (s) => s.castles.filter((c) => c.kind !== 'pass');
 export const own = (s, id) => s.castles.filter((c) => c.owner === id && c.kind !== 'pass').length;
 export const inFinal = (s, nid) => s.final?.stage === 'war' && !s.final.boss && s.final.ids.includes(nid); // 우리를 노리는 연합에 든 나라
@@ -39,7 +39,7 @@ function match(s) {
 export const tell = (s, title, text, extra = {}, kind = 'event') => { log(s, `${title}: ${text}`, kind, [s.playerId, ...(s.final?.ids || [])]); (s.eventsQ ||= []).push({ title, text, nations: [s.playerId], ...extra }); };
 export const king = (s, id) => Object.values(s.generals).find((g) => g.nation === id && g.ruler && g.status === 'active')?.name;
 const capOf = (s, id) => s.castles.find((c) => c.owner === id && c.capital) || s.castles.filter((c) => c.owner === id && c.kind !== 'pass').sort((a, b) => b.troops - a.troops)[0];
-export const names = (s, ids, n = 4) => ids.slice(0, n).map((id) => s.nations[id].name).join('·') + (ids.length > n ? ` 등 ${ids.length}나라` : '');
+export const names = (s, ids, n = 4) => ids.slice(0, n).map((id) => s.nations[id].name).join('·') + (ids.length > n ? ` 등 ${ids.length}개 세력` : '');
 
 // 빼앗을 곳: 맹주의 도읍. 우리 땅에서 8칸보다 멀면 연합군이 모인 전선 가까운 본진(2~8칸 안의 그 나라 성 가운데 사람이 가장 많은 곳) — 찾아가기만 하다 끝나지 않게
 const FAR = 8;
@@ -97,14 +97,14 @@ export function spill(s, grid) {
   let left = c.troops - most; const G = new Set(Object.values(s.generals).filter((g) => g.nation === c.owner && g.status === 'active' && g.unit == null).map((g) => g.castle));
   for (const q of s.castles.filter((q) => q.owner === c.owner && q !== c && q.kind !== 'pass').map((q) => [grid.dist(q.tile, c.tile) * (G.has(q.id) ? 1 : 2), q]).sort((a, b) => a[0] - b[0]).slice(0, 6).map(([, q]) => q)) { if (left < 2000) break; const was = c.troops; if (sendTroops(s, grid, c.id, q.id, left).ok) left -= was - c.troops; }
 }
-// 구원군: 우리 군대가 그 성을 에워싸면, 들판에 있던 부대 하나가 싸움을 버리고 돌아와 성에 듦 (세 순에 한 번, 수비의 절반보다 작은 부대부터)
+// 구원군: 우리 군대가 그 성을 에워싸면, 들판에 있던 부대 하나가 싸움을 버리고 돌아와 성에 듦 (세 턴에 한 번, 수비의 절반보다 작은 부대부터)
 export function relief(s, grid) {
   const f = s.final, c = s.castles[f.cap], B = bloc(s), k = grid.k || 1; if (!f.ids.includes(c.owner) || s.turn < (f.helpAt || 0)) return;
   if (!s.units.some((u) => B.includes(u.nation) && !u.routed && (grid.dist(u.tile, c.tile) <= 1 || (u.order?.kind === 'castle' && u.order.id === c.id && grid.dist(u.tile, c.tile) <= 4 * k)))) return;
   const L = s.units.filter((u) => u.nation === c.owner && !u.dead && !u.routed && !u.transfer && u.troops >= 5000).map((u) => [grid.dist(u.tile, c.tile), u]).filter(([d]) => d > 1 && d <= 16 * k).sort((a, b) => a[0] - b[0] + (a[1].troops > c.troops * 0.5 ? 8 * k : 0) - (b[1].troops > c.troops * 0.5 ? 8 * k : 0));
   for (const [, u] of L.slice(0, 4)) {
     if (!order(s, grid, u, 'castle', c.id).ok) continue; u.queue = []; u.help = s.turn; f.helpAt = s.turn + 3; const g = s.generals[u.gens[0]];
-    tell(s, '⚠️ 구원군', `${s.nations[c.owner].name}의 ${g ? `${g.name} 부대` : '부대'} ${fmtTroops(u.troops)}이 ${c.name}을(를) 구하러 돌아섰습니다. 성에 들기 전에 길을 막거나, 그 전에 성을 빼앗으세요.`, { faces: g ? [g.name] : [], tile: u.tile }, 'bad'); return;
+    tell(s, '⚠️ 적 구원군', `${s.nations[c.owner].name}의 ${g ? `${g.name} 부대` : '부대'} ${fmtTroops(u.troops)}이 ${c.name}을(를) 구원하러 회군합니다. 입성하기 전에 길을 막거나 성을 먼저 함락하세요.`, { faces: g ? [g.name] : [], tile: u.tile }, 'bad'); return;
   }
 }
 // 의용군: 연합이 우리 힘의 k배는 되게, 우리와 가까운 성부터 나눠 채움 (한 번에 우리 힘의 4할, 연합이 가진 병력의 6할까지만)
@@ -134,7 +134,7 @@ export function finalReady(s) {
 }
 
 export function finalTurn(s, grid) {
-  if (s.final?.boss && lordOf(s, s.playerId) !== null) { s.bossRest = s.turn + 18; s.final = null; tell(s, '🕊️ 연합이 흩어짐', '맹주인 우리가 남의 속국이 되자, 함께하던 나라들이 저마다 갈라졌습니다.'); return; }
+  if (s.final?.boss && lordOf(s, s.playerId) !== null) { s.bossRest = s.turn + 18; s.final = null; tell(s, '🕊️ 연합 해산', '맹주인 우리가 속국이 되어 연합이 해산했습니다.'); return; }
   if ((s.rogue && !s.rogue.unify) || s.spectator || s.tutGame || s.over || (s.keepPlaying && !s.keepPlaying.boss) || s.opts?.finalWar === false || !s.nations[s.playerId]?.alive || lordOf(s, s.playerId) !== null) { s.final = null; return; }
   const f = s.final, me = s.nations[s.playerId];
   if (f?.boss) return bossTurn(s, grid);
@@ -144,7 +144,7 @@ export function finalTurn(s, grid) {
     const free = foes.filter((n) => lordOf(s, n.id) === null), H = pickHead(s, grid, (free.length ? free : foes).map((n) => n.id)); if (!H) return; const head = s.nations[H.id], cap = H.c;
     s.league = null; s.final = { stage: 'call', head: head.id, cap: cap.id, hq: H.hq, n0: bloc(s).reduce((a, id) => a + own(s, id), 0), ids: foes.map((n) => n.id), at: s.turn + FINAL_CALL, until: s.turn + FINAL_CALL + FINAL_LEN };
     const broke = foes.filter((n) => unpact(s, n.id)).map((n) => n.id);
-    tell(s, '⚔️ 천하 결전', `대세가 ${me.name}(으)로 기울자 ${foes.length > 1 ? `남은 나라들이 ${head.name}을(를) 맹주로 받들고 뭉칩니다` : `${head.name}이(가) 마지막으로 맞섭니다`}.${broke.length ? ` ${names(s, broke)}은(는) 우리와 맺은 약조를 깼습니다.` : ''} ${FINAL_CALL}순 뒤 한꺼번에 쳐들어옵니다. ${H.hq ? '연합군이 모이는 본진' : '맹주의 도읍'} ${cap.name}을(를) 빼앗으면 모두 항복해 천하통일입니다.${pals.length ? ` ${names(s, pals.map((n) => n.id))}은(는) 약조를 지켜 끼지 않습니다.` : ''}`, { faces: [king(s, head.id)].filter(Boolean), tile: cap.tile, big: '천하 결전' });
+    tell(s, '⚔️ 천하 결전', `대세가 ${me.name}(으)로 기울자 ${foes.length > 1 ? `남은 세력들이 ${head.name}을(를) 맹주로 연합합니다` : `${head.name}이(가) 마지막으로 맞섭니다`}.${broke.length ? ` ${names(s, broke)}이(가) 우리와의 조약을 파기했습니다.` : ''} ${FINAL_CALL}턴 뒤 총공세가 시작됩니다. ${H.hq ? '연합군 본진' : '맹주의 도읍'} ${cap.name}을(를) 함락하면 모두 항복해 천하를 통일합니다.${pals.length ? ` ${names(s, pals.map((n) => n.id))}은(는) 조약을 지켜 참전하지 않습니다.` : ''}`, { faces: [king(s, head.id)].filter(Boolean), tile: cap.tile, big: '천하 결전' });
     return;
   }
   f.ids = f.ids.filter((id) => s.nations[id].alive && own(s, id) && !bloc(s).includes(id) && !friend(s, id));
@@ -153,32 +153,32 @@ export function finalTurn(s, grid) {
   if (!f.ids.length) { s.final = null; return; }
   if (!f.ids.includes(f.head)) { // 맹주가 사라짐(모이는 동안이거나 남에게): 다음 센 나라가 맹주
     const H = pickHead(s, grid, f.ids), c = H.c; f.head = H.id; f.cap = c.id; f.hq = H.hq; if (f.stage === 'war') fortify(s, 0.1);
-    tell(s, '⚔️ 새 맹주', `${s.nations[f.head].name}이(가) 연합의 새 맹주가 되었습니다. 이제 ${c.name}을(를) 빼앗으면 끝납니다.`, { tile: c.tile });
-  } else if (cap.owner !== f.head) { const g = goalOfHead(s, grid, f.head); f.cap = g.c.id; f.hq = g.hq; if (f.stage === 'war') fortify(s, 0.1); tell(s, g.hq ? '⚔️ 맹주의 새 본진' : '⚔️ 맹주의 새 도읍', `맹주 ${s.nations[f.head].name}이(가) ${g.c.name}(으)로 물러났습니다.`, { tile: g.c.tile }); }
+    tell(s, '⚔️ 새 맹주', `${s.nations[f.head].name}이(가) 연합의 새 맹주가 되었습니다. 이제 ${c.name}을(를) 함락하면 승리합니다.`, { tile: c.tile });
+  } else if (cap.owner !== f.head) { const g = goalOfHead(s, grid, f.head); f.cap = g.c.id; f.hq = g.hq; if (f.stage === 'war') fortify(s, 0.1); tell(s, g.hq ? '⚔️ 맹주의 새 본진' : '⚔️ 맹주의 새 도읍', `맹주 ${s.nations[f.head].name}이(가) ${g.c.name}(으)로 퇴각했습니다.`, { tile: g.c.tile }); }
   if (mineN < Math.min(cities(s).length * 0.3, (f.n0 || Infinity) * 0.65)) {
     const nm = s.nations[f.head].name; s.finalRest = s.turn + FINAL_REST; s.final = null;
-    tell(s, '🕊️ 결전이 끝남', `우리 땅이 크게 줄자 ${nm}을(를) 따르던 나라들이 저마다 갈라졌습니다. 힘을 되찾으면 다시 결전이 옵니다.`); return;
+    tell(s, '🕊️ 결전이 끝남', `우리 영토가 크게 줄어 ${nm}의 연합이 해산했습니다. 세력을 회복하면 다시 결전이 시작됩니다.`); return;
   }
   if (f.stage === 'call') {
     if (s.turn < f.at) return;
     f.stage = 'war'; bind(s); const k = match(s), n = fortify(s, 0.2 * k) + rally(s, grid, k), g = setLord(s);
-    tell(s, '🔥 결전의 날', `${names(s, f.ids)}이(가) ${f.ids.length > 1 ? '일제히' : '마지막'} 깃발을 올렸습니다.${n ? ` 의용군 ${fmtTroops(n)}이 도읍과 전선에 모였습니다.` : ''}${g ? ` ${s.castles[f.cap].name}은(는) ${g.name}이(가) 지킵니다.` : ''} ${FINAL_LEN}순 안에 ${s.castles[f.cap].name}을(를) 빼앗으세요!`, { faces: [king(s, f.head)].filter(Boolean), tile: s.castles[f.cap].tile, big: '결전의 날' }, 'bad');
+    tell(s, '🔥 결전의 날', `${names(s, f.ids)}이(가) ${f.ids.length > 1 ? '일제히' : '마지막'} 진격을 시작했습니다.${n ? ` 의용군 ${fmtTroops(n)}이 도읍과 전선에 모였습니다.` : ''}${g ? ` ${s.castles[f.cap].name}은(는) ${g.name}이(가) 지킵니다.` : ''} ${FINAL_LEN}턴 안에 ${s.castles[f.cap].name}을(를) 점령하세요!`, { faces: [king(s, f.head)].filter(Boolean), tile: s.castles[f.cap].tile, big: '결전의 날' }, 'bad');
     return;
   }
   bind(s); setLord(s); spill(s, grid); if (s.turn < f.until) relief(s, grid);
-  // 여섯 순마다 다시 모병: 결전이 싱겁게 끝나지 않게
-  if ((s.turn - f.at) % 6 === 0 && s.turn < f.until) { const n = rally(s, grid, match(s) * 0.65); if (n) log(s, `🔥 연합이 의용군 ${fmtTroops(n)}을 더 모았습니다.`, 'bad', [s.playerId]); }
+  // 여섯 턴마다 다시 모병: 결전이 싱겁게 끝나지 않게
+  if ((s.turn - f.at) % 6 === 0 && s.turn < f.until) { const n = rally(s, grid, match(s) * 0.65); if (n) log(s, `🔥 연합이 의용군 ${fmtTroops(n)}을 추가 모집했습니다.`, 'bad', [s.playerId]); }
   if (s.turn >= f.until) {
     const small = f.ids.filter((id) => id !== f.head && lordOf(s, id) === null && powerOf(s, id) < powerOf(s, s.playerId) * 0.12); for (const id of small) makeVassal(s, s.playerId, id);
     s.finalRest = s.turn + FINAL_REST; s.final = null;
-    tell(s, '🏳️ 연합이 흩어짐', `반년을 버틴 끝에 연합이 지쳐 갈라졌습니다.${small.length ? ` ${names(s, small)}이(가) 우리에게 항복해 속국이 되었습니다.` : ''} ${FINAL_REST}순 뒤 다시 뭉칠 수 있습니다.`);
+    tell(s, '🏳️ 연합 해산', `반년을 버텨 내자 연합이 해산했습니다.${small.length ? ` ${names(s, small)}이(가) 우리에게 항복해 속국이 되었습니다.` : ''} ${FINAL_REST}턴 뒤 다시 결성될 수 있습니다.`);
   }
 }
 // 맹주의 도읍이 떨어짐: 남은 나라가 모두(지켜보던 나라까지) 항복해 천하통일
 function finalWon(s) {
   const hq = s.final?.hq, L = others(s).map((n) => n.id).filter((id) => lordOf(s, id) === null); s.final = null; s.finalWon = s.turn;
   for (const id of L) { s.pacts = (s.pacts || []).filter((p) => !(p.type !== 'vassal' && ((p.a === s.playerId && p.b === id) || (p.a === id && p.b === s.playerId)))); makeVassal(s, s.playerId, id); }
-  log(s, `👑 맹주의 ${hq ? '본진' : '도읍'}이 떨어지자 ${L.length ? `${names(s, L)}이(가) 무릎을 꿇었습니다` : '더는 맞설 나라가 없습니다'}. 천하통일!`, 'capture', [s.playerId]);
+  log(s, `👑 맹주의 ${hq ? '본진' : '도읍'}이 함락되자 ${L.length ? `${names(s, L)}이(가) 무릎을 꿇었습니다` : '더는 맞설 세력이 없습니다'}. 천하통일!`, 'capture', [s.playerId]);
   s.over = { winner: s.playerId, final: true };
 }
 // 날마다: 맹주의 도읍을 빼앗은 날 바로 끝남
@@ -186,5 +186,5 @@ export function finalDay(s) {
   const f = s.final; if (!f || f.stage !== 'war' || s.over) return;
   const c = s.castles[f.cap]; if (!bloc(s).includes(c.owner)) return;
   if (f.boss) { s.fx.push({ type: 'boss', tile: c.tile, text: `${s.nations[f.head].name}의 ${f.hq ? '본진' : '도읍'} 함락`, sub: '천하가 우리에게 무릎을 꿇습니다' }); return bossWon(s); }
-  s.fx.push({ type: 'boss', tile: c.tile, text: `맹주의 ${f.hq ? '본진' : '도읍'} 함락`, sub: '남은 나라가 모두 항복합니다' }); finalWon(s);
+  s.fx.push({ type: 'boss', tile: c.tile, text: `맹주의 ${f.hq ? '본진' : '도읍'} 함락`, sub: '남은 세력이 모두 항복합니다' }); finalWon(s);
 }

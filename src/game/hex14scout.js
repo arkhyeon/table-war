@@ -39,16 +39,16 @@ export function scoutDay(s, grid) {
     if (!u.scout) continue; if (!canScout(s) || u.routed || u.dead) { delete u.scout; continue; }
     const at = u.path.length ? u.path[u.path.length - 1] : null, foes = scary(s, grid, u), was = u.scout;
     if (at !== null && (was === 2 || [at, ...grid.nb[at]].some((j) => !s.seen[j])) && !(u.stuck > 1) && !foes.some((f) => grid.dist(f, u.tile) <= 5)) continue;
-    const a = go(s, grid, u); if (a?.kind === 'home' && was !== 2 && !foes.length) log(s, `🧭 ${gensOf(s, u.gens)[0]?.name || ''} 정찰대가 더 볼 곳이 없어 ${a.c.name}(으)로 돌아옵니다.`, 'info', [u.nation]);
+    const a = go(s, grid, u); if (a?.kind === 'home' && was !== 2 && !foes.length) log(s, `🧭 ${gensOf(s, u.gens)[0]?.name || ''} 정찰대가 정찰을 마치고 ${a.c.name}(으)로 귀환합니다.`, 'info', [u.nation]);
     if (a) { if (a.kind !== 'look' && foes.length && was !== 2) u.scout = 1; continue; } // 적 때문에 물러나는 것이면 나중에 다시 살피러 감
     const h = nearestCastle(s, grid, u.tile, u.nation); if (h && order(s, grid, u, 'castle', h.id).ok) u.scout = 2; else delete u.scout;
   }
 }
 export function startScout(s, grid, u) {
-  if (!canScout(s)) return { ok: false, msg: '지도가 다 보여 정찰할 것이 없습니다.' };
-  if (scoutAim(s, grid, u)?.kind !== 'look') return { ok: false, msg: '여기서 걸어갈 수 있는 곳은 다 보았습니다.' };
+  if (!canScout(s)) return { ok: false, msg: '지도가 모두 공개되어 정찰할 곳이 없습니다.' };
+  if (scoutAim(s, grid, u)?.kind !== 'look') return { ok: false, msg: '도달할 수 있는 곳은 모두 정찰했습니다.' };
   u.queue = []; go(s, grid, u, false);
-  return { ok: true, msg: `🧭 ${gensOf(s, u.gens)[0]?.name} 부대가 안개 속을 살피러 갑니다. 센 적은 피하고, 다 보면 돌아와요` };
+  return { ok: true, msg: `🧭 ${gensOf(s, u.gens)[0]?.name} 부대가 안개 속을 정찰합니다. 강한 적은 피하고, 정찰을 마치면 귀환합니다` };
 }
 // 싸움에 가장 덜 아쉬운 장수부터: 무력·통솔·지력 가운데 가장 높은 것이 낮은 사람
 const use = (g) => Math.max(g.war, g.lead, g.intel) + (g.war + g.lead + g.intel) / 100;
@@ -68,8 +68,8 @@ export function scoutPick(s, grid) {
   return best && scoutAim(s, grid, { id: -1, nation: s.playerId, gens: [best.g.id], tile: best.c.tile, troops: SCOUT_TROOPS })?.kind === 'look' ? best : null;
 }
 export function sendScout(s, grid, cid, gid) {
-  if (!canScout(s)) return { ok: false, msg: '지도가 다 보여 정찰할 것이 없습니다.' };
-  if (scoutAim(s, grid, { id: -1, nation: s.playerId, gens: [gid], tile: s.castles[cid].tile, troops: SCOUT_TROOPS })?.kind !== 'look') return { ok: false, msg: '여기서 걸어갈 수 있는 곳은 다 보았습니다.' }; // 나가 놓고 갈 곳이 없으면 헛걸음
+  if (!canScout(s)) return { ok: false, msg: '지도가 모두 공개되어 정찰할 곳이 없습니다.' };
+  if (scoutAim(s, grid, { id: -1, nation: s.playerId, gens: [gid], tile: s.castles[cid].tile, troops: SCOUT_TROOPS })?.kind !== 'look') return { ok: false, msg: '도달할 수 있는 곳은 모두 정찰했습니다.' }; // 나가 놓고 갈 곳이 없으면 헛걸음
   const r = sortie(s, grid, cid, [gid], SCOUT_TROOPS); if (!r.ok) return r;
   const q = startScout(s, grid, r.unit); return q.ok ? { ...q, unit: r.unit } : q;
 }

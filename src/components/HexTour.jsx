@@ -94,13 +94,13 @@ export default function HexTour({ steps, onClose, paused = false }) {
         <div className="tour-step">{i + 1} / {steps.length}</div>
         <h3>{st.title}</h3>
         <div className="tour-body">{st.body}</div>
-        {st.doIt && <div className={'tour-do' + (done ? ' ok' : '')}>{done ? '✅ 잘했어요!' : `👉 직접 해 보세요: ${st.doIt}`}</div>}
+        {st.doIt && <div className={'tour-do' + (done ? ' ok' : '')}>{done ? '✅ 완료!' : `👉 따라 하기: ${st.doIt}`}</div>}
         <div className="tour-dots" aria-hidden>{steps.map((_, k) => <i key={k} className={k === i ? 'on' : k < i ? 'done' : ''} />)}</div>
         <div className="tour-btns">
           <button className="sm" onClick={finish}>건너뛰기</button>
           <span style={{ flex: 1 }} />
           {i > 0 && <button className="sm" onClick={prev}>← 이전</button>}
-          {st.wait ? <button className="sm" onClick={next}>이 단계 넘기기 →</button> : <button className="primary sm" onClick={next} autoFocus>{i < steps.length - 1 ? '다음 →' : '시작하기 🎉'}</button>}
+          {st.wait ? <button className="sm" onClick={next}>단계 건너뛰기 →</button> : <button className="primary sm" onClick={next} autoFocus>{i < steps.length - 1 ? '다음 →' : '시작하기 🎉'}</button>}
         </div>
       </div>
     </div>

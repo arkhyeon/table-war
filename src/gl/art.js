@@ -113,3 +113,11 @@ addArt('blank', 240, 190, (c, W, H) => {
   const leaf = (x, y, r, a, col) => { c.save(); c.translate(x, y); c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(3, 9, r * 0.9, r * 0.22, 0, 0, TAU); c.fill(); c.rotate(a); const lg = c.createLinearGradient(-r, 0, r, 0); lg.addColorStop(0, col[0]); lg.addColorStop(1, col[1]); c.fillStyle = lg; c.beginPath(); c.moveTo(-r, 0); c.bezierCurveTo(-r * 0.4, -r * 0.62, r * 0.5, -r * 0.5, r, 0); c.bezierCurveTo(r * 0.4, r * 0.34, -r * 0.4, r * 0.5, -r, 0); c.fill(); c.strokeStyle = 'rgba(30,20,12,.55)'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-r * 1.25, 3); c.lineTo(r * 0.92, 0); for (let i = -2; i < 3; i++) { c.moveTo(i * r * 0.28, 1); c.lineTo(i * r * 0.28 + r * 0.22, -r * 0.24); c.moveTo(i * r * 0.28, 1); c.lineTo(i * r * 0.28 + r * 0.22, r * 0.2); } c.stroke(); c.restore(); };
   leaf(W * 0.38, H * 0.6, 40, -0.5, ['#7c5a34', '#b08850']); leaf(W * 0.67, H * 0.7, 30, 0.35, ['#5e4a34', '#8d7350']); leaf(W * 0.56, H * 0.36, 22, 0.9, ['#8a5a30', '#a77a44']);
 });
+// 아직 못 얻은 장수: 투구 쓴 그림자 (k: 가장 높은 능력의 빛깔)
+addArt('shade', 132, 132, (c, W, H, k = '0') => {
+  const g = c.createRadialGradient(W / 2, H * 0.42, 6, W / 2, H / 2, W * 0.7); g.addColorStop(0, '#2c2621'); g.addColorStop(1, '#14110e'); c.fillStyle = g; c.beginPath(); c.roundRect(0, 0, W, H, 14); c.fill(); c.save(); c.clip();
+  c.fillStyle = '#0b0907'; c.beginPath(); c.moveTo(8, H + 4); c.quadraticCurveTo(14, H * 0.76, W * 0.36, H * 0.71); c.lineTo(W * 0.64, H * 0.71); c.quadraticCurveTo(W - 14, H * 0.76, W - 8, H + 4); c.fill();
+  c.beginPath(); c.ellipse(W / 2, H * 0.47, W * 0.185, H * 0.225, 0, 0, TAU); c.fill(); c.fillRect(W * 0.42, H * 0.6, W * 0.16, H * 0.14);
+  c.beginPath(); c.moveTo(W * 0.27, H * 0.46); c.quadraticCurveTo(W * 0.29, H * 0.2, W / 2, H * 0.17); c.quadraticCurveTo(W * 0.71, H * 0.2, W * 0.73, H * 0.46); c.quadraticCurveTo(W / 2, H * 0.36, W * 0.27, H * 0.46); c.fill(); c.beginPath(); c.moveTo(W * 0.475, H * 0.2); c.lineTo(W / 2, H * 0.05); c.lineTo(W * 0.525, H * 0.2); c.fill();
+  c.restore(); c.strokeStyle = ['#4a4238', '#6b604f', '#41617f', '#69558a', '#8a4438'][+k] || '#4a4238'; c.lineWidth = 5; c.beginPath(); c.roundRect(2.5, 2.5, W - 5, H - 5, 12); c.stroke();
+});

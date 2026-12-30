@@ -11,7 +11,7 @@ function base(grid) {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = (y * W + x) * 4, q = zoneMix(grid, ((x + 0.5) / W) * pw, ((y + 0.5) / H) * grid.H); for (let k = 0; k < 4; k++) { z[o + k] = q.z[k]; w[o + k] = q.w[k]; } d[o] = q.cold * 255; d[o + 2] = smooth(16, 27, Math.abs(q.lat)) * 255; d[o + 3] = q.lat < 0 ? 255 : 0; }
   B = { z, w, cold: d.filter((_, i) => i % 4 === 0), d, k: [1 / pw, 1 / grid.H, 0, 0] }; bases.set(grid, B); return B;
 }
-// day: 이번 순에서 지난 날수(소수까지) — 날이 흐르는 동안 눈이 조금씩 쌓이고 녹음
+// day: 이번 턴에서 지난 날수(소수까지) — 날이 흐르는 동안 눈이 조금씩 쌓이고 녹음
 export function groundMap(s, grid, day, old) {
   const G = s.gnd, t = Math.round(Math.max(0, Math.min(10, day)) * 5) / 50, key = `${s.turn}|${t}`; if (old && old.key === key && old.g === G) return old;
   const B = base(grid), M = old || { d: B.d.slice(), w: W, h: H, ver: 0, k: B.k, wrap: !!grid.wrap }, v = (a, b) => a.map((x, i) => x + (b[i] - x) * t);

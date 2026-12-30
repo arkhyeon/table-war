@@ -97,7 +97,7 @@ export async function initStorage() {
     else if (!v || savedAt > v.savedAt) put(key, { raw, savedAt }); // 옛 저장·예비 저장 옮기기 (다 옮긴 뒤에만 지움)
     else ls.del(key);
   }));
-  if (failed && typeof indexedDB !== 'undefined' && mem.size === 0) toast('⚠️ 저장을 읽지 못했어요. 하던 판이 안 보이면 앱을 완전히 닫았다가 다시 열어 주세요', 9000);
+  if (failed && typeof indexedDB !== 'undefined' && mem.size === 0) toast('⚠️ 저장 데이터를 읽지 못했습니다. 진행 중인 판이 보이지 않으면 앱을 완전히 종료한 뒤 다시 실행하세요', 9000);
 }
 
 const read = (key) => { const v = mem.get(key); return v ? parse(v.raw) : null; };
@@ -115,7 +115,7 @@ export const savePurse = (p) => write(PURSE, p);
 let warned = false;
 export async function writeSave(data) {
   const ok = await write(keyOf(autoKey(data.state)), data);
-  if (!ok && !warned) toast('⚠️ 저장 공간이 부족해 자동 저장을 못 했어요. 폰의 남은 공간을 확인해 주세요', 9000);
+  if (!ok && !warned) toast('⚠️ 저장 공간이 부족해 자동 저장에 실패했습니다. 기기의 저장 공간을 확인하세요', 9000);
   warned = !ok;
 }
 // 앱이 뒤로 가거나 닫힐 때: 아직 다 못 쓴 저장을 바로 써지는 localStorage에도 남김

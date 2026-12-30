@@ -361,7 +361,7 @@ export function createGame(world, scn, seed, playerId, opts = {}, appearHistory 
     }
     const gp = biggest ? 1 : 3;
     for (let q = 0; q < gp; q++) spawnGeneral(s, n.id, rng, true);
-    s.log.push({ turn: 1, text: `🌾 ${n.name}: 사방에 적을 둔 중원의 나라 — 인재가 모여 장수 +${gp}, 병력 +${Math.round(60 * k)}%, 금 ${1 + 1.5 * k}배, 시작 땅이 대평야(세금 +20%·인구 +${Math.round(50 * k)}%)입니다.${biggest ? ' (이미 가장 큰 나라라 보너스 절반)' : ''}`, nations: [n.id], kind: 'info' });
+    s.log.push({ turn: 1, text: `🌾 ${n.name}: 사방에 적을 둔 중원의 세력 — 인재가 모여 장수 +${gp}, 병력 +${Math.round(60 * k)}%, 금 ${1 + 1.5 * k}배, 시작 땅이 대평야(세금 +20%·인구 +${Math.round(50 * k)}%)입니다.${biggest ? ' (이미 가장 큰 세력이라 보너스 절반)' : ''}`, nations: [n.id], kind: 'info' });
   }
   // 도적단: 빈 땅 열 곳 중 세 곳쯤에 그 시대의 도적이 소굴을 틀고 있음 (변방일수록 많이). 수비만 하고 천천히 불어남
   const year = scn.startYear ?? 1;

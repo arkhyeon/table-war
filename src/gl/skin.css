@@ -73,5 +73,5 @@ input[type="checkbox"] { vertical-align: middle; }
 
 .home-art { -gl-skin: hero; }
 .duel { -gl-skin: duel; }
-.home-title b, .home-sub, .home-seal, .setup-top h2 { -gl-font: title; }
+.home-title b, .home-sub, .home-seal, .setup-top h2, .bh-top h2, .ld-low h2, .ld-sub, .hb-top b { -gl-font: title; }
 .home-btn.home-go { -gl-skin: gold-shine; }

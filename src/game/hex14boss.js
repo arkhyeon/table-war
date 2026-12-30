@@ -1,6 +1,6 @@
 // ───────── 토벌 연합: 우리가 아직 크지 않을 때 오는 천하 결전 (통일 모드) ─────────
-// 30순부터, 천하에서 가장 센 나라가 힘의 4분의 1쯤을 쥐면(순이 지날수록 문턱이 낮아짐) 이웃들이 우리를 맹주로 받들어 함께 치자고 함 — 사건 카드라 거절해도 됨
-//   · 받아들이면: 이웃들과 정전, 그 나라와 전쟁, 원군. 18순 안에 그 나라의 도읍(멀면 전선 가까운 본진)을 우리가 빼앗으면 천하의 주인
+// 30턴부터, 천하에서 가장 센 나라가 힘의 4분의 1쯤을 쥐면(턴이 지날수록 문턱이 낮아짐) 이웃들이 우리를 맹주로 받들어 함께 치자고 함 — 사건 카드라 거절해도 됨
+//   · 받아들이면: 이웃들과 정전, 그 나라와 전쟁, 원군. 18턴 안에 그 나라의 도읍(멀면 전선 가까운 본진)을 우리가 빼앗으면 천하의 주인
 //   · 힘이 비슷한 맞수면 연합 없이 둘이서 천하를 걸고 겨룸
 //   · 못 빼앗으면 연합만 흩어지고 판은 이어짐. 반년 뒤 다시 기회가 옴
 // s.final = { boss: true, stage, head: 칠 나라, cap: 빼앗을 성, hq: 본진인가, ids: 그 나라와 속국, allies: 함께 싸우는 나라들, at, until, n0: 시작할 때 우리 도시, took: 그동안 빼앗은 그 나라 성 }
@@ -16,7 +16,7 @@ export const EVEN = 0.85, DUO = 0.5; // EVEN: 힘이 이만큼은 되면 맞수 
 export const WEAK = 0.15; // 힘이 이만큼도 안 되면 아무도 맹주로 받들지 않음
 const cityAll = (s) => s.castles.filter((c) => c.kind !== 'pass').length;
 export const bossNeed = (s) => Math.max(5, Math.min(10, Math.round(cityAll(s) * 0.04))); // 맹주로 불리려면 있어야 할 도시 수
-export const ripe = (turn) => Math.max(0.15, 0.32 - 0.006 * Math.max(0, turn - 24)); // 가장 센 나라가 쥔 힘의 몫: 30순 28%, 42순 21%, 52순부터 15%
+export const ripe = (turn) => Math.max(0.15, 0.32 - 0.006 * Math.max(0, turn - 24)); // 가장 센 나라가 쥔 힘의 몫: 30턴 28%, 42턴 21%, 52턴부터 15%
 const ownN = (s) => bloc(s).reduce((a, id) => a + own(s, id), 0);
 const side = (s, id) => [id, ...vassalsOf(s, id)];
 // 우리 말고 홀로 선 나라들을 힘(속국까지) 순으로
@@ -45,7 +45,7 @@ export function bossPick(s, grid) {
   }
   return null;
 }
-// 순마다: 때가 되면 사건 카드로 물음
+// 턴마다: 때가 되면 사건 카드로 물음
 export function bossAsk(s, grid) {
   if (s.keepPlaying || s.turn < BOSS_FROM || s.turn < (s.bossRest || 0) || s.affair) return;
   const x = bossPick(s, grid); if (!x) return;
@@ -56,8 +56,8 @@ export function bossStart(s, grid, x) {
   s.final = { boss: true, stage: 'call', even: !!x.even, head: x.boss, cap: x.cap, hq: !!x.hq, ids: side(s, x.boss), allies: x.allies.slice(), at: s.turn + FINAL_CALL, until: s.turn + FINAL_CALL + FINAL_LEN, n0: ownN(s), took: 0 };
   bind(s, grid);
   const B = s.nations[x.boss], c = s.castles[x.cap];
-  tell(s, x.even ? `⚔️ ${B.name}과(와)의 결전` : `⚔️ ${B.name} 토벌 연합`, `${x.even ? `우리와 ${B.name}이(가) 천하를 걸고 겨룹니다. 다른 나라들은 숨죽이고 지켜봅니다.` : `${names(s, s.final.allies)}이(가) 우리를 맹주로 받들고 싸움을 멈췄습니다.`} ${FINAL_CALL}순 뒤 ${x.even ? '싸움이 시작됩니다' : '원군이 오고 함께 쳐들어갑니다'}. 그때부터 ${FINAL_LEN}순 안에 ${x.hq ? '적의 본진' : '적의 도읍'} ${c.name}을(를) 우리가 빼앗으면 천하의 주인이 됩니다.`, { faces: [king(s, x.boss)].filter(Boolean), tile: c.tile, big: x.even ? '천하 결전' : `${B.name} 토벌`, bigSub: x.even ? `${B.name}과(와) 천하를 걸고` : '우리가 맹주입니다' });
-  return x.even ? '' : `${names(s, s.final.allies)}과(와) 정전을 맺었습니다.`;
+  tell(s, x.even ? `⚔️ ${B.name}과(와)의 결전` : `⚔️ ${B.name} 토벌 연합`, `${x.even ? `우리와 ${B.name}이(가) 천하를 걸고 결전을 벌입니다. 다른 세력은 중립을 지킵니다.` : `${names(s, s.final.allies)}이(가) 우리를 맹주로 추대하고 휴전했습니다.`} ${FINAL_CALL}턴 뒤 ${x.even ? '결전이 시작됩니다' : '원군이 도착해 함께 진격합니다'}. 그때부터 ${FINAL_LEN}턴 안에 ${x.hq ? '적의 본진' : '적의 도읍'} ${c.name}을(를) 우리가 함락하면 천하를 통일합니다.`, { faces: [king(s, x.boss)].filter(Boolean), tile: c.tile, big: x.even ? '천하 결전' : `${B.name} 토벌`, bigSub: x.even ? `${B.name}과(와) 천하를 걸고` : '우리가 맹주입니다' });
+  return x.even ? '' : `${names(s, s.final.allies)}과(와) 정전을 체결했습니다.`;
 }
 // 약조를 이어 가고(우리·함께 싸우는 나라끼리), 칠 나라와 맺은 약조는 끊음
 function bind(s, grid) {
@@ -94,38 +94,38 @@ function sendAid(s, grid, k) {
   const at = []; let left = sum; for (const [i, c] of to.entries()) { if (left <= 0) break; const x = i === to.length - 1 ? left : Math.min(left, Math.max(0, roomOf(c, s))); if (x < 500) continue; c.troops += x; left -= x; at.push(c.name); }
   return sum ? { sum, at, from: L.map(([id]) => id) } : null;
 }
-const quit = (s, title, text, rest = BOSS_LOST) => { const pals = s.final.allies; s.bossRest = s.turn + rest; s.final = null; for (const id of pals) addRel(s, s.playerId, id, -3); tell(s, title, `${text} 맺은 정전은 몇 순 뒤 끝납니다.`); };
+const quit = (s, title, text, rest = BOSS_LOST) => { const pals = s.final.allies; s.bossRest = s.turn + rest; s.final = null; for (const id of pals) addRel(s, s.playerId, id, -3); tell(s, title, `${text} 체결한 정전은 몇 턴 뒤 종료됩니다.`); };
 
 export function bossTurn(s, grid) {
   const f = s.final, P = s.playerId, B = s.nations[f.head], cap = s.castles[f.cap];
   if (f.stage === 'war' && bloc(s).includes(cap.owner)) return bossWon(s);
   if (!B.alive || !own(s, f.head) || lordOf(s, f.head) !== null) { // 우리 말고 다른 나라가 무너뜨림: 우리가 그 땅을 셋 넘게 빼앗았으면 우리 공
     if (f.took >= 3) return bossWon(s);
-    return quit(s, `🕊️ ${B.name}이(가) 무너짐`, `맹주인 우리가 나서기도 전에 ${B.name}이(가) 무너졌습니다. 연합은 흩어지고, 천하의 주인은 아직 가려지지 않았습니다.`);
+    return quit(s, `🕊️ ${B.name}이(가) 무너짐`, `결전이 시작되기 전에 ${B.name}이(가) 멸망해 연합이 해산했습니다.`);
   }
-  if (cap.owner !== f.head) { const g = goalOfHead(s, grid, f.head, REACH); f.cap = g.c.id; f.hq = g.hq; if (f.stage === 'war') fortify(s, grid, 0.15); tell(s, g.hq ? '⚔️ 적의 새 본진' : '⚔️ 적의 새 도읍', `${B.name}이(가) ${g.c.name}(으)로 물러났습니다. 이제 그곳을 빼앗으면 끝납니다.`, { tile: g.c.tile }); }
-  if (ownN(s) < Math.max(2, f.n0 * 0.5)) return quit(s, '🕊️ 연합이 흩어짐', '맹주인 우리 땅이 크게 줄자 함께하던 나라들이 저마다 갈라졌습니다.');
+  if (cap.owner !== f.head) { const g = goalOfHead(s, grid, f.head, REACH); f.cap = g.c.id; f.hq = g.hq; if (f.stage === 'war') fortify(s, grid, 0.15); tell(s, g.hq ? '⚔️ 적의 새 본진' : '⚔️ 적의 새 도읍', `${B.name}이(가) ${g.c.name}(으)로 퇴각했습니다. 이제 그곳을 함락하면 승리합니다.`, { tile: g.c.tile }); }
+  if (ownN(s) < Math.max(2, f.n0 * 0.5)) return quit(s, '🕊️ 연합이 흩어짐', '우리 영토가 크게 줄어 연합이 해산했습니다.');
   bind(s, grid);
-  if (!f.even && !f.allies.length) return quit(s, '🕊️ 연합이 흩어짐', '함께 싸울 나라가 남지 않았습니다.');
+  if (!f.even && !f.allies.length) return quit(s, '🕊️ 연합이 흩어짐', '남은 동맹 세력이 없습니다.');
   if (f.stage === 'call') {
     if (s.turn < f.at) return;
     f.stage = 'war'; bind(s, grid); const a = sendAid(s, grid, 1); fortify(s, grid, f.even ? 0.3 : 0.22); const g = setLord(s);
-    tell(s, '🔥 결전의 날', `${a ? `${names(s, a.from)}이(가) 보낸 원군 ${fmtTroops(a.sum)}이 ${a.at.join('·')}에 닿았습니다. ` : ''}${f.even ? `${B.name}이(가) 온 힘을 다해 쳐들어옵니다.` : `온 연합이 ${B.name}을(를) 향해 깃발을 올렸습니다.`}${g ? ` ${s.castles[f.cap].name}은(는) ${g.name}이(가) 지킵니다.` : ''} ${FINAL_LEN}순 안에 ${s.castles[f.cap].name}을(를) 빼앗으세요!`, { faces: [king(s, f.head)].filter(Boolean), tile: s.castles[f.cap].tile, big: '결전의 날', bigSub: `${B.name}과(와) 천하를 걸고` }, 'bad');
+    tell(s, '🔥 결전의 날', `${a ? `${names(s, a.from)}이(가) 보낸 원군 ${fmtTroops(a.sum)}이 ${a.at.join('·')}에 도착했습니다. ` : ''}${f.even ? `${B.name}이(가) 총공세를 시작했습니다.` : `연합군이 ${B.name}을(를) 향해 진격합니다.`}${g ? ` ${s.castles[f.cap].name}은(는) ${g.name}이(가) 지킵니다.` : ''} ${FINAL_LEN}턴 안에 ${s.castles[f.cap].name}을(를) 점령하세요!`, { faces: [king(s, f.head)].filter(Boolean), tile: s.castles[f.cap].tile, big: '결전의 날', bigSub: `${B.name}과(와) 천하를 걸고` }, 'bad');
     return;
   }
   setLord(s); spill(s, grid); if (s.turn < f.until) relief(s, grid);
-  // 여섯 순마다: 그 사이 우리가 성을 빼앗았으면 원군이 더 옴
+  // 여섯 턴마다: 그 사이 우리가 성을 빼앗았으면 원군이 더 옴
   if ((s.turn - f.at) % 6 === 0 && s.turn < f.until && f.allies.length) {
     const a = f.took > (f.tookAt || 0) ? sendAid(s, grid, 0.6) : null; f.tookAt = f.took;
-    if (a) tell(s, '🤝 원군 도착', `우리가 앞장서 싸우는 것을 보고 ${names(s, a.from)}이(가) 원군 ${fmtTroops(a.sum)}을 더 보냈습니다. (${a.at.join('·')})`, { tile: s.castles.find((c) => c.owner === P && c.name === a.at[0])?.tile });
-    else log(s, '🤝 우리가 아직 적의 성을 빼앗지 못하자, 함께하는 나라들이 원군을 미룹니다.', 'info', [P]);
+    if (a) tell(s, '🤝 원군 도착', `우리의 선전에 ${names(s, a.from)}이(가) 원군 ${fmtTroops(a.sum)}을 추가로 보냈습니다. (${a.at.join('·')})`, { tile: s.castles.find((c) => c.owner === P && c.name === a.at[0])?.tile });
+    else log(s, '🤝 우리가 아직 적의 성을 함락하지 못해 동맹군이 원군을 미룹니다.', 'info', [P]);
   }
-  if (s.turn >= f.until) quit(s, '🏳️ 연합이 흩어짐', `반년이 지나도록 ${s.castles[f.cap].name}을(를) 빼앗지 못해 ${f.allies.length ? '연합이 흩어졌습니다' : '두 나라가 지쳐 물러섰습니다'}. 반년쯤 지나면 다시 기회가 옵니다.`);
+  if (s.turn >= f.until) quit(s, '🏳️ 연합 해산', `반년이 지나도록 ${s.castles[f.cap].name}을(를) 함락하지 못해 ${f.allies.length ? '연합이 해산했습니다' : '두 세력이 휴전했습니다'}. 반년 뒤 다시 기회가 옵니다.`);
 }
 // 그 나라의 도읍이 우리 손에: 나라째 항복해 천하의 주인이 됨 (더 이어서 남은 나라까지 통일할 수도 있음)
 export function bossWon(s) {
   const f = s.final, B = s.nations[f.head]; s.final = null; s.bossWon = s.turn;
   for (const id of f.ids) if (s.nations[id]?.alive) { s.pacts = s.pacts.filter((p) => !(p.a === id || p.b === id)); absorb(s, s.playerId, id); }
-  log(s, `👑 ${B.name}이(가) 무릎을 꿇었습니다. 온 천하가 우리를 우러러봅니다!`, 'capture', [s.playerId]);
+  log(s, `👑 ${B.name}이(가) 무릎을 꿇었습니다. 천하가 우리 것입니다!`, 'capture', [s.playerId]);
   s.over = { winner: s.playerId, final: true, boss: B.name, even: !!f.even };
 }

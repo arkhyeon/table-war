@@ -31,8 +31,8 @@ import { runEnd } from './hex14rogue.js';
 import { fieldShut, vassalShut } from './hex14field.js';
 
 export const ROLES = { farm: '농업', trade: '상업', draft: '징병' };
-export const FOOD_PER = 0.03; // 병사 1명이 한 순(10일)에 먹는 병량 (예전 0.02의 1.5배 — 0.02였을 땐 병량이 늘 170순 치씩 남았음)
-export const SALARY = 200; // 장수 녹봉 (금/순)
+export const FOOD_PER = 0.03; // 병사 1명이 한 턴(10일)에 먹는 병량 (예전 0.02의 1.5배 — 0.02였을 땐 병량이 늘 170턴 치씩 남았음)
+export const SALARY = 200; // 장수 녹봉 (금/턴)
 export const SORTIE_COST = 0.5; // 출진: 병사 1명당 금
 export const HARVEST_MONTH = 7; // 8월(가을) 상순에 수확
 
@@ -139,9 +139,9 @@ export function envoyOf(s, nid) {
   const pol = g ? g.pol : 40;
   return { g: g || null, pol, bonus: Math.max(-0.05, Math.min(0.2, (pol - 60) / 200)) + nationT(s, nid, '외교'), mult: 0.7 + pol / 150 };
 }
-// 한 순 금 수입 (도시 세금 합)
+// 한 턴 금 수입 (도시 세금 합)
 export const incomeOf = (s, nid) => s.castles.reduce((a, c) => a + (c.owner === nid ? goldOf(s, c) : 0), 0);
-// 친선 금액: 주는 나라와 받는 나라 수입(2순 치)의 기하평균 — 내가 커질수록, 상대가 클수록 같은 우호에 돈이 더 듦
+// 친선 금액: 주는 나라와 받는 나라 수입(2턴 치)의 기하평균 — 내가 커질수록, 상대가 클수록 같은 우호에 돈이 더 듦
 // 친선: 금 1만·3만 두 가지. 1만에 우호 +10 (크든 작든 같음, 사신 정치만큼 더)
 export const giftSizes = () => [10000, 30000];
 export const giftGain = (s, a, b, amt) => Math.min(30, Math.max(1, Math.round((amt / 10000) * 10 * envoyOf(s, a).mult)));
@@ -154,7 +154,7 @@ export function hegemonOf(s) {
   const total = s.castles.filter((c) => c.kind !== 'pass').length || 1;
   const ranked = s.nations.filter((n) => n.alive && !n.horde).map((n) => [n.id, cc(n.id)]).sort((x, y) => y[1] - x[1]);
   if (!ranked.length || ranked[0][1] < total * 0.3 || (ranked[1] && ranked[0][1] < ranked[1][1] * 1.5)) return null;
-  // 대세가 기운 나라(45% 이상)나 300순이 지난 판은 견제하지 않음 — 견제만 하다 끝없이 균형이 이어지지 않게
+  // 대세가 기운 나라(45% 이상)나 300턴이 지난 판은 견제하지 않음 — 견제만 하다 끝없이 균형이 이어지지 않게
   if (ranked[0][1] >= total * 0.45 || s.turn > 300) return null;
   return ranked[0][0];
 }
@@ -164,13 +164,13 @@ export function dominantOf(s) {
   const ranked = s.nations.filter((n) => n.alive && !n.horde).map((n) => [n.id, s.castles.filter((c) => c.owner === n.id && c.kind !== 'pass').length]).sort((x, y) => y[1] - x[1]);
   return ranked.length && ranked[0][1] >= total * 0.45 ? ranked[0][0] : null;
 }
-// 난세 도전: 우리가 맺을 수 있는 동맹·정전·공동 방어는 둘까지 (모두와 화친해 48순을 가만히 보내지 않게) — 유세객 카드면 하나 더
+// 난세 도전: 우리가 맺을 수 있는 동맹·정전·공동 방어는 둘까지 (모두와 화친해 48턴을 가만히 보내지 않게) — 유세객 카드면 하나 더
 export const pactMax = (s) => 2 + rm(s, s.playerId, 'pact');
 export const pactFull = (s) => !!s.rogue && (s.pacts || []).filter((p) => p.type !== 'vassal' && !p.edict && p.until > s.turn && (p.a === s.playerId || p.b === s.playerId)).length >= pactMax(s);
 // 카드 「천자의 조서」로 맺은 정전은 우리가 먼저 치면 그 나라만 풀림
 export function liftEdict(s, nid) {
   const p = nid === null || nid === undefined || nid < 0 ? null : pactOf(s, s.playerId, nid); if (!p?.edict) return;
-  s.pacts = s.pacts.filter((q) => q !== p); log(s, `📜 조서를 거두고 ${s.nations[nid].name}을(를) 칩니다.`, 'diplo', [s.playerId, nid]);
+  s.pacts = s.pacts.filter((q) => q !== p); log(s, `📜 ${s.nations[nid].name}과(와)의 정전 조서를 폐기하고 공격합니다.`, 'diplo', [s.playerId, nid]);
 }
 export function acceptChance(s, a, b, type) {
   if (shut(s, a, b)) return 0; // 천하 결전 중인 나라는 사신을 받지 않음
@@ -210,51 +210,51 @@ export function pactCost(s, a, b, type, renew = false) {
 
 export function gift(s, a, b, amt) {
   const n = s.nations[a];
-  if (n.gold < amt) return { ok: false, msg: '금이 모자랍니다.' };
+  if (n.gold < amt) return { ok: false, msg: '금이 부족합니다.' };
   const up = giftGain(s, a, b, amt);
   n.gold -= amt;
   s.nations[b].gold += amt;
   addRel(s, a, b, up);
-  log(s, `🎁 ${n.name}이(가) ${s.nations[b].name}에 금 ${fmtGold(amt)}을(를) 보내 친선했습니다.`, 'diplo', [a, b]);
+  log(s, `🎁 ${n.name}이(가) ${s.nations[b].name}에 금 ${fmtGold(amt)}을(를) 보내 친선을 맺었습니다.`, 'diplo', [a, b]);
   return { ok: true, msg: `친선: ${s.nations[b].name} 우호 +${up}` };
 }
 
-// 약조 연장: 6순 이하로 남았을 때 같은 약조를 더 이어 감 (새로 맺는 것보다 조금 쉬움)
+// 약조 연장: 6턴 이하로 남았을 때 같은 약조를 더 이어 감 (새로 맺는 것보다 조금 쉬움)
 export const RENEW_WINDOW = 6;
 export const renewChance = (s, a, b) => { const p = pactOf(s, a, b); return p && p.type !== 'vassal' ? Math.min(0.95, acceptChance(s, a, b, p.type) + 0.15) : 0; };
 export function renewPact(s, a, b, rng = Math.random) {
   const p = pactOf(s, a, b);
-  if (!p || p.type === 'vassal') return { ok: false, msg: '연장할 약조가 없습니다.' };
-  if (p.until - s.turn > RENEW_WINDOW) return { ok: false, msg: `아직 ${p.until - s.turn}순 남았습니다 (${RENEW_WINDOW}순 이하일 때 연장).` };
+  if (!p || p.type === 'vassal') return { ok: false, msg: '연장할 조약이 없습니다.' };
+  if (p.until - s.turn > RENEW_WINDOW) return { ok: false, msg: `아직 ${p.until - s.turn}턴 남았습니다 (${RENEW_WINDOW}턴 이하일 때 연장).` };
   const n = s.nations[a];
-  if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
+  if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 턴에 이미 사신을 보냈습니다.' };
   const cost = pactCost(s, a, b, p.type, true);
-  if (n.gold < cost) return { ok: false, msg: `예물 금 ${fmtGold(cost)}이 모자랍니다.` };
+  if (n.gold < cost) return { ok: false, msg: `예물 금 ${fmtGold(cost)}이 부족합니다.` };
   n.lastAsk = { ...(n.lastAsk || {}), [b]: s.turn };
   if (rng() < renewChance(s, a, b)) {
     n.gold -= cost; s.nations[b].gold += cost;
     p.until += p.type === 'truce' ? 18 : 36;
-    log(s, `🔁 ${s.nations[a].name}과(와) ${s.nations[b].name}이(가) ${PACT[p.type]}을(를) 연장했습니다 (${p.until - s.turn}순 남음).`, 'diplo', [a, b]);
-    return { ok: true, msg: `${PACT[p.type]} 연장! (${p.until - s.turn}순 남음)` };
+    log(s, `🔁 ${s.nations[a].name}과(와) ${s.nations[b].name}이(가) ${PACT[p.type]}을(를) 연장했습니다 (${p.until - s.turn}턴 남음).`, 'diplo', [a, b]);
+    return { ok: true, msg: `${PACT[p.type]} 연장! (${p.until - s.turn}턴 남음)` };
   }
   addRel(s, a, b, -3);
   return { ok: true, msg: `${s.nations[b].name}이(가) 연장을 거절했습니다.` };
 }
 export function propose(s, a, b, type, rng = Math.random) {
-  if (s.final?.boss && shut(s, a, b)) return { ok: false, msg: a === s.playerId ? '천하를 걸고 싸우는 중이라 사신을 받지 않습니다.' : '' };
-  if (pactOf(s, a, b)) return { ok: false, msg: '이미 맺은 약조가 있습니다.' };
+  if (s.final?.boss && shut(s, a, b)) return { ok: false, msg: a === s.playerId ? '천하 결전 중에는 사신을 받지 않습니다.' : '' };
+  if (pactOf(s, a, b)) return { ok: false, msg: '이미 체결한 조약이 있습니다.' };
   { const why = fieldShut(s, a, b); if (why) return { ok: false, msg: why }; }
-  if (s.noPact > s.turn) return { ok: false, msg: `천하가 어지러워 ${s.noPact - s.turn}순 동안 약조를 맺을 수 없습니다.` }; // 고비 「천하 대란」
-  if ((a === s.playerId || b === s.playerId) && pactFull(s)) return { ok: false, msg: `${s.rogue.world ? '세계 정복' : '난세 도전'}에서는 약조를 ${pactMax(s)}곳까지만 맺을 수 있습니다.` };
+  if (s.noPact > s.turn) return { ok: false, msg: `${s.noPact - s.turn}턴 동안 조약을 체결할 수 없습니다.` }; // 고비 「천하 대란」
+  if ((a === s.playerId || b === s.playerId) && pactFull(s)) return { ok: false, msg: `${s.rogue.world ? '세계 정복' : '난세 도전'}에서는 조약을 ${pactMax(s)}곳까지만 체결할 수 있습니다.` };
   const n = s.nations[a];
-  if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
+  if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 턴에 이미 사신을 보냈습니다.' };
   const cost = pactCost(s, a, b, type);
-  if (n.gold < cost) return { ok: false, msg: `예물 금 ${fmtGold(cost)}이 모자랍니다.` };
+  if (n.gold < cost) return { ok: false, msg: `예물 금 ${fmtGold(cost)}이 부족합니다.` };
   n.lastAsk = { ...(n.lastAsk || {}), [b]: s.turn };
   if (b === s.playerId && !s.spectator) {
     if (inLeague(s, a)) return { ok: false, msg: '' }; // 우리를 노리는 연합은 먼저 화친을 청하지 않음
     // 플레이어에게는 나라마다 석 달에 한 번, 한 번에 한 통만
-    // 모든 나라 합쳐서도 3순에 한 통까지 (나라가 많은 세계 지도에서 사신 창이 쏟아지지 않게)
+    // 모든 나라 합쳐서도 3턴에 한 통까지 (나라가 많은 세계 지도에서 사신 창이 쏟아지지 않게)
     if (s.inbox.length || s.turn - (n.askedPlayer ?? -99) < 9 || s.turn - (s.envoyAt ?? -99) < 3) return { ok: false, msg: '' };
     n.askedPlayer = s.turn;
     s.envoyAt = s.turn;
@@ -264,7 +264,7 @@ export function propose(s, a, b, type, rng = Math.random) {
   const yes = rng() < acceptChance(s, a, b, type);
   if (yes) { n.gold -= cost; s.nations[b].gold += cost; makePact(s, a, b, type); }
   else { addRel(s, a, b, -3); log(s, `✉️ ${s.nations[b].name}이(가) ${n.name}의 ${PACT[type]} 제안을 거절했습니다.`, 'diplo', [a, b]); }
-  return { ok: true, accepted: yes, msg: yes ? `${s.nations[b].name}과(와) ${PACT[type]}을(를) 맺었습니다!` : `${s.nations[b].name}이(가) 거절했습니다.` };
+  return { ok: true, accepted: yes, msg: yes ? `${s.nations[b].name}과(와) ${PACT[type]}을(를) 체결했습니다!` : `${s.nations[b].name}이(가) 거절했습니다.` };
 }
 
 export function makePact(s, a, b, type) {
@@ -279,7 +279,7 @@ export function makePact(s, a, b, type) {
     const other = u.nation === a ? b : a;
     if ((o?.kind === 'castle' && s.castles[o.id]?.owner === other) || (o?.kind === 'unit' && s.units.find((x) => x.id === o.id)?.nation === other)) { u.order = null; u.path = []; }
   }
-  log(s, `🤝 ${s.nations[a].name}과(와) ${s.nations[b].name}이(가) ${PACT[type]}을(를) 맺었습니다 (${type === 'truce' ? '반년' : '1년'}).`, 'diplo', [a, b]);
+  log(s, `🤝 ${s.nations[a].name}과(와) ${s.nations[b].name}이(가) ${PACT[type]}을(를) 체결했습니다 (${type === 'truce' ? '반년' : '1년'}).`, 'diplo', [a, b]);
 }
 
 export function answerInbox(s, i, yes) {
@@ -299,23 +299,23 @@ export const MARKET = { buy: 1.5, sell: 0.5 }; // 금 1 → 병량 1.5, 병량 1
 export function trade(s, nid, kind, amt) {
   const n = s.nations[nid];
   if (kind === 'buy') {
-    if (n.gold < amt) return { ok: false, msg: '금이 모자랍니다.' };
+    if (n.gold < amt) return { ok: false, msg: '금이 부족합니다.' };
     n.gold -= amt; n.food += Math.round(amt * MARKET.buy);
     return { ok: true, msg: `병량 +${fmtTroops(Math.round(amt * MARKET.buy))} (금 -${fmtGold(amt)})` };
   }
-  if (n.food < amt) return { ok: false, msg: '병량이 모자랍니다.' };
+  if (n.food < amt) return { ok: false, msg: '병량이 부족합니다.' };
   n.food -= amt; n.gold += Math.round(amt * MARKET.sell);
   return { ok: true, msg: `금 +${fmtGold(Math.round(amt * MARKET.sell))} (병량 -${fmtTroops(amt)})` };
 }
 
-// 병량은 저절로 (내 나라): 다음 순에 먹을 것이 모자라면 그만큼 금으로 사고, 다 못 먹을 만큼 쌓이면 팖. 컴퓨터는 제 형편대로 사고팖(aiTurn)
-export const foodEat = (s, nid) => Math.max(0, foodUse(s, nid) - foodIn(s, nid)); // 둔전 몫을 뺀, 순마다 줄어드는 병량
-export const feedCost = (s, nid) => (isHarvest(s) ? 0 : Math.ceil(Math.max(0, foodEat(s, nid) * 2 - s.nations[nid].food) / MARKET.buy)); // 이번 순이 끝날 때 병량을 사는 데 나갈 금
+// 병량은 저절로 (내 나라): 다음 턴에 먹을 것이 모자라면 그만큼 금으로 사고, 다 못 먹을 만큼 쌓이면 팖. 컴퓨터는 제 형편대로 사고팖(aiTurn)
+export const foodEat = (s, nid) => Math.max(0, foodUse(s, nid) - foodIn(s, nid)); // 둔전 몫을 뺀, 턴마다 줄어드는 병량
+export const feedCost = (s, nid) => (isHarvest(s) ? 0 : Math.ceil(Math.max(0, foodEat(s, nid) * 2 - s.nations[nid].food) / MARKET.buy)); // 이번 턴이 끝날 때 병량을 사는 데 나갈 금
 function feed(s, n) {
   const eat = foodEat(s, n.id), pay = Math.min(n.gold, Math.ceil(Math.max(0, eat - n.food) / MARKET.buy));
-  if (pay > 0) { n.gold -= pay; n.food += Math.round(pay * MARKET.buy); if (n.fed !== s.turn - 1) log(s, `🍚 모아 둔 병량이 다 떨어져, 이제 순마다 금으로 사서 먹입니다 (이번 순 금 ${fmtGold(pay)}).`, 'info', [n.id]); n.fed = s.turn; return; }
+  if (pay > 0) { n.gold -= pay; n.food += Math.round(pay * MARKET.buy); if (n.fed !== s.turn - 1) log(s, `🍚 비축 병량이 바닥나 매 턴 금으로 자동 구매합니다 (이번 턴 금 ${fmtGold(pay)}).`, 'info', [n.id]); n.fed = s.turn; return; }
   const left = s.rogue ? Math.max(1, runEnd(s) + 1 - s.turn) : 999, wait = (((HARVEST_MONTH * 3 - (s.turn - 1)) % 36) + 36) % 36, keep = eat * Math.min(left, wait + 36) * 1.5 + 40000;
-  if (n.food > keep + 10000) { const x = Math.round((n.food - keep) / 1000) * 1000; n.food -= x; n.gold += Math.round(x * MARKET.sell); log(s, `🌾 남아도는 병량 ${fmtTroops(x)}을(를) 팔아 금 ${fmtGold(Math.round(x * MARKET.sell))}을 벌었습니다.`, 'info', [n.id]); }
+  if (n.food > keep + 10000) { const x = Math.round((n.food - keep) / 1000) * 1000; n.food -= x; n.gold += Math.round(x * MARKET.sell); log(s, `🌾 초과 병량 ${fmtTroops(x)}을(를) 매각해 금 ${fmtGold(Math.round(x * MARKET.sell))}을 벌었습니다.`, 'info', [n.id]); }
 }
 
 // ── 인재 ──
@@ -333,14 +333,14 @@ export function recruitChance(s, g, nid, cityId) {
 export function recruit(s, gid, nid, rng = Math.random) {
   const g = s.generals[gid];
   if (!g) return { ok: false, msg: '없는 장수입니다.' };
-  if (g.tried === s.turn) return { ok: false, msg: '이번 순에는 이미 설득했습니다.' };
-  if (isRuler(g)) return { ok: false, msg: `${g.name}은(는) 한 나라의 군주였던 사람이라 신하가 되지 않습니다.` };
+  if (g.tried === s.turn) return { ok: false, msg: '이번 턴에는 이미 설득했습니다.' };
+  if (isRuler(g)) return { ok: false, msg: `${g.name}은(는) 군주 출신이라 등용할 수 없습니다.` };
   const city = g.status === 'free' ? s.castles[g.castle] : s.castles[g.heldAt]?.owner === nid ? s.castles[g.heldAt] : s.castles.find((c) => c.owner === nid); // 포로는 갇힌 성(잡힌 곳 가까운 성)에서 일함
   if (!city || (g.status === 'free' && city.owner !== nid)) return { ok: false, msg: '내 도시에 있는 재야만 등용할 수 있습니다.' };
   g.tried = s.turn;
   if (rng() >= recruitChance(s, g, nid, g.status === 'free' ? city.id : undefined)) { // 포로는 세 번 거절하면 처형 (hex14fate.js)
     if (g.status === 'prisoner') g.no = (g.no || 0) + 1;
-    return { ok: true, msg: g.status === 'prisoner' ? `${g.name}이(가) 거절했습니다 (${g.no}/${TRIES}번).` : `${g.name}이(가) 거절했습니다.` };
+    return { ok: true, msg: g.status === 'prisoner' ? `${g.name}이(가) 거절했습니다 (${g.no}/${TRIES}회).` : `${g.name}이(가) 거절했습니다.` };
   }
   const at = city;
   if (g.status === 'prisoner' && s.nations[g.nation]?.alive) addRel(s, nid, g.nation, -5);
@@ -350,7 +350,7 @@ export function recruit(s, gid, nid, rng = Math.random) {
   return { ok: true, msg: `${g.name} 등용 성공!` };
 }
 
-// 플레이어: 순이 끝날 때 내 성의 재야와 내 포로에게 저절로 등용을 권함 (그 순에 직접 권한 사람은 빼고)
+// 플레이어: 턴이 끝날 때 내 성의 재야와 내 포로에게 저절로 등용을 권함 (그 턴에 직접 권한 사람은 빼고)
 function autoRecruit(s) {
   const pid = s.playerId;
   if (s.spectator || !s.nations[pid]?.alive) return;
@@ -373,9 +373,9 @@ export function release(s, gid, by = s.playerId) {
     extra = pay > 0 ? ` 몸값 금 ${fmtGold(pay)}을(를) 받았습니다.` : '';
   }
   if (home) { freed(g, home); addRel(s, by, g.nation, 8); }
-  else if (isRuler(g)) { Object.assign(g, { status: 'gone', castle: null, captor: null }); return { ok: true, msg: `${g.name}은(는) 풀려나 은거했습니다.` }; }
+  else if (isRuler(g)) { Object.assign(g, { status: 'gone', castle: null, captor: null }); return { ok: true, msg: `${g.name}은(는) 석방되어 은거했습니다.` }; }
   else Object.assign(g, { status: 'free', nation: null, castle: s.castles.find((c) => c.owner === by && c.kind !== 'pass')?.id ?? s.castles.find((c) => c.kind !== 'pass').id, captor: null });
-  return { ok: true, msg: `${g.name}을(를) 풀어 주었습니다.${extra}` };
+  return { ok: true, msg: `${g.name}을(를) 석방했습니다.${extra}` };
 }
 
 export function execute(s, gid) {
@@ -414,18 +414,18 @@ export const jobGen = (s, c, role) => {
 export const sprawlOf = () => 1;
 // 특성: 머무는 장수의 정치·교역, 나라의 상업
 const traitGold = (s, c) => { const g = castleGens(s, c); return 1 + t14(g, '정치') + (c.port ? t14(g, '교역') : 0) + nationT(s, c.owner, '상업'); };
-// 특성: 머무는 장수의 모병·인덕 (자원병 명/순)
-const traitDraft = (s, c) => { const g = castleGens(s, c); return t14(g, '모병') + Math.round(t14(g, '인덕') * 300); }; // 인덕: 사람이 모여듦 (등급마다 +15·30·51명/순)
+// 특성: 머무는 장수의 모병·인덕 (자원병 명/턴)
+const traitDraft = (s, c) => { const g = castleGens(s, c); return t14(g, '모병') + Math.round(t14(g, '인덕') * 300); }; // 인덕: 사람이 모여듦 (등급마다 +15·30·51명/턴)
 // 인구와 금: 처음 인구 그대로면 100%, 징병으로 인구가 바닥나면 절반 (사이는 비례) — 처음보다 늘면 그대로 100%
 export const popGold = (c) => { const ref = c.pop0 || (c.popMax ? c.popMax / 1.2 : c.pop) || 1; return 0.5 + 0.5 * Math.max(0, Math.min(1, (c.pop || 0) / ref)); };
-// 카드로 순마다 들고 나는 금: 「천하의 유세객」(약조한 나라마다) − 「용병단」 삯
+// 카드로 턴마다 들고 나는 금: 「천하의 유세객」(약조한 나라마다) − 「용병단」 삯
 export const cardGold = (s, nid) => rm(s, nid, 'gift') * (s.pacts || []).filter((p) => p.until > s.turn && (p.a === nid || p.b === nid)).length - rm(s, nid, 'pay');
 export const goldOf = (s, c) => (c.kind === 'pass' || c.owner === null ? 0 : Math.round((1 + rm(s, c.owner, 'gold')) * traitGold(s, c) * (1200 + c.trade * 5 * (0.4 + 0.6 * landShare(s, c))) * (hasPolicy(s, c.owner, 'commerce') ? 1.2 : 1) * (1 + 0.2 * bl(c, 'market')) * popGold(c) * (1 + (jobGen(s, c, 'trade')?.pol || 0) * 0.005) * (c.founding ? 0.3 : 1) + marketGold(c))); // 상업 담당: 맡고 있는 동안 금 +정치×0.5%
 export const harvestOf = (s, c) => (c.kind === 'pass' || c.owner === null ? 0 : Math.round((1 + (jobGen(s, c, 'farm') ? t14([jobGen(s, c, 'farm')], '농정') + jobGen(s, c, 'farm').pol * 0.005 : 0)) * c.farm * 48 * (0.4 + 0.6 * landShare(s, c)) * (hasPolicy(s, c.owner, 'farming') ? 1.5 : 1) * (1 + 0.5 * bl(c, 'farmland')) * sprawlOf(s, c.owner) * (c.founding ? 0.3 : 1)));
 export const foodUse = (s, nid) => Math.round(powerOf(s, nid) * FOOD_PER * (hasPolicy(s, nid, 'farming') ? 0.5 : 1) * (1 + rm(s, nid, 'eat')));
-// 순마다 모이는 자원병: 인구·땅·징병 담당·특성·카드 (성에 인구×250명까지) + 병영
+// 턴마다 모이는 자원병: 인구·땅·징병 담당·특성·카드 (성에 인구×250명까지) + 병영
 export const volOf = (s, c, d = jobGen(s, c, 'draft')) => (c.kind === 'pass' || c.owner === null ? 0 : (c.troops < c.pop * 250 ? Math.round((c.pop * 15 * (0.5 + 0.5 * landShare(s, c)) + (d ? d.lead * 3 + t14([d], '징병') : 0) + traitDraft(s, c) + rm(s, c.owner, 'vol')) * (hasPolicy(s, c.owner, 'conscript') ? 1.15 : 1) * sprawlOf(s, c.owner)) : 0) + Math.round(130 * bl(c, 'barracks')));
-// 순마다 둔전에서 들어오는 병량, 소모에서 뺀 순 변화(+면 쌓임)
+// 턴마다 둔전에서 들어오는 병량, 소모에서 뺀 순 변화(+면 쌓임)
 export const foodIn = (s, nid) => s.castles.reduce((a, c) => a + (c.owner === nid ? foodMake(s, c) : 0), 0);
 export const foodNet = (s, nid) => foodIn(s, nid) - foodUse(s, nid);
 export const isHarvest = (s) => (s.turn - 1) % 36 === HARVEST_MONTH * 3;
@@ -453,7 +453,7 @@ export function govTurn(s, grid) {
       // 성벽 보수, 인구 회복
       c.dur = Math.min(c.maxDur, c.dur + c.maxDur * ((hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0.05) + t14(castleGens(s, c), '축성') + rm(s, c.owner, 'fix')));
       c.popMax = c.popMax || c.pop * 1.2;
-      // 인구 회복: 순마다 1%+100명, 농업 담당이 있으면 정치÷40 천 명 더 (정치 80 → +2천)
+      // 인구 회복: 턴마다 1%+100명, 농업 담당이 있으면 정치÷40 천 명 더 (정치 80 → +2천)
       if (c.pop < c.popMax) c.pop = Math.round(Math.min(c.popMax, c.pop + (c.pop * 0.01 + 0.1 + (f && c.kind !== 'pass' ? f.pol / 40 : 0)) * (1 + (topOf(c, 'clinic') ? 1 : 0) + (hasPolicy(s, c.owner, 'relief') ? 1 : 0))) * 10) / 10; // 의성(의원 3단계)·구휼: 두 배로
     }
     // 장수 녹봉: 1명당 금 150
@@ -468,13 +468,13 @@ export function govTurn(s, grid) {
     if (n.id === s.playerId && !s.spectator) feed(s, n);
     {
       const capG = 100000 + s.castles.filter((c) => c.owner === n.id && c.kind !== 'pass').length * 10000;
-      if (n.gold > capG) { const loss = Math.round((n.gold - capG) * 0.05); n.gold -= loss; if (n.id === s.playerId && loss >= 5000 && s.turn % 6 === 0) log(s, `💸 국고가 넘쳐(${fmtGold(capG)} 넘음) 금 ${fmtGold(loss)}이 새어 나갔습니다. 징병·용병·시설에 쓰세요.`, 'info', [n.id]); }
+      if (n.gold > capG) { const loss = Math.round((n.gold - capG) * 0.05); n.gold -= loss; if (n.id === s.playerId && loss >= 5000 && s.turn % 6 === 0) log(s, `💸 국고가 넘쳐(${fmtGold(capG)} 넘음) 금 ${fmtGold(loss)}이 유실되었습니다. 징병·시설에 투자하세요.`, 'info', [n.id]); }
     }
     if (n.food < 0) {
       // 병량이 떨어지면 병사가 흩어지고 사기가 꺾임
       for (const c of s.castles) if (c.owner === n.id) c.troops = Math.round(c.troops * 0.93);
       for (const u of s.units) if (u.nation === n.id) { u.troops = Math.round(u.troops * 0.93); u.morale = Math.max(0, u.morale - 10); }
-      if (n.id === s.playerId) log(s, '🍚 병량이 바닥나 병사들이 흩어지고 있습니다!', 'bad', [n.id]);
+      if (n.id === s.playerId) log(s, '🍚 병량이 바닥나 병사들이 이탈합니다!', 'bad', [n.id]);
       n.food = 0;
     }
   }
@@ -502,11 +502,11 @@ function spreadLand(s, grid) {
       s.owner[t] = c.owner ?? -1;
       n -= 1;
     }
-    // 내 관할 안의 남의 땅: 그 나라 부대가 그 칸·옆에 없으면 순마다 2칸씩 되찾음 (남이 칠하고 간 땅이 몇 년씩 그대로 남지 않게)
+    // 내 관할 안의 남의 땅: 그 나라 부대가 그 칸·옆에 없으면 턴마다 2칸씩 되찾음 (남이 칠하고 간 땅이 몇 년씩 그대로 남지 않게)
     // 단, 그 땅 주인의 부대가 이 성 10칸 안에 있으면(공성·원정 중) 되찾지 않음 — 싸우는 중에 보급로가 끊기지 않게
     let back = 2;
     const busy = new Set(s.units.filter((u) => u.nation !== c.owner && (grid.dist(u.tile, c.tile) <= 10 * (grid.k || 1) || (u.order?.kind === 'castle' && u.order.id === c.id))).map((u) => u.nation));
-    // 부대가 지나가며 남긴 한 줄짜리 땅(여섯 이웃 가운데 넷 이상이 우리 땅)은 한 번에 되찾음 — 지도에 애벌레 같은 줄이 몇 순씩 남지 않게. 동맹·정전국 줄은 그쪽 부대가 가까이 있어도 (보급은 우리 땅으로도 이어짐). 사방이 우리 땅인 외딴 칸은 언제나
+    // 부대가 지나가며 남긴 한 줄짜리 땅(여섯 이웃 가운데 넷 이상이 우리 땅)은 한 번에 되찾음 — 지도에 애벌레 같은 줄이 몇 턴씩 남지 않게. 동맹·정전국 줄은 그쪽 부대가 가까이 있어도 (보급은 우리 땅으로도 이어짐). 사방이 우리 땅인 외딴 칸은 언제나
     for (let k = 0; k < 2; k++) for (const t of dt[c.id]) {
       const o = s.owner[t]; if (o < 0 || o === c.owner || by(t, o)) continue;
       const n4 = grid.nb[t].filter((x) => s.owner[x] === c.owner).length; if (n4 < 4 || (n4 < grid.nb[t].length && busy.has(o) && enemy(s, c.owner, o)) || s.castles.some((x) => x.tile === t)) continue;
@@ -530,7 +530,7 @@ function spreadLand(s, grid) {
   }
   fadeTrails(s, grid, dt);
 }
-// 주인 없는 성 둘레에 부대가 지나가며 칠한 땅: 순이 바뀌면 걷힘 (지나간 자국이 지도에 줄줄이 남지 않게).
+// 주인 없는 성 둘레에 부대가 지나가며 칠한 땅: 턴이 바뀌면 걷힘 (지나간 자국이 지도에 줄줄이 남지 않게).
 // 다만 그 나라 부대가 딛고 있으면, 제 땅에서 거기까지 이어지는 가장 짧은 한 줄(보급로)은 남김
 export function fadeTrails(s, grid, dt = districtTiles(s)) {
   const free = new Uint8Array(grid.N), seen = new Uint8Array(grid.N), at = {};
@@ -566,10 +566,10 @@ function diplomacyTurn(s, rng, grid) {
   s.eventsQ = s.eventsQ || [];
   for (const p of s.pacts) {
     if (p.type === 'vassal') continue;
-    // 플레이어 약조: 끝나기 3순 전부터 할 일 목록과 소식 카드로, 끝날 때는 창으로 알림
+    // 플레이어 약조: 끝나기 3턴 전부터 할 일 목록과 소식 카드로, 끝날 때는 창으로 알림
     if (p.until === s.turn + 1) {
-      log(s, `📜 ${s.nations[p.a].name}과(와) ${s.nations[p.b].name}의 ${PACT[p.type]}이(가) 끝납니다.`, 'diplo', [p.a, p.b]);
-      if (me !== null && (p.a === me || p.b === me)) s.eventsQ.push({ title: `${PACT[p.type]} 종료`, text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이(가) 끝났습니다. 이제 서로 칠 수 있습니다!`, nations: [other(p)] });
+      log(s, `📜 ${s.nations[p.a].name}과(와) ${s.nations[p.b].name}의 ${PACT[p.type]}이(가) 만료되었습니다.`, 'diplo', [p.a, p.b]);
+      if (me !== null && (p.a === me || p.b === me)) s.eventsQ.push({ title: `${PACT[p.type]} 종료`, text: `${s.nations[other(p)].name}과(와)의 ${PACT[p.type]}이(가) 만료되었습니다. 이제 적대 관계입니다!`, nations: [other(p)] });
     }
   }
   s.pacts = s.pacts.filter((p) => (p.type === 'vassal' || p.until > s.turn + 1) && s.nations[p.a].alive && s.nations[p.b].alive);

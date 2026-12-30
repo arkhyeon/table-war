@@ -117,12 +117,15 @@ export const bolt = (p, { col = [205, 220, 255, 1], h = 300, dur = 620, layer = 
 };
 // 꽂히는 깃발
 export const flag = (p, col, { dur = 1900, layer = 'under', wait = 0 } = {}) => push({ layer, dur, wait, draw: (g, t, ms, C) => { const [x, y, k = 1] = at(p) || []; if (x == null) return; const d = clamp(ms / 200), y0 = y - 110 * (1 - d * d) * k, a = t > 0.8 ? (1 - t) / 0.2 : 1, H = 58 * k; if (ms > 200 && ms < 620 && gfx().q < 2) { const e = (ms - 200) / 420, r = (14 + 34 * out(e)) * k; g.add(ID, x - r, y - r * 0.5, r * 2, r, 24, DUST[0], (1 - e) * 0.9, { bw: 0.42, col2: DUST[1], uv: [4, 0, 0, 0] }, C, 0); } g.add(ID, x - 1.6 * k, y0 - H, 3.2 * k, H, 0, [92, 62, 34, 1], a, { r: [2, 2, 2, 2] }, C, 0); const N = 9; for (let i = 0; i < N; i++) { const w = Math.sin(ms * 0.012 - i * 0.65) * (i * 0.42) * k; g.add(ID, x + (1.5 + i * 3.8) * k, y0 - H + 2 * k + w, 4.2 * k, 23 * k, 0, col.map((v, j) => (j < 3 ? Math.min(255, v * (0.86 + 0.2 * Math.sin(ms * 0.012 - i * 0.65 + 1))) : v)), a, {}, C, 0); } g.add(ID, x - 4 * k, y0 - H - 6 * k, 8 * k, 8 * k, 9, [255, 220, 120, 1], a, { col2: SOLID, sf: 0.4 }, C, 0); } });
+// 가운데 창이 떠 있으면 그 윗변 (띠가 창 글을 가리지 않게 위로 비켜 섬)
+let cardAt = [0, null];
+const cardTop = () => { const now = performance.now(); if (now - cardAt[0] > 150) { const q = SELF.root?.querySelector('.h14-over .card')?.getBoundingClientRect(); cardAt = [now, q && q.height > 120 ? q.top : null]; } return cardAt[1]; };
 // 붓으로 그은 띠 위 큰 글씨
-export function title(s, sub, { col = [150, 26, 18, 1], txt = [255, 240, 205, 1], dur = 2100, y = 0.34, wait = 0, rays = false, glow = [255, 170, 60, 1] } = {}) {
+export function title(s, sub, { col = [150, 26, 18, 1], txt = [255, 240, 205, 1], dur = 2100, y = 0.34, wait = 0, rays = false, glow = [255, 170, 60, 1], dodge = false } = {}) {
   const sd = Math.random() * 50;
   for (let i = list.length - 1; i >= 0; i--) if (list[i].ttl) { if (wait) wait = Math.max(wait, list[i].t0 + list[i].dur - performance.now()); else wait = Math.max(0, list[i].t0 + list[i].dur - performance.now()); break; }
   const e = push({ layer: 'over', dur, wait, draw: (g, t, ms) => {
-    const W = view.w, cx = W / 2, cy = view.h * y, i = out(clamp(ms / 260)), o = clamp((dur - ms) / 320), n = [...s].length, fs = Math.min(64, (W * 0.8) / Math.max(4, n * 0.95)), bw = Math.min(W * 1.06, Math.max(320, fs * n * 1.5)), h = fs * (sub ? 2.5 : 1.9);
+    const W = view.w, cx = W / 2, i = out(clamp(ms / 260)), o = clamp((dur - ms) / 320), n = [...s].length, fs = Math.min(64, (W * 0.8) / Math.max(4, n * 0.95)), bw = Math.min(W * 1.06, Math.max(320, fs * n * 1.5)), h = fs * (sub ? 2.5 : 1.9), up = dodge ? cardTop() : null, cy = up === null ? view.h * y : Math.max(h * 0.5 + 6, Math.min(view.h * y, up - h * 0.5 - 8));
     if (rays && !view.reduce) g.add(ID, cx - W * 0.7, cy - W * 0.7, W * 1.4, W * 1.4, 11, glow, 0.35 * o * i, { sf: 7, uv: [ms * 0.0004, 0, 0, 0] }, null, 0);
     g.add(ID, cx - bw / 2, cy - h * 0.9, bw, h * 1.8, 9, [0, 0, 0, 1], 0.5 * o, { col2: SOLID, sf: 1 }, null, 0);
     g.add([i, 0, 0, 1, cx, cy], -bw / 2, -h / 2, bw, h, 13, col, 0.94 * o, { uv: [sd, 0, 0, 0] }, null, 0);

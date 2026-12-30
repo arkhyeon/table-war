@@ -71,7 +71,7 @@ export function rollWeather(s, grid) {
   const rng = makeRng(`wx:${s.seed}:${s.turn}`);
   s.weather = { kind, wind: Math.floor(rng() * 6), winter: m === 11 || m <= 1 };
 }
-// ── 땅의 상태: 구역마다 쌓인 눈(sn)과 젖음(wt) 0~100. sn0·wt0은 이번 순이 시작될 때 값 — 열흘에 걸쳐 바뀜 ──
+// ── 땅의 상태: 구역마다 쌓인 눈(sn)과 젖음(wt) 0~100. sn0·wt0은 이번 턴이 시작될 때 값 — 열흘에 걸쳐 바뀜 ──
 // 눈은 오면 쌓이고 날이 풀리면 녹아 땅을 적심. 비는 땅을 적시고 개면 마름
 const thaw = (m0, lat) => { const m = lat < 0 ? (m0 + 6) % 12 : m0, a = Math.abs(lat); return m === 11 || m <= 1 ? (a >= 48 ? 4 : 10) : m === 2 || m === 10 ? (a >= 48 ? 22 : 45) : 100; };
 function groundStep(sn, wt, kind, m, lat) {
@@ -80,7 +80,7 @@ function groundStep(sn, wt, kind, m, lat) {
 }
 function stepGround(s, grid, z) {
   let g = s.gnd; const n = WX_C * WX_R, lat = (k) => latOfZone(grid, k % WX_C, (k / WX_C) | 0);
-  if (!g || g.t < s.turn - 1) { // 처음이거나 옛 저장: 지난 아홉 순의 날씨를 되짚어 셈 (날씨는 씨앗과 순에서 정해지므로 똑같이 나옴)
+  if (!g || g.t < s.turn - 1) { // 처음이거나 옛 저장: 지난 아홉 턴의 날씨를 되짚어 셈 (날씨는 씨앗과 턴에서 정해지므로 똑같이 나옴)
     g = { t: s.turn - 1, sn: Array(n).fill(0), wt: Array(n).fill(0) };
     for (let t = s.turn - 9; t < s.turn; t++) { const m = (((Math.floor((t - 1) / 3) % 12) + 12) % 12), w = zonesOf(s, grid, t); for (let k = 0; k < n; k++) [g.sn[k], g.wt[k]] = groundStep(g.sn[k], g.wt[k], w[k], m, lat(k)); }
   }
@@ -95,10 +95,10 @@ export function zoneMix(grid, x, y) {
   const X = (k) => (grid.wrap ? ((k % WX_C) + WX_C) % WX_C : Math.max(0, Math.min(WX_C - 1, k))), lat = grid.latAt ? grid.latAt(x, y) : 49 - v * 40;
   return { z: [j * WX_C + X(i), j * WX_C + X(i + 1), (j + 1) * WX_C + X(i), (j + 1) * WX_C + X(i + 1)], w: [(1 - f) * (1 - g), f * (1 - g), (1 - f) * g, f * g], cold: smooth(22, 31, Math.abs(lat)), lat };
 }
-export const groundDay = (s) => Math.max(0, Math.min(1, (s.day || 0) / 10)); // 이번 순 안에서 얼마나 지났나
+export const groundDay = (s) => Math.max(0, Math.min(1, (s.day || 0) / 10)); // 이번 턴 안에서 얼마나 지났나
 // 그 칸에 쌓인 눈·젖음 (0~1): 화면에 하얗게·짙게 보이는 만큼
 const mixCache = new WeakMap(); // 지도마다 칸 → 걸친 구역과 비중 (한 번 본 칸은 다시 셈하지 않음)
-export const ensureGround = (s, grid) => { if (!s.gnd && s.wx && grid) stepGround(s, grid, s.wx); return s.gnd; }; // 옛 저장: 순 가운데서 열어도 바로 땅 상태가 있게 (씨앗과 순에서 정해지는 값이라 언제 셈해도 같음)
+export const ensureGround = (s, grid) => { if (!s.gnd && s.wx && grid) stepGround(s, grid, s.wx); return s.gnd; }; // 옛 저장: 턴 가운데서 열어도 바로 땅 상태가 있게 (씨앗과 턴에서 정해지는 값이라 언제 셈해도 같음)
 export function groundAt(s, grid, tile) {
   const G = s.gnd || ensureGround(s, grid); if (!G || !grid || !(tile >= 0)) return { snow: 0, wet: 0 };
   let C = mixCache.get(grid); if (!C) mixCache.set(grid, (C = new Map())); let q = C.get(tile); if (!q) C.set(tile, (q = zoneMix(grid, ...grid.center(tile))));
@@ -113,7 +113,7 @@ export const weatherText = (s) => { const w = s.weather || { kind: 'clear' }; re
 // 땅 상태를 말로: [짧은 말, 이동에 미치는 까닭]
 export function groundWords(s, grid, tile) {
   const g = groundAt(s, grid, tile), r = grid.river[tile], o = [];
-  if (r) o.push(g.snow >= FROZEN ? '꽁꽁 언 강 (그냥 건넘)' : g.wet >= 0.5 ? '불어난 강 (건너기 힘듦)' : '강');
+  if (r) o.push(g.snow >= FROZEN ? '얼어붙은 강 (이동 제한 없음)' : g.wet >= 0.5 ? '불어난 강 (이동력 추가 소모)' : '강');
   if (g.snow >= 0.6) o.push('깊은 눈'); else if (g.snow >= 0.25) o.push('쌓인 눈'); else if (g.snow >= 0.06) o.push('살짝 덮인 눈');
   if (g.wet >= 0.5) o.push('질척한 땅'); else if (g.wet >= 0.2) o.push('젖은 땅');
   return o;
@@ -223,7 +223,7 @@ export function duelSlip(s, q = duelCase(s)) {
   const g = ace(gensOf(s, q.mu.gens), 'intel'), sage = ace(gensOf(s, q.fu.gens), 'intel'), see = sage ? seeRate(sage.intel, g.intel) : 0;
   return { g, sage: see > 0 ? sage : null, p: Math.max(0, Math.min(0.9, (g.intel - 55) / 50)) * (1 - see) };
 }
-const duelPow = (s, g, nid) => g.war + t14([g], '맹장') * 60 + t14([g], '무쌍') + rm(s, nid, 'duel'); // 무력 + 특성(맹장·무쌍) + 카드 「패왕」
+export const duelPow = (s, g, nid) => g.war + t14([g], '맹장') * 60 + t14([g], '무쌍') + rm(s, nid, 'duel'); // 무력 + 특성(맹장·무쌍) + 카드 「패왕」
 // 다섯 합까지: 무력 + 운으로 체력을 깎음. 차이 10이면 아래쪽이 여덟 번에 한 번, 20이면 스무 번에 한 번쯤 이김
 function duelRounds(pa, pb, rng) {
   let ha = 100, hb = 100; const rounds = [];
@@ -238,33 +238,33 @@ export function maybeDuel(s, u, t, rng) {
   if (s.duelDone?.[`${u.id}-${t.id}`] || s.duelDone?.[`${t.id}-${u.id}`]) return null;
   const top = (x) => gensOf(s, x.gens).sort((p, q) => q.war - p.war)[0], a = top(u), b = top(t);
   if (!a || !b || a.war < 75 || b.war < 75 || rng() > (rm(s, u.nation, 'duel') || rm(s, t.nation, 'duel') ? 0.18 : 0.06)) return null;
-  const ask = !s.spectator && !s.tutGame && (u.nation === s.playerId || t.nation === s.playerId); if (ask && (s.duelAsk || s.day >= DAYS)) return null; // 한 번에 하나씩, 순의 마지막 날에는 묻지 않음 (다음 순에 다시 만남)
+  const ask = !s.spectator && !s.tutGame && (u.nation === s.playerId || t.nation === s.playerId); if (ask && (s.duelAsk || s.day >= DAYS)) return null; // 한 번에 하나씩, 턴의 마지막 날에는 묻지 않음 (다음 턴에 다시 만남)
   (s.duelDone ||= {})[`${u.id}-${t.id}`] = 1;
   if (ask) { s.duelAsk = { u: u.id, t: t.id, a: a.id, b: b.id, tile: t.tile }; return null; }
   return duel(s, u, t, a, b, rng);
 }
 function duel(s, u, t, a, b, rng) {
-  const rounds = duelRounds(duelPow(s, a, u.nation), duelPow(s, b, t.nation), rng), [ha, hb] = rounds[rounds.length - 1], base = { a: a.name, b: b.name, an: u.nation, bn: t.nation, rounds, tile: t.tile };
+  const rounds = duelRounds(duelPow(s, a, u.nation), duelPow(s, b, t.nation), rng), [ha, hb] = rounds[rounds.length - 1], base = { a: a.name, b: b.name, aw: a.war, bw: b.war, an: u.nation, bn: t.nation, rounds, tile: t.tile };
   s.duels ||= [];
   // 둘 다 쓰러지면 무승부: 둘 다 물러나고 양쪽 사기만 조금 꺾임
   if (ha <= 0 && hb <= 0) {
     u.morale -= 10; t.morale -= 10;
-    const d = { ...base, winner: null, fate: ' 둘 다 말에서 떨어져 무승부!' }; s.duels.push(d);
-    log(s, `⚔️ 일기토! ${a.name} 대 ${b.name} — 둘 다 쓰러져 무승부.`, 'battle', [u.nation, t.nation]);
+    const d = { ...base, winner: null, fate: ' 양쪽 모두 낙마 — 무승부!' }; s.duels.push(d);
+    log(s, `⚔️ 일기토! ${a.name} 대 ${b.name} — 무승부.`, 'battle', [u.nation, t.nation]);
     return d;
   }
   const winA = ha === hb ? duelPow(s, a, u.nation) >= duelPow(s, b, t.nation) : ha > hb, [W, Lo, wu, lu] = winA ? [a, b, u, t] : [b, a, t, u];
   // 이긴 쪽: 사기 크게 오르고 진 쪽 병사가 겁먹고 흩어짐, 이긴 장수는 무력이 자라기도 함
   lu.morale -= 30; wu.morale = Math.min(100, wu.morale + 20);
   const flee = Math.round(lu.troops * (rm(s, wu.nation, 'duel') ? 0.25 : 0.08)); lu.troops -= flee;
-  let fate = ` ${Lo.name}의 병사 ${flee.toLocaleString()}명이 달아났습니다.`;
+  let fate = ` ${Lo.name}의 병사 ${flee.toLocaleString()}명 이탈.`;
   if (W.war < 100 && rng() < 0.3) { W.war += 1; fate += ` ${W.name} 무력 +1!`; }
   // 진 장수: 크게 지면 넷에 한 번 사로잡히고 넷에 한 번 크게 다침, 아슬아슬하게 져도 가끔 다침 (「무쌍」과 고비의 적장은 말고). 도적 두목은 목이 베임
   const big = Math.abs(ha - hb) > 45, x = rng(), off = () => { lu.gens = lu.gens.filter((id) => id !== Lo.id); Lo.unit = null; if (!lu.gens.length) lu.morale = 0; };
-  if (s.nations[Lo.nation]?.outlaw) { if (big && x < 0.25) { off(); Lo.status = 'gone'; fate += ` ${Lo.name}이(가) 목이 베였습니다!`; } }
+  if (s.nations[Lo.nation]?.outlaw) { if (big && x < 0.25) { off(); Lo.status = 'gone'; fate += ` ${Lo.name}이(가) 참수되었습니다!`; } }
   else if (!t14([Lo], '무쌍') && !Lo.boss) {
-    if (big && x < 0.25 && !s.nations[W.nation]?.outlaw) { off(); jail(s, Lo, W.nation, { tile: wu.tile }); fate += ` ${Lo.name}이(가) 사로잡혔습니다!`; }
-    else if (x > 1 - (big ? HURT.duelBig : HURT.duel)) { off(); wound(s, Lo, `${W.name}의 창에 크게 다쳐`); fate += ` ${Lo.name}이(가) 크게 다쳤습니다!`; }
+    if (big && x < 0.25 && !s.nations[W.nation]?.outlaw) { off(); jail(s, Lo, W.nation, { tile: wu.tile }); fate += ` ${Lo.name}이(가) 포로가 되었습니다!`; }
+    else if (x > 1 - (big ? HURT.duelBig : HURT.duel)) { off(); wound(s, Lo, `일기토에서 ${W.name}에게 중상을 입어`); fate += ` ${Lo.name}이(가) 중상을 입었습니다!`; }
   }
   const d = { ...base, winner: W.name, fate }; s.duels.push(d);
   log(s, `⚔️ 일기토! ${a.name} 대 ${b.name} — ${W.name}의 승리.${fate}`, 'battle', [u.nation, t.nation]);
@@ -289,11 +289,11 @@ export function answerDuel(s, yes = duelWise(s)) {
   if (yes) { const d = duel(s, q.u, q.t, q.a, q.b, makeRng(`duel:${s.seed}:${s.turn}:${s.day}:${q.u.id}:${q.t.id}`)); if (d.winner === q.me.name) { s.tally ||= {}; s.tally.duel = (s.tally.duel || 0) + 1; } return d; }
   const w = duelSlip(s, q), who = { refused: true, me: q.me.name, foe: q.foe.name, wit: w.g.name, ids: [q.mu.nation, q.fu.nation] };
   if (makeRng(`slip:${s.seed}:${s.turn}:${s.day}:${q.u.id}:${q.t.id}`)() < w.p) {
-    log(s, `🧠 ${w.g.name}의 꾀로 ${w.g === q.me ? '' : `${q.me.name}이(가) `}${q.foe.name}의 일기토를 피했습니다. 잃은 것은 없습니다.`, 'battle', who.ids);
+    log(s, `🧠 ${w.g.name}의 계략으로 ${w.g === q.me ? '' : `${q.me.name}이(가) `}${q.foe.name}의 일기토를 회피했습니다. 피해 없음.`, 'battle', who.ids);
     return { ...who, slip: true };
   }
   const flee = Math.round(q.mu.troops * REFUSE.flee); q.mu.troops -= flee; q.mu.morale = Math.max(0, q.mu.morale - REFUSE.own); q.fu.morale = Math.min(100, q.fu.morale + REFUSE.foe);
-  log(s, `🏳️ ${q.me.name}이(가) ${q.foe.name}의 일기토에서 내뺐습니다! 우리 사기 −${REFUSE.own} · 적 사기 +${REFUSE.foe}, 병사 ${flee.toLocaleString()}명이 실망해 달아났습니다.`, 'battle', who.ids);
+  log(s, `🏳️ ${q.me.name}이(가) ${q.foe.name}의 일기토를 거절했습니다! 아군 사기 −${REFUSE.own} · 적 사기 +${REFUSE.foe}, 병사 ${flee.toLocaleString()}명 이탈.`, 'battle', who.ids);
   return { ...who, flee };
 }
 
@@ -446,7 +446,7 @@ function outlaws(s, grid, rng) {
       const x = Math.min(8000, Math.round(n.gold * 0.06));
       if (x >= 500) {
         n.gold -= x;
-        const text = `해적이 ${c.name} 항구를 털어 금 ${fmtGold(x)}을(를) 빼앗았습니다. (조선소가 있으면 막습니다)`;
+        const text = `해적이 ${c.name} 항구를 약탈해 금 ${fmtGold(x)}을(를) 가져갔습니다. (조선소가 있으면 방지)`;
         if (c.owner === s.playerId && !s.spectator) pushEvent(s, { title: '해적', text, nations: [c.owner] });
         else log(s, `🏴‍☠️ ${text}`, 'info', [c.owner]);
       }
@@ -455,7 +455,7 @@ function outlaws(s, grid, rng) {
 }
 
 // 반란: 너무 커진 나라는 도읍에서 먼 변방 도시가 가끔 떨어져 나감 (수비가 얇은 성부터. 장수나 병사 2만이 지키는 성과 「구휼」을 편 나라는 안 일어남)
-// 이번 순에 흔들리는 성 (없으면 null)
+// 이번 턴에 흔들리는 성 (없으면 null)
 export function shaky(s, grid, n, rng) {
   if (!n?.alive || n.horde || n.policies?.includes('relief')) return null;
   const total = s.castles.filter((c) => c.kind === 'city').length || 1, mine = s.castles.filter((c) => c.owner === n.id && c.kind === 'city'), share = mine.length / total;
@@ -476,7 +476,7 @@ export function breakAway(s, grid, n, c, rng) {
   c.troops = Math.max(6000, Math.round(c.troops * 0.9));
   for (const t of districtTiles(s)[c.id]) if (s.owner[t] === n.id) s.owner[t] = to === null ? -1 : to;
   s.owner[c.tile] = to === null ? -1 : to;
-  return `나라가 너무 커져 변방이 흔들립니다. ${c.name}에서 반란이 일어나 ${to === null ? '떨어져 나갔습니다' : `${s.nations[to].name}에 귀순했습니다`}!`;
+  return `세력이 너무 커져 변방이 흔들립니다. ${c.name}에서 반란이 일어나 ${to === null ? '떨어져 나갔습니다' : `${s.nations[to].name}에 귀순했습니다`}!`;
 }
 // 다른 나라의 반란. 내 나라는 먼저 「흔들리는 변방」 사건으로 물어봄 (hex14affairs.js)
 function revolts(s, grid, rng) {

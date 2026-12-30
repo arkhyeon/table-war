@@ -26,9 +26,9 @@ export function AffairCard({ game, onPick, onClose }) {
   );
 }
 
-// 사건으로 얻어 몇 순 동안 가는 효과와 갚을 돈 (세력 탭)
+// 사건으로 얻어 몇 턴 동안 가는 효과와 갚을 돈 (세력 탭)
 export function Boons({ game }) {
   const L = [...(game.boons || []).map((b) => ['⏳', b.name, BOON[b.k]?.(b.v), b.till - game.turn]), ...(game.debts || []).map((d) => ['💸', d.name, `금 ${d.gold > 0 ? '+' : '−'}${fmtGold(Math.abs(d.gold))}`, d.turn - game.turn])];
   if (!L.length) return null;
-  return <div className="sec"><div className="sec-h">⏳ 이어지는 일</div>{L.map(([ic, n, t, left], i) => <div key={i} className="boon-row"><span>{ic}</span><b>{n}</b><span>{t}</span><small>{left}순 {ic === '💸' ? '뒤' : '남음'}</small></div>)}</div>;
+  return <div className="sec"><div className="sec-h">⏳ 지속 효과</div>{L.map(([ic, n, t, left], i) => <div key={i} className="boon-row"><span>{ic}</span><b>{n}</b><span>{t}</span><small>{left}턴 {ic === '💸' ? '뒤' : '남음'}</small></div>)}</div>;
 }

@@ -183,6 +183,7 @@ function measure() {
   view.w = Win.innerWidth; view.h = Win.innerHeight; view.dpr = uiDpr(); const q = (s) => Win.matchMedia?.(s).matches; view.coarse = !!q('(pointer: coarse)'); view.hover = !q('(hover: none)'); view.reduce = !!q('(prefers-reduced-motion: reduce)');
   const p = D.createElement('div'); p.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'; D.body.append(p); const c = Win.getComputedStyle(p); view.sat = parseFloat(c.paddingTop) || 0; view.sar = parseFloat(c.paddingRight) || 0; view.sab = parseFloat(c.paddingBottom) || 0; view.sal = parseFloat(c.paddingLeft) || 0; p.remove();
 }
+export let fontReady = Promise.resolve(); // 제목 글꼴이 준비됨 (시작 화면이 기다림)
 export function start(app, css) {
   D.body.style.cssText = 'margin:0;overflow:hidden;background:#12141a;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;position:fixed;inset:0';
   measure(); initSheet(css);
@@ -190,8 +191,8 @@ export function start(app, css) {
   glcv = D.createElement('canvas'); glcv.id = 'game'; glcv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:2;touch-action:none;display:block;outline:none'; D.body.append(glcv); SELF.mount = (e) => D.body.insertBefore(e, glcv);
   try { gpu = new Gpu(glcv); } catch (e) { // WebGL2가 없는 기기: 2D 캔버스에 안내만
     const c = D.createElement('canvas'), w = Win.innerWidth, h = Win.innerHeight, k = Win.devicePixelRatio || 1; c.width = w * k; c.height = h * k; c.style.cssText = `position:fixed;inset:0;width:${w}px;height:${h}px;z-index:3`; D.body.append(c);
-    const x = c.getContext('2d'); x.scale(k, k); x.fillStyle = '#16120e'; x.fillRect(0, 0, w, h); x.textAlign = 'center'; x.fillStyle = '#e8b75a'; x.font = '700 20px sans-serif'; x.fillText('이 기기에서는 화면을 그릴 수 없어요', w / 2, h / 2 - 30);
-    x.fillStyle = '#cbbfa8'; x.font = '15px sans-serif'; ['그래픽 기능(WebGL2)이 꺼져 있거나 없습니다.', '브라우저를 새 판으로 올리거나', '다른 브라우저로 열어 주세요.'].forEach((t, i) => x.fillText(t, w / 2, h / 2 + 4 + i * 24)); console.warn(e.message); return;
+    const x = c.getContext('2d'); x.scale(k, k); x.fillStyle = '#16120e'; x.fillRect(0, 0, w, h); x.textAlign = 'center'; x.fillStyle = '#e8b75a'; x.font = '700 20px sans-serif'; x.fillText('이 기기에서는 실행할 수 없습니다', w / 2, h / 2 - 30);
+    x.fillStyle = '#cbbfa8'; x.font = '15px sans-serif'; ['그래픽 기능(WebGL2)이 꺼져 있거나 없습니다.', '브라우저를 최신 버전으로 업데이트하거나', '다른 브라우저를 사용하세요.'].forEach((t, i) => x.fillText(t, w / 2, h / 2 + 4 + i * 24)); console.warn(e.message); return;
   }
   gpu.onRestore = () => dirty();
   const L = (t, f, o) => glcv.addEventListener(t, f, o); L('pointerdown', down); L('pointermove', move); L('pointerup', up); L('pointercancel', (e) => { const n = pts.get(e.pointerId) || SELF.root; pts.delete(e.pointerId); caps.delete(e.pointerId); if (press) chain(press.n, 'active', false); press = null; dirty(); fire('pointercancel', n, e); }); L('pointerleave', (e) => e.pointerType === 'mouse' && !press && setHover(null));
@@ -199,7 +200,7 @@ export function start(app, css) {
   L('contextmenu', (e) => { e.preventDefault(); fire('contextmenu', hit(e.clientX, e.clientY), e); });
   L('wheel', (e) => { e.preventDefault(); const n = hit(e.clientX, e.clientY), k = scroller(n, e.deltaX, e.deltaY); if (k) { const u = e.deltaMode === 1 ? 30 : 1; k.scrollTo(k.sx + e.deltaX * u, k.sy + e.deltaY * u); } else fire('wheel', n, e); }, { passive: false });
   Win.addEventListener('keydown', key, true); const rs = () => { measure(); resheet(); need(); }; Win.addEventListener('resize', rs); onGfx(() => { if (view.dpr !== uiDpr()) rs(); else dirty(); }); Win.addEventListener('orientationchange', () => setTimeout(rs, 200));
-  try { const ff = new FontFace('TW Title', `url(${titleFont})`); ff.load().then(() => { D.fonts.add(ff); resetFonts(); gpu.clearGlyphs(); resheet(); }).catch(() => {}); } catch { /* 글꼴이 없어도 기본 글꼴로 */ }
+  try { const ff = new FontFace('TW Title', `url(${titleFont})`); fontReady = ff.load().then(() => { D.fonts.add(ff); resetFonts(); gpu.clearGlyphs(); resheet(); }).catch(() => {}); } catch { /* 글꼴이 없어도 기본 글꼴로 */ }
   const r = R.createContainer(box, ConcurrentRoot, null, false, null, '', (e) => console.error(e), null); R.updateContainer(app, r, null, null);
   // 시험·점검용 창구
   Win.__ui = { q: (s) => SELF.root.querySelector(s), qa: (s) => SELF.root.querySelectorAll(s), hit, stat, root, gpu, view, build, body, prof: () => { const q = {}; for (const [k, f] of [['style', () => { SELF.dirtyStyle = true; }], ['layout', () => { SELF.dirtyLayout = true; SELF.pass++; }], ['build', () => {}], ['paint', () => paint(gpu)]]) { f(); const t = performance.now(); if (k === 'style' || k === 'layout') ensure(); else if (k === 'build') build(); else paint(gpu); q[k] = +(performance.now() - t).toFixed(1); } return { ...q, quads: gpu.total, calls: gpu.calls }; } };

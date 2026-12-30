@@ -1,7 +1,7 @@
 // ───────── 앞서가는 플레이어를 견제하는 연합 ─────────
 // 힘이 2등의 1.6배를 넘고 도시도 제법 많아지면(전체의 9%), 맞닿은 나라 2~3곳이 서로 싸움을 멈추고 함께 플레이어를 노림
 //   · 빠져나가게 하는 길: 한 나라씩 정전(값이 더 듦)·우호 60 이상, 또는 힘을 꺾음
-//   · 길어야 24순이고 풀린 뒤엔 반년 쉼. 도시 45%를 넘으면(대세) 더 모이지 않음 — 끝없이 균형만 이어지지 않게
+//   · 길어야 24턴이고 풀린 뒤엔 반년 쉼. 도시 45%를 넘으면(대세) 더 모이지 않음 — 끝없이 균형만 이어지지 않게
 // 컴퓨터끼리의 균형(통일 시험)은 그대로 두려고 플레이어에게만 씀
 import { log } from './hex14.js';
 import { powerOf, pactOf, makePact, relOf, addRel, bordering } from './hex14gov.js';
@@ -25,12 +25,12 @@ export function leagueTurn(s, grid) {
   if (L) {
     const left = L.members.filter((id) => !rest.some((n) => n.id === id && willing(n)));
     L.members = L.members.filter((id) => !left.includes(id));
-    const why = L.members.length < 2 ? '남은 나라가 모자라' : share >= 0.45 ? '대세가 기울어' : mine < second * 1.25 ? '우리 힘이 꺾이자' : s.turn - L.since >= LAST ? '여덟 달이 지나 결속이 풀려' : null;
+    const why = L.members.length < 2 ? '남은 세력이 부족해' : share >= 0.45 ? '대세가 기울어' : mine < second * 1.25 ? '우리 세력이 약해지자' : s.turn - L.since >= LAST ? '여덟 달이 지나 결속이 풀려' : null;
     if (why) {
       s.league = null; s.leagueRest = s.turn + REST;
-      tell('연합 해산', `${why} 우리를 견제하던 연합이 흩어졌습니다.`, L.members);
+      tell('연합 해산', `${why} 우리를 견제하던 연합이 해산했습니다.`, L.members);
     } else {
-      if (left.length) tell('연합 이탈', `${names(left)}이(가) 연합에서 빠졌습니다. 남은 나라: ${names(L.members)}`, left);
+      if (left.length) tell('연합 이탈', `${names(left)}이(가) 연합에서 빠졌습니다. 남은 세력: ${names(L.members)}`, left);
       bind(s, L.members);
     }
     return;
@@ -42,7 +42,7 @@ export function leagueTurn(s, grid) {
   for (const id of m) addRel(s, id, me, -10);
   s.inbox = (s.inbox || []).filter((x) => !(m.includes(x.from) && (x.type === 'truce' || x.type === 'ally'))); // 방금 보낸 화친 사신은 거둠
   bind(s, m);
-  tell(`반${my.name} 연합`, `우리 세력이 커지자 ${names(m)}이(가) 손을 잡았습니다. 서로 싸움을 멈추고 함께 우리를 노립니다. 한 나라씩 정전을 맺거나 우호를 ${LOYAL}까지 올리면 연합에서 빠집니다.`, m);
+  tell(`반${my.name} 연합`, `우리 세력이 커지자 ${names(m)}이(가) 연합을 결성했습니다. 서로 휴전하고 우리를 공격합니다. 각 세력과 정전을 체결하거나 우호를 ${LOYAL}까지 올리면 연합에서 빠집니다.`, m);
 }
 
 // 연합끼리는 싸우지 않고(정전을 이어 줌) 플레이어를 노림

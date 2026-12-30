@@ -1,6 +1,6 @@
 // 싸우기 전에 어림하기: 성을 치면 어떻게 될지(승산·며칠·잃을 병사), 포위된 성이 며칠 버틸지, 들판 싸움이 어떨지.
 // 실제 싸움(hex14.js stepDay)과 같은 식을 운(±10%·일기토) 없이, 전법과 계략은 하루 평균으로 쳐서 하루씩 돌려 봄. 판은 바꾸지 않음
-import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, MAZE, siegeCost, dragOf, DEF14, ARROW } from './hex14.js';
+import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, MAZE, siegeCost, dragOf, DEF14, ARROW, farFrom, FAR_LOSS } from './hex14.js';
 import { weatherAt, groundAt, fireMult, tacMean, tacRate, seeRate, plotPow, ace, lineUp, PLOT, DIG } from './hex14extra.js';
 import { isOutlaw } from './hex14outlaw.js';
 import { pathDays } from './hex14reach.js';
@@ -21,9 +21,9 @@ export const GRADES = {
 };
 const afloat = (s, grid, u) => (grid.sea[u.tile] ? (t14(gensOf(s, u.gens), '수군') ? 1 + t14(gensOf(s, u.gens), '수군') : u.ships || hasPolicy(s, u.nation, 'navy') ? 1 : 0.75) + 0.15 * Math.max(0, (+u.ships || 1) - 1) : 1);
 
-// 못 본 지 두 순이 넘은 남의 성은 그새 병사가 늘었을 수 있어, 순마다 600명(4천까지) 더 있다고 봄 (AI끼리 다섯 판에서 넷 가운데 셋은 이 안에 듦). 빈 성(중립)은 늘지 않음
+// 못 본 지 두 턴이 넘은 남의 성은 그새 병사가 늘었을 수 있어, 턴마다 600명(4천까지) 더 있다고 봄 (AI끼리 다섯 판에서 넷 가운데 셋은 이 안에 듦). 빈 성(중립)은 늘지 않음
 export const grown = (c, age) => (c.owner === null || age < 2 ? 0 : Math.min(4000, age * 600));
-// 내가 아는 그 성의 수비: 보이면 그대로, 안 보이면 마지막으로 본 병력(오래됐으면 조금 보태서)과 성벽(그 뒤 순마다 한 할씩 고쳤다고 침), 본 적 없으면 null
+// 내가 아는 그 성의 수비: 보이면 그대로, 안 보이면 마지막으로 본 병력(오래됐으면 조금 보태서)과 성벽(그 뒤 턴마다 한 할씩 고쳤다고 침), 본 적 없으면 null
 export function knownGuard(s, grid, c, pid = s.playerId) {
   if (c.owner === pid || !(fogOn(s) || troopsHidden(s)) || sightOf(s, grid)[c.tile]) return { troops: c.troops, dur: c.dur, sure: true };
   const it = s.intel?.[c.id];
@@ -41,7 +41,7 @@ export function siegeSim(s, grid, us, c, K, max = 45) {
       dig: every(p) * (1 - see) * DIG * pow * c.maxDur, burn: every(p * (hot ? 1.5 : 1)) * (1 - see) * PLOT * 1.6 * pow * (hot ? Math.max(1, f0) * (1 + hot) : f0), raid: sage ? every(tacRate(sage.intel) * (1 + rm(s, c.owner, 'tac'))) * (1 - seeRate(g?.intel || 0, sage.intel)) * PLOT * 1.6 * plotPow(cs.wit, st.wit) : 0 }; });
   const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
   while (day < max && T0 > 0) {
-    day++; if (day % 10 === 5) { if (K.fix) dur = Math.min(c.maxDur, Math.max(0, dur) + K.fix); if (K.grow) T0 += K.grow; } // 순이 바뀔 때마다 성벽을 고치고 병사를 새로 뽑음
+    day++; if (K.far) for (const x of L) if (x.n > 0) x.n *= 1 - K.far; if (day % 10 === 5) { if (K.fix) dur = Math.min(c.maxDur, Math.max(0, dur) + K.fix); if (K.grow) T0 += K.grow; } // 턴이 바뀔 때마다 성벽을 고치고 병사를 새로 뽑음
     const on = L.filter((x) => x.n > 300 && x.from < day), sum = on.reduce((a, x) => a + x.n, 0); if (!sum) { if (L.some((x) => x.n > 300)) continue; break; }
     for (const x of on) {
       const walled = dur > 0; dur -= (x.n * 0.004 * x.w) / iron + (walled ? x.dig : 0); if (dur <= 0 && wallDay === null) wallDay = day;
@@ -53,8 +53,10 @@ export function siegeSim(s, grid, us, c, K, max = 45) {
   const left = L.reduce((a, x) => a + Math.max(0, x.n), 0);
   return { days: T0 <= 0 ? day : null, wallDay, left, loss: start - left, start, guard: Math.max(0, T0) };
 }
-// 나라가 지키는 성은 치는 동안에도 순마다 성벽을 고치고 병사를 채움. 천 명쯤으로 치면 실제로 걸린 날과 가장 가까움 (이것을 빼면 실제의 4분의 3쯤으로 짧게 나왔음). 빈 성은 그대로
+// 나라가 지키는 성은 치는 동안에도 턴마다 성벽을 고치고 병사를 채움. 천 명쯤으로 치면 실제로 걸린 날과 가장 가까움 (이것을 빼면 실제의 4분의 3쯤으로 짧게 나왔음). 빈 성은 그대로
 const mended = (s, c, K) => (!K || c.owner === null || isOutlaw(s, c.owner) ? K : { ...K, fix: c.maxDur * (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0.05), grow: 1000 });
+// 그 성이 우리 땅에서 너무 멀면(보급 한계) 치는 동안에도 날마다 병사를 잃음
+const afar = (s, grid, c, nation, K) => K && { ...K, far: !s.final && farFrom(s, grid, nation, c.tile) > 0 ? FAR_LOSS : 0 };
 // 그 성을 치는 동안 옆의 적 성에서 우리를 덮치러 나올 만한 곳 (컴퓨터 나라가 정하는 셈 hex14ai.js 2)와 같이: 네 칸 안의 성은 우리 부대보다 두 배 넘게 세면 나옴). 아는 성만 셈.
 // 재 보니 이렇게 센 이웃을 두고 친 싸움은 열셋 가운데 둘만 이겼음. left: 싸우는 동안 남는 몫(끝날 무렵이 가장 약함) · need: 이만큼 데려가면 안 나옴
 export function ambush(s, grid, us, c, left = 1) {
@@ -69,16 +71,16 @@ export function ambush(s, grid, us, c, left = 1) {
 const gradeOf = (r) => (r.days === null ? 'no' : r.left >= r.start * 0.7 && r.days <= 16 ? 'good' : r.left >= r.start * 0.45 && r.days <= 26 ? 'fair' : 'hard');
 // 승산: 부대(들)로 이 성을 치면. 둘레의 적 부대가 구하러 올 수 있으면 near에 병력을 담아 줌
 export function siegeOdds(s, grid, us, c) {
-  const K = mended(s, c, knownGuard(s, grid, c)); if (!K || !us.length) return null;
+  const K = us.length ? afar(s, grid, c, us[0].nation, mended(s, c, knownGuard(s, grid, c))) : null; if (!K) return null;
   const r = siegeSim(s, grid, us, c, K), hit = r.days === null || s.final?.cap === c.id ? null : ambush(s, grid, us, c, r.left / Math.max(1, r.start)), sight = fogOn(s) ? sightOf(s, grid) : null;
   if (r.days !== null) r.days = Math.max(1, r.days - (us[0].from || 0)); // 내가 닿은 날부터
   const near = c.owner === null ? 0 : s.units.filter((u) => u.nation === c.owner && !u.routed && (!sight || sight[u.tile]) && grid.dist(u.tile, c.tile) <= 3 * (grid.k || 1)).reduce((a, u) => a + u.troops, 0);
   let g = gradeOf(r); if (near > r.start * 0.6 && g !== 'no') g = g === 'good' ? 'fair' : 'hard'; // 구하러 올 적이 가까우면 한 단계 낮춤
   if (hit && g !== 'no') g = 'hard'; // 옆의 센 적이 덮치러 나오면 성은 이겨도 부대를 잃음
-  const n1 = g === 'good' ? 0 : needTroops(s, grid, us[0], c, K, us.slice(1)); return { ...r, g, near, hit, sure: K.sure, turn: K.turn, need: n1 && hit ? Math.max(n1, hit.need) : n1 };
+  const n1 = g === 'good' ? 0 : needTroops(s, grid, us[0], c, K, us.slice(1)); return { ...r, g, near, hit, far: !!K.far, sure: K.sure, turn: K.turn, need: n1 && hit ? Math.max(n1, hit.need) : n1 };
 }
 // 이 장수(들)로 「유리」해지려면 병사가 얼마나 (천 단위, 10만까지 — 그래도 안 되면 null)
-export function needTroops(s, grid, u, c, K = mended(s, c, knownGuard(s, grid, c)), pals = []) {
+export function needTroops(s, grid, u, c, K = afar(s, grid, c, u.nation, mended(s, c, knownGuard(s, grid, c))), pals = []) {
   if (!K) return null; const ok = (n) => gradeOf(siegeSim(s, grid, [{ ...u, troops: n }, ...pals], c, K)) === 'good';
   let a = 1, b = 100; if (!ok(b * 1000)) return null;
   while (a < b) { const m = (a + b) >> 1; if (ok(m * 1000)) b = m; else a = m + 1; }

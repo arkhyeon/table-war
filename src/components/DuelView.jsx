@@ -22,7 +22,7 @@ export default function DuelView({ d, game, grid, pid, onSkip }) {
     const plan = duelPlan(d, pid), find = (n) => Object.values(game.generals).find((x) => x.name === n) || { name: n, war: 80, intel: 50, traits: [] };
     const who = [plan.me, 1 - plan.me].map((i) => { // 왼쪽이 내 장수
       const name = i ? d.b : d.a, nat = game.nations[i ? d.bn : d.an], g = find(name), tr = (g.traits || []).filter(([t]) => t === '맹장' || t === '무쌍').map(([t, l]) => ` · ${t}${t === '맹장' ? 'ⅠⅡⅢ'[l - 1] || '' : ''}`).join('');
-      return { name, sub: `${nat?.name || ''} · 무력 ${g.war}${tr}`, hex: nat?.color || '#c8b48a', nat: nat?.name, gen: g, wp: weaponOf(g) };
+      return { name, sub: `${nat?.name || ''} · 무력 ${(i ? d.bw : d.aw) ?? g.war}${tr}`, hex: nat?.color || '#c8b48a', nat: nat?.name, gen: g, wp: weaponOf(g) };
     });
     const mine = d.an === pid || d.bn === pid, won = !d.winner || !mine ? null : (d.winner === d.a ? d.an : d.bn) === pid;
     const msg = d.rounds.map((a, i) => { const b = i ? d.rounds[i - 1] : [100, 100], x = b[0] - a[0], y = b[1] - a[1], lead = x > y ? d.b : d.a; if (i === d.rounds.length - 1) return d.winner ? `${d.winner}의 마지막 일격!` : '둘 다 말에서 떨어집니다!'; return fixJosa(Math.max(x, y) >= 30 ? `회심의 일격! ${lead}의 큰 한 방!` : x === y ? '팽팽하게 맞섭니다!' : `${lead}이(가) 몰아붙입니다!`); });

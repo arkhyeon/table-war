@@ -6,9 +6,9 @@ import { fmtTroops } from './format.js';
 
 export const OUTLAW_KINDS = {
   도적: { mark: '도', desc: '들판의 도적 떼' },
-  산적: { mark: '산', desc: '산·숲에 숨어 사는 산적' },
-  비적: { mark: '비', desc: '사막·초원·변경을 떠도는 비적' },
-  해적: { mark: '해', desc: '바다에서 해안을 터는 해적' },
+  산적: { mark: '산', desc: '산·숲에 출몰하는 산적' },
+  비적: { mark: '비', desc: '사막·초원·변경에 출몰하는 비적' },
+  해적: { mark: '해', desc: '해안을 약탈하는 해적' },
 };
 // 무리 크기에 따른 우두머리 칭호
 export const rankOf = (troops) => (troops >= 15000 ? '총대장' : troops >= 10000 ? '대장' : troops >= 6000 ? '단장' : '두목');
@@ -33,7 +33,7 @@ const kindOf = (grid, t) => {
   return '도적';
 };
 
-// 순마다: 새 무리가 일어나고, 1천 아래로 줄어든 잔당은 흩어짐 (토벌하지 않으면 계속 남음)
+// 턴마다: 새 무리가 일어나고, 1천 아래로 줄어든 잔당은 흩어짐 (토벌하지 않으면 계속 남음)
 export function outlawTurn(s, grid, rng) {
   const oid = outlawId(s);
   for (const u of s.units) {
@@ -86,7 +86,7 @@ function spawnOne(s, grid, rng, oid, cities, cap) {
   const victims = owned.filter((c) => grid.dist(c.tile, spot) <= 8).map((c) => c.owner);
   // 안개 속 못 본 성의 이름이 소식으로 새지 않게, 우리에게 알릴 땐 가까운 우리 성 이름으로
   const nm = fogOn(s) && victims.includes(s.playerId) && near.owner !== s.playerId && !s.seen?.[near.tile] ? owned.filter((c) => c.owner === s.playerId).sort((x, y) => grid.dist(x.tile, spot) - grid.dist(y.tile, spot))[0] : near;
-  log(s, `🏴 ${nm.name} 근처에 ${name}의 ${kind} ${fmtTroops(troops)}이(가) 일어났습니다!`, 'bad', [...new Set(victims)]);
+  log(s, `🏴 ${nm.name} 근처에 ${name}의 ${kind} ${fmtTroops(troops)}이(가) 출몰했습니다!`, 'bad', [...new Set(victims)]);
   s.outlawStats = s.outlawStats || { rise: 0, smash: 0, kill: 0 }; s.outlawStats.rise++;
   return true;
 }
@@ -137,7 +137,7 @@ export function outlawGrow(s, u, add, morale, stat, why, nations = []) {
   }
   const gained = u.troops - before;
   if (gained >= 1000) s.fx.push({ type: 'tactic', tile: u.tile, text: `세력 +${fmtTroops(gained)}`, nation: u.nation });
-  if (gained >= 2000 && why) log(s, `🏴 ${g?.name || '도적'} 무리가 ${why} 세를 불렸습니다 (+${fmtTroops(gained)}, 이제 ${fmtTroops(u.troops)})`, 'bad', nations);
+  if (gained >= 2000 && why) log(s, `🏴 ${g?.name || '도적'} 무리가 ${why} 세력을 키웠습니다 (+${fmtTroops(gained)}, 현재 ${fmtTroops(u.troops)})`, 'bad', nations);
 }
 
 // 도적이 성을 깨면: 차지하지 않고 그 성은 주인 없는 중립 성이 됨 (수비병도 중립 성만큼 다시 모임), 도적은 다음 먹잇감으로
@@ -163,6 +163,6 @@ export function outlawSack(s, grid, c, u) {
   s.outlawStats = s.outlawStats || { rise: 0, smash: 0, kill: 0 }; s.outlawStats.smash++;
   // 성을 깨면 그 고을의 불만 백성이 무리에 들어옴 (인구가 많을수록)
   outlawGrow(s, u, c.kind === 'pass' ? 1500 : 3000 + Math.round((c.pop || 0) * 60), 25, 3, `${c.name}을(를) 깨고`, old !== null && old >= 0 ? [old] : []);
-  log(s, `🔥 ${gensOf(s, u.gens)[0]?.name}의 ${u.outlaw || '도적'}이(가) ${c.name}${old !== null && old >= 0 ? `(${s.nations[old]?.name})` : ''}을(를) 무너뜨렸습니다! 성은 주인 없는 땅이 되고, 도적은 다음 먹잇감을 찾아 떠납니다.`, 'bad', [old]);
+  log(s, `🔥 ${gensOf(s, u.gens)[0]?.name}의 ${u.outlaw || '도적'}이(가) ${c.name}${old !== null && old >= 0 ? `(${s.nations[old]?.name})` : ''}을(를) 함락했습니다! 성은 중립이 되고, 도적은 다음 목표로 이동합니다.`, 'bad', [old]);
   return old;
 }

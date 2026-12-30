@@ -11,7 +11,7 @@ const nameOf = (s, u) => gensOf(s, u.gens)[0]?.name || '';
 export function setMarch(s, id, on = true) {
   const u = s.units.find((x) => x.id === id); if (!u) return { ok: false, msg: '부대가 없습니다.' };
   if (on) { u.march = 1; delete u.scout; } else delete u.march;
-  return { ok: true, msg: on ? `🔁 ${nameOf(s, u)} 부대가 이길 만한 성을 찾아 계속 나아갑니다` : `${nameOf(s, u)} 부대가 이제 명령을 기다립니다` };
+  return { ok: true, msg: on ? `🔁 ${nameOf(s, u)} 부대가 연속 진격을 시작합니다` : `${nameOf(s, u)} 부대가 대기합니다` };
 }
 const WAIT = 4; // 칠 곳이 없을 때 사기를 채우며 기다려 보는 날
 // 스스로 고른 목표(u.aim = [성, 그때의 주인, 그때의 수비])를 그새 다른 나라가 차지했거나 수비가 크게 늘어 「무리」가 됐으면 그 성. 손수 내린 명령과 결전의 성은 그대로 둠
@@ -39,7 +39,7 @@ export function marchDay(s, grid) {
   for (const u of s.units) {
     if (!(u.march || u.aim) || u.dead) continue; if (u.nation !== pid) { delete u.march; delete u.aim; continue; }
     const L = lostAim(s, grid, u);
-    if (L) { u.order = null; u.path = []; const [, was, had = 0] = u.aim, by = L.owner !== was && L.owner !== null ? s.nations[L.owner]?.name : ''; delete u.aim; log(s, `🔁 ${by ? `${by}이(가) ${L.name}을(를) 먼저 차지해` : L.troops > had * 1.25 ? `${L.name}의 수비가 크게 늘어` : `${L.name}을(를) 칠 승산이 없어져`} ${nameOf(s, u)} 부대가 공격을 거두었습니다.`, 'info', [pid]); }
+    if (L) { u.order = null; u.path = []; const [, was, had = 0] = u.aim, by = L.owner !== was && L.owner !== null ? s.nations[L.owner]?.name : ''; delete u.aim; log(s, `🔁 ${by ? `${by}이(가) ${L.name}을(를) 먼저 점령해` : L.troops > had * 1.25 ? `${L.name}의 수비가 크게 늘어` : `${L.name} 공략 승산이 없어져`} ${nameOf(s, u)} 부대가 공격을 중단했습니다.`, 'info', [pid]); }
     if (!u.march) continue;
     if (u.routed || (!L && !idle.has(u))) { u.march = 1; continue; }
     const tired = u.troops < (u.max || u.troops) * 0.3 || u.troops < 3000, q = tired ? null : unitStrike(s, grid, u, null, (c) => (busy.get(c.id) || 0) > c.troops * 2, engines(s));
@@ -47,7 +47,7 @@ export function marchDay(s, grid) {
     if (u.march === 1) u.march = now + WAIT;
     if (!tired && now < u.march) { wait.push(u); continue; }
     const h = nearestCastle(s, grid, u.tile, pid); delete u.march; if (h) order(s, grid, u, 'castle', h.id);
-    log(s, `🔁 ${nameOf(s, u)} 부대가 ${tired ? '지쳐' : '더 칠 만한 성이 없어'} 진격을 멈추고 ${h ? `${h.name}(으)로 돌아갑니다` : '명령을 기다립니다'}.`, 'info', [pid]);
+    log(s, `🔁 ${nameOf(s, u)} 부대가 ${tired ? '피로 누적으로' : '승산 있는 성이 없어'} 진격을 중단하고 ${h ? `${h.name}(으)로 귀환합니다` : '대기합니다'}.`, 'info', [pid]);
   }
   // 혼자 칠 곳이 없는 진격 부대끼리 힘을 합침: 둘에서 넷이 함께 치면 「유리」한 가까운 성
   if (wait.length >= 2) {
@@ -84,8 +84,8 @@ export function sendFrontAll(s, grid) {
   // 결전 때는 들판에서 쉬는 부대도 결전지로 (칠 만한 곳이 바로 곁에 있으면 그대로 둠)
   if (S.length) for (const u of idleUnits(s, grid, s.playerId)) { if (unitStrike(s, grid, u)) continue; const to = S.map((c) => [grid.dist(c.tile, u.tile), c]).sort((a, b) => a[0] - b[0])[0]; if (to[0] <= 30 * (grid.k || 1) && orderNew(s, grid, u, 'castle', to[1].id).ok) back++; }
    const at = new Set(); for (const m of planGens(s, grid)) { const r = summonGeneral(s, grid, m.g, m.to, m.amt); if (r.ok) { n++; sum += m.amt; at.add(s.castles[m.to].name); } }
-  const t = sendFront(s, grid, s.playerId), a = n ? `🎖️ 장수 ${n}명이 병사 ${fmtTroops(sum)}을 이끌고 ${[...at].slice(0, 3).join('·')}${at.size > 3 ? ` 등 ${at.size}곳` : ''}(으)로 떠났습니다` : '';
-  return n || t.ok || back ? { ok: true, msg: [a, t.ok ? t.msg : '', back ? `⚑ 쉬던 부대 ${back}곳도 모입니다` : ''].filter(Boolean).join(' · ') } : t;
+  const t = sendFront(s, grid, s.playerId), a = n ? `🎖️ 장수 ${n}명이 병사 ${fmtTroops(sum)}을 이끌고 ${[...at].slice(0, 3).join('·')}${at.size > 3 ? ` 등 ${at.size}곳` : ''}(으)로 출발했습니다` : '';
+  return n || t.ok || back ? { ok: true, msg: [a, t.ok ? t.msg : '', back ? `⚑ 대기 부대 ${back}개도 집결` : ''].filter(Boolean).join(' · ') } : t;
 }
 
 // 총공격이 갈 수 있는 거리(날): 큰 나라는 성 사이가 멀고 겨울엔 눈길이 느려, 스무 날 넘는 길도 나섬
@@ -156,7 +156,7 @@ export function assaultGo(s, grid, rows, march = true) {
     let u = r.u !== undefined ? s.units.find((x) => x.id === r.u) : null;
     if (!u) { const T = r.kind === 'castle' ? s.castles[r.id] : null, q = T && sortie(s, grid, r.from, r.gs, r.n, false, T.tile); if (!q?.ok) continue; u = q.unit; }
     if (!orderNew(s, grid, u, r.kind, r.id).ok) continue;
-    if (r.kind === 'castle') goal(s, u, s.castles[r.id]); if (march) u.march = 1; if (r.eng) u.eng = 1; n++; sum += u.troops; one = `${nameOf(s, u)} 부대 ${fmtTroops(u.troops)}이 ${r.kind === 'castle' ? s.castles[r.id].name : '적 부대'}(으)로 나아갑니다!`;
+    if (r.kind === 'castle') goal(s, u, s.castles[r.id]); if (march) u.march = 1; if (r.eng) u.eng = 1; n++; sum += u.troops; one = `${nameOf(s, u)} 부대 ${fmtTroops(u.troops)}이 ${r.kind === 'castle' ? s.castles[r.id].name : '적 부대'}(으)로 진격합니다!`;
   }
-  return n ? { ok: true, msg: n === 1 ? `🔥 ${one}` : `🔥 ${n}부대 ${fmtTroops(sum)}이 한꺼번에 나아갑니다!` } : { ok: false, msg: '지금 나갈 수 있는 부대가 없습니다.' };
+  return n ? { ok: true, msg: n === 1 ? `🔥 ${one}` : `🔥 ${n}부대 ${fmtTroops(sum)}이 일제히 진격합니다!` } : { ok: false, msg: '출진할 수 있는 부대가 없습니다.' };
 }

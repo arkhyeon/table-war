@@ -1,5 +1,5 @@
 // ───────── 세계 정복: 세계 지도에서 성 하나를 골라, 내 장수단만으로 온 세계를 하나로 ─────────
-// 난세 도전의 천하통일 판(hex14rogue.js)을 세계 지도로 옮긴 것 → s.rogue.world = true. 순 제한은 없고, 나라가 많고 빈 땅이 거의 없음
+// 난세 도전의 천하통일 판(hex14rogue.js)을 세계 지도로 옮긴 것 → s.rogue.world = true. 턴 제한은 없고, 나라가 많고 빈 땅이 거의 없음
 // 1) worldGame: 판을 차리고 성을 고르는 화면으로 (s.picking = { lv, fog }) → 2) settleAt: 고른 성을 내 도읍으로 바꾸고 시작
 import { generateWorld } from './mapgen.js';
 import { getScenario } from './scenarios.js';
@@ -23,9 +23,9 @@ export const WORLD_ERAS = {
 };
 // 난이도: 이름은 rules.js의 DIFFICULTY(컴퓨터 나라의 수입·병력)와 같음. lv는 고비의 세기·이웃의 경계심·점수·상자 (hex14rogue.js), troops는 내 첫 병력, big은 클수록 빈 성이 큰 나라에 몰림 (많아야 most곳)
 export const WORLD_DIFF = {
-  easy: { name: '쉬움', lv: 2, troops: 40000, big: 1, most: 9, desc: '나라들이 고만고만하고 서툴러요. 18순 동안 우리를 먼저 치지 않아요' },
-  normal: { name: '보통', lv: 4, troops: 30000, big: 1.7, most: 14, desc: '큰 나라가 성을 많이 쥐고 있고, 부대를 합쳐 영리하게 싸워요' },
-  hard: { name: '어려움', lv: 7, troops: 25000, big: 2.2, most: 20, desc: '강대국이 저마다 넓은 땅을 차지했고 수입·병력도 20% 많아요. 커지는 우리를 앞다투어 노려요' },
+  easy: { name: '쉬움', lv: 2, troops: 40000, big: 1, most: 9, desc: '세력 간 격차가 작고 적 전술이 단순함 · 18턴간 선제공격 없음' },
+  normal: { name: '보통', lv: 4, troops: 30000, big: 1.7, most: 14, desc: '강대국이 많은 성을 보유하고 합동 공격 사용' },
+  hard: { name: '어려움', lv: 7, troops: 25000, big: 2.2, most: 20, desc: '강대국의 수입·병력 +20% · 성장하는 우리를 집중 견제' },
 };
 
 // 외딴 땅: 그 시대 판에 나라가 없는 곳이면 그 땅 사람들의 나라를 세움. [이름, 서, 남, 동, 북, 이름 명단]
@@ -68,7 +68,7 @@ const fill = (seed, { big, most }, tr = 1) => ({ base, castles, owner, shape, gr
 
 const optsOf = (diff) => ({ detail: 'coarse', difficulty: diff, revealMap: true, revealTroops: true, rememberExplored: true, histStats: true, spectator: true });
 // 성을 고르기 전의 판: 내 나라는 맨 끝에 자리만 있고 성이 없음
-export function worldGame({ id = 'world1200', seed, diff = 'normal', fog = true, name = '나의 나라' }) {
+export function worldGame({ id = 'world1200', seed, diff = 'normal', fog = true, name = '나의 세력' }) {
   const scn = getScenario(id), opts = optsOf(diff), world = generateWorld(scn, seed, opts.detail), s = createHex14(world, createGame(world, scn, seed, 0, opts), fill(seed, WORLD_DIFF[diff] || WORLD_DIFF.normal, DIFFICULTY[diff]?.troops)), pid = s.nations.length;
   s.nations.push({ id: pid, name, color: '#f2c230', alive: false, isPlayer: false, gold: 0, food: 0, horde: false, pools: [] });
   s.playerId = pid; s.spectator = true; s.picking = { diff, fog };
@@ -88,7 +88,7 @@ export function seatInfo(s, grid) {
 
 // 고른 성이 내 도읍이 됨. band: 내 장수단, pool: 풀린 카드
 export function settleAt(s, grid, cid, { band, pool, geo }) {
-  const c = s.castles[cid], pid = s.playerId, me = s.nations[pid], old = c?.owner, P = s.picking; if (!P || !c || c.kind === 'pass') return { ok: false, msg: '관문에서는 시작할 수 없어요.' };
+  const c = s.castles[cid], pid = s.playerId, me = s.nations[pid], old = c?.owner, P = s.picking; if (!P || !c || c.kind === 'pass') return { ok: false, msg: '관문은 거점으로 선택할 수 없습니다.' };
   const seat = seatInfo(s, grid).get(cid)?.hard, V = WORLD_DIFF[P.diff] || WORLD_DIFF.normal, K = grid.k || 1, was = old === null ? null : s.nations[old];
   for (let t = 0; t < s.owner.length; t++) if (s.district[t] === cid && (s.owner[t] >= 0 ? s.owner[t] === old : grid.passable(t) && grid.dist(t, c.tile) <= 8 * K)) s.owner[t] = pid;
   s.owner[c.tile] = pid; c.owner = pid; c.capital = true; c.bandit = null; c.pop = Math.max(c.pop, 60); c.dur = c.maxDur; c.troops = V.troops;
@@ -103,7 +103,7 @@ export function settleAt(s, grid, cid, { band, pool, geo }) {
   s.start = { startRank: s.nations.filter((n) => n.alive).length - 1, startCount: s.nations.filter((n) => n.alive).length, startIsland: seen.size < land * 0.15, seat }; s.playerStart = 1;
   delete s.picking; delete s.spectator; s.opts = { ...s.opts, spectator: undefined, revealMap: !P.fog, revealTroops: !P.fog };
   fixCapitals(s, true); setupRogue(s, { lv: V.lv, pool, band, grid, world: true }); placeSites(s, grid, { geo, year: getScenario(s.scenarioId)?.startYear ?? 1200 }); if (P.fog) scouted(s, grid);
-  log(s, `🌍 ${c.name}에서 세계 정복을 시작합니다.${was ? (next ? ` ${was.name}이(가) 성을 빼앗기고 이를 갈고 있습니다.` : ` 이 땅에 있던 ${was.name}은(는) 무너지고 장수들은 재야로 흩어졌습니다.`) : ''}`, 'info', [pid]);
+  log(s, `🌍 ${c.name}에서 세계 정복을 시작합니다.${was ? (next ? ` ${was.name}이(가) 성을 잃고 복수를 노립니다.` : ` 이곳의 ${was.name}은(는) 멸망하고 장수들은 재야로 흩어졌습니다.`) : ''}`, 'info', [pid]);
   return { ok: true, msg: '' };
 }
 // 내 나라 색: 둘레 나라들과 가장 헷갈리지 않는 것

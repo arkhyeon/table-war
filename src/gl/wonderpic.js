@@ -4,6 +4,7 @@ import { addArt } from './art.js';
 import { MapGL } from './mapgl.js';
 import { U } from '../game/boxart.js';
 import { paintWonder, wonderLand } from '../game/wonderart.js';
+import { castlePic } from '../game/citysprite.js';
 
 let live = null, own = null, timer = 0;
 export const lendGL = (g) => { live = g; };
@@ -33,3 +34,5 @@ addArt('site', 0, 0, (k, z = 'l') => {
   if (dark) { const t = document.createElement('canvas'); t.width = im.width; t.height = im.height; const d = t.getContext('2d'); d.drawImage(im, 0, 0); d.globalCompositeOperation = 'source-in'; d.fillStyle = '#4a4034'; d.fillRect(0, 0, t.width, t.height); c.globalAlpha = 0.8; c.drawImage(t, x, y, q, q); c.globalAlpha = 1; } else c.drawImage(im, x, y, q, q);
   const v = c.createRadialGradient(W / 2, H * 0.52, H * 0.5, W / 2, H * 0.52, W * 0.66); v.addColorStop(0, 'rgba(24,14,4,0)'); v.addColorStop(1, 'rgba(24,14,4,.55)'); c.fillStyle = v; c.fillRect(0, 0, W, H); return cv;
 });
+// 성 모양 미리보기 (꾸미기 창): <img src="art:castle|모양|깃발 색">
+addArt('castle', 0, 0, (st, col) => baker().shot(U, (g) => castlePic(g, st, g.rgba(col).slice(0, 3)), 256));

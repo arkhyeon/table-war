@@ -15,7 +15,7 @@ import { bondCredit, tidyItems } from './hex14items.js';
 import { BAND_STEPS, STAT_NAME } from './band.js';
 import { growMan } from './hex14band.js';
 
-// 이만큼 공적이 쌓일 때마다 하나 (적 병사 1명 = 공적 1, 내정 담당 1순 = 약 600~1,400: 그 일에 쓰는 능력이 높을수록 빨라 한꺼번에 몰리지 않음)
+// 이만큼 공적이 쌓일 때마다 하나 (적 병사 1명 = 공적 1, 내정 담당 1턴 = 약 600~1,400: 그 일에 쓰는 능력이 높을수록 빨라 한꺼번에 몰리지 않음)
 export const MERIT_STEPS = [15000, 50000, 150000, 400000, 1000000];
 export const jobMerit = (g, role) => 500 + Math.round((role === 'draft' ? g.lead : g.pol) || 0) * 9;
 const ALL = Object.keys(T14);
@@ -61,7 +61,7 @@ export function meritCreditCastle(cg, amt) {
 
 // 공적이 문턱을 넘은 만큼 단을 올림
 export const meritUp = (s, g) => { while (nextMerit(g) !== null && g.merit >= nextMerit(g)) { g.meritLv = (g.meritLv || 0) + 1; grant(s, g); } };
-// 순마다: 내정 담당 공적 + 문턱을 넘은 장수에게 후보
+// 턴마다: 내정 담당 공적 + 문턱을 넘은 장수에게 후보
 export function meritTurn(s) {
   for (const c of s.castles) {
     if (c.owner === null || c.owner < 0 || c.kind === 'pass') continue;
@@ -108,8 +108,8 @@ export function meritOptions(s, g, rng) {
 function grant(s, g) {
   const rng = makeRng(`merit:${s.seed}:${g.id}:${g.meritLv}`);
   g.traits = g.traits || [];
-  if (g.band) { const add = growMan(s, g); log(s, `🌟 ${g.name}이(가) 한 단계 자랐습니다 — ${Object.entries(add).map(([k, v]) => `${STAT_NAME[k]} +${v}`).join(' · ')} (판이 끝나도 남음)`, 'info', [g.nation]); }
-  const opts = meritOptions(s, g, rng);
+  if (g.band) { const add = growMan(s, g); log(s, `🌟 ${g.name}의 레벨이 올랐습니다 — ${Object.entries(add).map(([k, v]) => `${STAT_NAME[k]} +${v}`).join(' · ')} (게임 종료 후에도 유지)`, 'info', [g.nation]); }
+  const opts = g.band && !s.handGens && g.traits.length >= 3 ? g.traits.filter(([, t]) => t < 3).map(([k, t]) => [k, t + 1, true]) : meritOptions(s, g, rng); // 내 장수단: 익힌(옥으로 산) 특성은 저절로 바뀌지 않음 — 셋이 찼으면 등급만 오름
   if (!opts.length) return;
   if (!s.spectator && g.nation === s.playerId && !s.handGens) { learn(s, g, opts); return; }
   if (!s.spectator && g.nation === s.playerId) {
@@ -138,14 +138,14 @@ export function pickFor(s, g, opts) {
 }
 function learn(s, g, opts) {
   g.traits = g.traits || []; const q = pickFor(s, g, opts); if (!q) return false; const old = q[1] === null ? null : g.traits[q[1]];
-  applyPick(g, q[0], q[1]); log(s, `✨ ${g.name}이(가) ${old ? `「${traitName(old)}」 대신 ` : ''}「${traitName(q[0])}」을(를) 익혔습니다`, 'info', [g.nation]); return true;
+  applyPick(g, q[0], q[1]); log(s, `✨ ${g.name}이(가) ${old ? `「${traitName(old)}」 대신 ` : ''}「${traitName(q[0])}」을(를) 습득했습니다`, 'info', [g.nation]); return true;
 }
 // 내 장수의 밀린 제안을 모두 알아서
 export function answerAll(s, only = null) { // only: 이 장수들 것만
   let n = 0; const L = (s.traitOffers || []).filter((o) => !only || only.includes(o.gid));
   for (const o of L) { const g = s.generals[o.gid]; if (g && g.status === 'active' && g.nation === s.playerId && learn(s, g, offerOpts(o))) n++; }
   s.traitOffers = (s.traitOffers || []).filter((o) => !L.includes(o));
-  return { ok: true, msg: n ? `장수들이 특성 ${n}개를 알아서 익혔습니다` : '더 나은 특성이 없어 그대로 두었습니다' };
+  return { ok: true, msg: n ? `장수들이 특성 ${n}개를 습득했습니다` : '더 나은 특성이 없습니다' };
 }
 
 function applyPick(g, [k, t, up], forget) {
@@ -169,5 +169,5 @@ export function answerOffer(s, gid, pick, forget) {
   if (!opt) return { ok: false, msg: '없는 후보입니다.' };
   const old = forget !== null && forget !== undefined ? g.traits[forget] : null;
   applyPick(g, opt, forget);
-  return { ok: true, msg: opt[2] ? `${g.name}의 「${opt[0]}」이(가) ${TIER[opt[1]]}로 올랐습니다` : old ? `${g.name}이(가) 「${traitName(old)}」을(를) 잊고 「${traitName(opt)}」을(를) 익혔습니다` : `${g.name}이(가) 새 특성 「${traitName(opt)}」을(를) 익혔습니다` };
+  return { ok: true, msg: opt[2] ? `${g.name}의 「${opt[0]}」이(가) ${TIER[opt[1]]}로 강화되었습니다` : old ? `${g.name}이(가) 「${traitName(old)}」 대신 「${traitName(opt)}」을(를) 습득했습니다` : `${g.name}이(가) 새 특성 「${traitName(opt)}」을(를) 습득했습니다` };
 }

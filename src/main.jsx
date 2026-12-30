@@ -24,7 +24,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureConte
       // 아이폰은 사파리와 홈 화면 앱의 저장 공간이 따로라, 홈 화면 앱에서 받기가 끝난 때를 한 번 알려 줌
       if (localStorage.getItem('tw-offline-ok') === '1') return;
       localStorage.setItem('tw-offline-ok', '1');
-      toast('✅ 이제 인터넷 없이도 열려요');
+      toast('✅ 오프라인 플레이 가능');
     } catch { /* 저장 공간을 못 쓰는 곳은 온라인으로만 */ }
   });
 }

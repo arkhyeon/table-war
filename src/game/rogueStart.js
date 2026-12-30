@@ -13,7 +13,7 @@ export const ROGUE_DETAIL = 'coarse', ROGUE_NATIONS = 6;
 export const FOG_GOAL = 2; // 안개 판은 목표 성이 2곳 적음 (자동으로 60판씩 돌려 보니 이만큼 줄여야 모두 공개와 승률이 비슷함)
 const optsOf = (lv, fog, field) => ({ nationCount: field === 'three' ? 3 : ROGUE_NATIONS, detail: ROGUE_DETAIL, difficulty: `r${lv}`, revealMap: !fog, revealTroops: !fog, rememberExplored: true, histStats: false });
 
-// 걸어서 닿는 성이 넉넉하고 이웃 나라가 있는 나라만 (외딴 섬에서 48순을 보내지 않게)
+// 걸어서 닿는 성이 넉넉하고 이웃 나라가 있는 나라만 (외딴 섬에서 48턴을 보내지 않게)
 export function rogueChoices(seed0, lv, field = 'land') {
   const scn = getScenario('random');
   for (let k = 0; k < 12; k++) {
@@ -34,7 +34,7 @@ export function rogueChoices(seed0, lv, field = 'land') {
   return null;
 }
 
-// 안개 판의 첫 순: 가까운 남의 성 셋까지의 땅은 미리 살펴 둔 것으로 (처음부터 어디로 갈지 고를 수 있게)
+// 안개 판의 첫 턴: 가까운 남의 성 셋까지의 땅은 미리 살펴 둔 것으로 (처음부터 어디로 갈지 고를 수 있게)
 export function scouted(s, grid) {
   updateSeen(s, grid);
   const my = s.castles.filter((c) => c.owner === s.playerId).map((c) => c.tile), far = (t) => Math.min(...my.map((m) => grid.dist(m, t)));

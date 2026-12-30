@@ -22,7 +22,7 @@ export function describe(d, short) { // short: 저장한 때는 빼고
     const cities = (st.castles || []).filter((c) => c.kind !== 'pass');
     const mine = cities.filter((c) => c.owner === st.playerId).length;
     if (st.rogue?.world) return { title: `🌍 ${me?.name || '?'} · 세계 정복 (${WORLD_DIFF[st.opts?.difficulty]?.name || '보통'})`, sub: `${dateOf(st, st.startYear)} · 성 ${mine}/${st.rogue.goal}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
-    if (st.rogue) return { title: `🎲 ${me?.name || '?'} · 난세 ${st.rogue.lv}단계${st.rogue.field ? ` ${FIELDS[st.rogue.field].name}` : ''}`, sub: `${Math.min(st.turn, runEnd(st))}/${runEnd(st)}순 · ${!st.rogue.unify && !byCities(st) ? `성 ${mine}곳${st.rogue.field === 'seal' ? ` · 옥새 ${aim(st).have}/${st.rogue.need}순` : ''}` : `성 ${mine}/${st.rogue.goal}`}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
+    if (st.rogue) return { title: `🎲 ${me?.name || '?'} · 난세 ${st.rogue.lv}단계${st.rogue.field ? ` ${FIELDS[st.rogue.field].name}` : ''}`, sub: `${Math.min(st.turn, runEnd(st))}/${runEnd(st)}턴 · ${!st.rogue.unify && !byCities(st) ? `성 ${mine}곳${st.rogue.field === 'seal' ? ` · 옥새 ${aim(st).have}/${st.rogue.need}턴` : ''}` : `성 ${mine}/${st.rogue.goal}`}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
     return { title: `🏯 ${title}`, sub: `${dateOf(st, st.startYear)} · 도시 ${mine}/${cities.length}${st.over ? ' · 종료됨' : ''}${when ? ` · ${when}` : ''}` };
   }
   const regions = st.regions || [];
@@ -60,12 +60,12 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
               <button
                 className="sm"
                 onClick={async () => {
-                  if (has && !(await uiConfirm(`슬롯 ${k}에 덮어쓸까요?`))) return;
+                  if (has && !(await uiConfirm(`슬롯 ${k}에 덮어쓰시겠습니까?`))) return;
                   const ok = await writeSlot(k, current);
                   cloudSave(k, current, describe({ ...current, savedAt: Date.now() }));
                   bump((v) => v + 1);
                   setTimeout(refresh, 1500);
-                  onSaved?.(ok ? `슬롯 ${k}에 저장했습니다.` : (await cloud()) ? '이 기기 저장 공간이 부족해 클라우드에만 저장합니다.' : '저장 공간이 부족해 저장하지 못했습니다. 폰의 남은 공간을 확인해 주세요.', !ok);
+                  onSaved?.(ok ? `슬롯 ${k}에 저장했습니다.` : (await cloud()) ? '이 기기 저장 공간이 부족해 클라우드에만 저장합니다.' : '저장 공간이 부족해 저장하지 못했습니다. 기기의 저장 공간을 확인하세요.', !ok);
                 }}
               >
                 저장
@@ -82,7 +82,7 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
                   setBusy(false);
                   if (cd) onLoad(cd);
                   else if (d) onLoad(d);
-                  else uiAlert('클라우드 저장을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+                  else uiAlert('클라우드 저장을 불러오지 못했습니다. 잠시 후 다시 시도하세요.');
                 }}
               >
                 {busy ? '불러오는 중…' : '불러오기'}
@@ -93,7 +93,7 @@ export default function SaveSlots({ current, onLoad, onSaved }) {
                 className="sm"
                 title="슬롯 비우기"
                 onClick={async () => {
-                  if (!(await uiConfirm(k === ROGUE ? '하던 난세 도전을 지울까요?' : k === GLOBE ? '하던 세계 정복을 지울까요?' : `슬롯 ${k}를 지울까요?`))) return;
+                  if (!(await uiConfirm(k === ROGUE ? '진행 중인 난세 도전을 삭제하시겠습니까?' : k === GLOBE ? '진행 중인 세계 정복을 삭제하시겠습니까?' : `슬롯 ${k}를 삭제하시겠습니까?`))) return;
                   deleteSlot(k);
                   if (typeof k === 'number') await cloudDelete(k);
                   bump((v) => v + 1);

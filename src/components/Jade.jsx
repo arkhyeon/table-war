@@ -1,7 +1,7 @@
 // 옥(판 밖 재화) 화면: 가진 옥 단추 · 값 치르는 단추 · 옥 쓰는 창
 import { useState } from 'react';
 import { portraitURL } from '../game/portrait.js';
-import { STATS, KINDS, kindOf, worth, restLeft, healNow, againChest, askMan } from '../game/band.js';
+import { STATS, KINDS, kindOf, worth, whoOf, restLeft, healNow, againChest, askMan } from '../game/band.js';
 import { ITEMS } from '../game/itemdata.js';
 import { JADE, healCost, askPrice } from '../game/jade.js';
 import { fixJosa } from '../game/josa.js';
@@ -23,25 +23,25 @@ export function Pay({ kind, cost, why, label, onPaid, ask, cls = '', disabled = 
 // 다친 사람 모두 바로 낫기
 export function HealAll({ band, setBand, cls }) {
   useRest(band); const L = band.men.filter((m) => restLeft(m) > 0), cost = L.reduce((a, m) => a + healCost(restLeft(m)), 0); if (!L.length) return null;
-  return <Pay kind="heal" cost={cost} why="바로 낫기" cls={cls} label={`🩹 ${L.length > 1 ? `${L.length}명 ` : ''}바로 낫기`} onPaid={() => { const b = JSON.parse(JSON.stringify(band)); L.forEach((m) => healNow(b, m.k)); saveBand(b); setBand(b); sfx('shine'); toast(fixJosa(`${L.map((m) => m.name).join('·')}이(가) 자리를 털고 일어났어요`)); }} />;
+  return <Pay kind="heal" cost={cost} why="즉시 치료" cls={cls} label={`🩹 ${L.length > 1 ? `${L.length}명 ` : ''}즉시 치료`} onPaid={() => { const b = JSON.parse(JSON.stringify(band)); L.forEach((m) => healNow(b, m.k)); saveBand(b); setBand(b); sfx('shine'); toast(fixJosa(`${L.map((m) => m.name).join('·')}이(가) 회복했습니다`)); }} />;
 }
 
 // ── 옥 쓰는 창 ──
 export function JadeSheet({ band, setBand, onClose }) {
   const n = useJade(), z = band.last, hurt = band.men.some((m) => restLeft(m) > 0); useRest(band);
   const act = (f) => { const b = JSON.parse(JSON.stringify(band)); const r = f(b); saveBand(b); setBand(b); return r; };
-  const men = (z?.men || []).slice().sort((a, b) => worth(b) - worth(a)), sm = men.reduce((a, m) => a + m.odds, 0) || 1, si = (z?.items || []).reduce((a, x) => a + x.odds, 0) || 1, C = z && againChest({ ...band, chest: null }, true); // C: 열어 보기 전의 상자 (확률을 보여 주려고)
+  const own = new Set(band.men.map(whoOf)), men = (z?.men || []).slice().sort((a, b) => worth(b) - worth(a)), sm = men.reduce((a, m) => a + m.odds, 0) || 1, si = (z?.items || []).reduce((a, x) => a + x.odds, 0) || 1, C = z && againChest({ ...band, chest: null }, true); // C: 열어 보기 전의 상자 (확률을 보여 주려고)
   return (
     <Sheet title={`💠 옥 ${n.toLocaleString()}개`} cls="jd" onClose={onClose}>
-      {hurt && <section><h4>다친 사람</h4>{band.men.filter((m) => restLeft(m) > 0).map((m) => <div key={m.k} className="jd-row"><img src={portraitURL(m, '#6d655a')} alt="" width={46} height={46} /><span className="jd-t"><b>{m.name}</b><small>🩹 {mmss(restLeft(m))} 뒤에 나아요</small></span><Pay kind="heal" cost={healCost(restLeft(m))} why="바로 낫기" label="바로 낫기" onPaid={() => { act((b) => healNow(b, m.k)); sfx('shine'); }} /></div>)}</section>}
+      {hurt && <section><h4>중상 장수</h4>{band.men.filter((m) => restLeft(m) > 0).map((m) => <div key={m.k} className="jd-row"><img src={portraitURL(m, '#6d655a')} alt="" width={46} height={46} /><span className="jd-t"><b>{m.name}</b><small>🩹 {mmss(restLeft(m))} 후 회복</small></span><Pay kind="heal" cost={healCost(restLeft(m))} why="즉시 치료" label="즉시 치료" onPaid={() => { act((b) => healNow(b, m.k)); sfx('shine'); }} /></div>)}</section>}
       {z && (men.length > 0 || z.items.length > 0) ? <>
-        <section><h4>상자 한 번 더 <small className="muted">{z.at || `난세 ${z.lv}단계`}</small></h4>
-          <div className="jd-row"><img src="art:chest|0|0" alt="" width={64} height={58} /><span className="jd-t"><b>{z.more > 0 ? '한 장은 꽝이 아니에요' : '이번 판은 다 썼어요'}</b><small>{z.more > 0 ? '카드 석 장을 다시 받아요' : '다음 판이 끝나면 또 열 수 있어요'}</small></span>{z.more > 0 ? <Pay kind="again" cost={JADE.again} why="상자 한 번 더" label="열기" onPaid={() => { act((b) => againChest(b)); onClose(); }} /> : null}</div>
-          <details className="jd-odds"><summary>확률 보기</summary><small>카드 한 장마다 장수 {pct(C.p[0])} · 보물 {pct(C.p[1])} · 꽝 {pct(1 - C.p[0] - C.p[1])}. 석 장 가운데 한 장은 장수나 보물이 꼭 나와요.</small>{men.map((m) => <span key={m.name}><small>{m.name}</small><small>{pct((C.p[0] * m.odds) / sm)}</small></span>)}{z.items.map((x) => <span key={x.k}><small>{ITEMS[x.k].name}</small><small>{pct((C.p[1] * x.odds) / si)}</small></span>)}</details></section>
-        {men.length > 0 && <section><h4>모셔 오기 <small className="muted">{z.ask > 0 ? '지난 판에서 만난 사람 가운데 한 명' : '한 판에 한 명까지예요'}</small></h4>
-          {men.map((m) => <div key={m.name} className="jd-row"><img src={portraitURL(m, ['#a8977a', '#a8977a', '#6db7ff', '#c79bff', '#ff6a55'][tier(Math.max(...STATS.map((s) => m[s] || 0)))])} alt="" width={50} height={50} /><span className="jd-t"><span><b>{m.name}</b><small className="hl">{KINDS[kindOf(m)][0]}</small>{(m.tr || []).slice(0, 1).map((t) => <Trait key={t[0]} t={[t[0], Math.min(2, t[1])]} />)}</span><span className="bd-st">{STATS.map((s) => <i key={s}>{lab[s][0]}<Val v={m[s]} /></i>)}</span></span>
-            <Pay kind="ask" cost={askPrice(m)} why={`${m.name} 모셔 오기`} disabled={!(z.ask > 0)} ask={fixJosa(`${m.name}을(를) 장수단으로 모셔 올까요?\n옥 ${askPrice(m)}개를 씁니다. 지금 ${n}개가 있어요.`)} onPaid={() => { act((b) => askMan(b, m.name)); sfx('join'); toast(fixJosa(`🎉 ${m.name}이(가) 장수단에 들어왔어요`)); }} /></div>)}</section>}
-      </> : <p className="muted jd-none">판을 한 번 끝내면 그 판에서 만난 사람들이 여기에 와요. 옥으로 상자를 한 번 더 열거나, 마음에 든 한 사람을 모셔 올 수 있어요.</p>}
-      <section className="jd-how"><h4>옥은 이렇게 모여요</h4><small>판이 끝날 때 — 이기면 더 많이</small><small>난세 단계를 처음 이기면 +{JADE.stage}</small><small>새 싸움터를 이기면 +{JADE.field}, 한 단계의 다섯 곳을 다 이기면 +{JADE.all} 더</small><small>업적 하나마다 +{JADE.medal}</small><small>오늘의 첫 판 +{JADE.today}</small><small>상자에서 꽝이 나오면 한 장에 +{JADE.blank}</small></section>
+        <section><h4>보너스 상자 <small className="muted">{z.at || `난세 ${z.lv}단계`}</small></h4>
+          <div className="jd-row"><img src="art:chest|0|0" alt="" width={64} height={58} /><span className="jd-t"><b>{z.more > 0 ? '보상 1장 확정' : '사용 완료'}</b><small>{z.more > 0 ? '카드 3장 · 게임당 1회' : '다음 게임 종료 후 다시 열 수 있습니다'}</small></span>{z.more > 0 ? <Pay kind="again" cost={JADE.again} why="보너스 상자" label="열기" onPaid={() => { act((b) => againChest(b)); onClose(); }} /> : null}</div>
+          <details className="jd-odds"><summary>확률표</summary><small>카드 1장당 장수 {pct(C.p[0])} · 보물 {pct(C.p[1])} · 꽝 {pct(1 - C.p[0] - C.p[1])}. 3장 중 1장은 장수 또는 보물 확정입니다.</small>{men.map((m) => <span key={m.name}><small>{m.name}</small><small>{pct((C.p[0] * m.odds) / sm)}</small></span>)}{z.items.map((x) => <span key={x.k}><small>{ITEMS[x.k].name}</small><small>{pct((C.p[1] * x.odds) / si)}</small></span>)}</details></section>
+        {men.length > 0 && <section><h4>확정 영입 <small className="muted">{z.ask > 0 ? '지난 게임에서 만난 장수 1명' : '사용 완료'}</small></h4>
+          {men.map((m) => <div key={m.name} className="jd-row"><img src={portraitURL(m, ['#a8977a', '#a8977a', '#6db7ff', '#c79bff', '#ff6a55'][tier(Math.max(...STATS.map((s) => m[s] || 0)))])} alt="" width={50} height={50} /><span className="jd-t"><span><b>{m.name}</b><small className="hl">{own.has(m.name) ? '승급' : KINDS[kindOf(m)][0]}</small>{(m.tr || []).slice(0, 1).map((t) => <Trait key={t[0]} t={[t[0], Math.min(2, t[1])]} />)}</span><span className="bd-st">{STATS.map((s) => <i key={s}>{lab[s][0]}<Val v={m[s]} /></i>)}</span></span>
+            <Pay kind="ask" cost={askPrice(m)} why={`${m.name} 영입`} disabled={!(z.ask > 0)} ask={fixJosa(`${m.name}을(를) 영입하시겠습니까?\n옥 ${askPrice(m)}개 사용 · 보유 ${n}개`)} onPaid={() => { act((b) => askMan(b, m.name)); sfx('join'); toast(own.has(m.name) ? `🎉 ${m.name} 승급!` : `🎉 ${m.name} 합류!`); }} /></div>)}</section>}
+      </> : <p className="muted jd-none">게임이 끝나면 만났던 장수들이 이곳에 등장합니다. 옥으로 보너스 상자를 열거나 원하는 장수 1명을 영입할 수 있습니다.</p>}
+      <section className="jd-how"><h4>옥 획득처</h4>{[['게임 종료 (승리 시 추가)', ''], ['난세 단계 첫 승리', JADE.stage], ['새 전장 첫 승리', JADE.field], ['한 단계의 전장 모두 승리', JADE.all], ['업적 달성', JADE.medal], ['오늘의 첫 게임', JADE.today], ['도감 10명마다', JADE.book], ['상자의 꽝 1장', JADE.blank], ['장수 방출 (별마다)', JADE.bye]].map(([k, v]) => <small key={k} className="jd-get"><span>{k}</span>{v ? <b>+{v}</b> : null}</small>)}</section>
     </Sheet>);
 }
