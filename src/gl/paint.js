@@ -8,6 +8,7 @@ import { fontOf, fnt, gw, graphemes, fontStr } from './text.js';
 import { drawFx, fxActive, shake, mapShake } from './fx.js';
 import { drawHero } from './hero.js';
 import { drawDuel, duelShut } from './duel.js';
+import { drawHeroScene, heroShut } from './herofx.js';
 import { onPortrait, portraitImage } from '../game/portrait.js';
 import { artImage } from './art.js';
 
@@ -166,7 +167,7 @@ function field(n, d) { // 입력칸·미끄럼막대·네모칸
 export function paint(g) {
   G = g; build(); const t = now / 1000; g.begin(view.w, view.h, view.dpr, t % 1000); let hole = false;
   const [qx, qy] = shake(now);
-  let from = 0; for (let i = disp.length - 1; i >= 0; i--) { const n = disp[i].n; if (n.cs?.skin === 'duel' && duelShut(n.attrs.scene, now)) { from = i; hole = true; break; } } // 일기토가 화면을 다 덮으면 그 뒤는 그리지 않음
+  let from = 0; for (let i = disp.length - 1; i >= 0; i--) { const n = disp[i].n; const z = n.cs?.skin === 'duel' && n.attrs.scene; if (z && (z.kind ? heroShut : duelShut)(z, now)) { from = i; hole = true; break; } } // 일기토나 등장 장면이 화면을 다 덮으면 그 뒤는 그리지 않음
   for (let di = from; di < disp.length; di++) {
     const d = disp[di], n = d.n, c = n.cs; if (c.vis === 'hidden' || d.al < 0.004) continue; let { M, C } = d; if (qx || qy) M = tr(M, qx, qy); if (C && C[2] - C[0] < 0.01) continue;
     if (M[1] === 0 && !c.sh) { const y0 = M[5] + (d.f ? d.f.y - 60 : -20) * M[3], y1 = M[5] + (d.f ? d.f.y + (d.f.h || 0) + 60 : n.h + 20) * M[3]; if (y0 > (C ? C[3] : view.h) || y1 < (C ? C[1] : 0)) continue; }
@@ -182,7 +183,7 @@ export function paint(g) {
     if (n.tag === 'svg') { box(M, 0, 0, n.w, n.h, c, d.mo, C, d.al, d.gray); const key = 'svg' + (n.sid = n.sid || ++sid), o = g.imgs.get(key); if (o && n.svgP !== SELF.pass) o.stale = true; n.svgP = SELF.pass; const e = g.image(key, (x, w, h) => svg(x, w, h, n), n.w * view.dpr, n.h * view.dpr); if (e) g.add(M, 0, 0, n.w, n.h, 2, [255, 255, 255, 1], d.al, { uv: [e.u0, e.v0, e.u1, e.v1] }, C, d.gray); continue; }
     if (n.tag === 'input' || n.tag === 'select') { field(n, { ...d, M }); if (n.focused && !n.edit) ring(n, M, C, d.al); continue; }
     if (c.skin === 'hero') { const live = !view.reduce && gfx().on.ui; drawHero(g, M[4], M[5], n.w, n.h, c.bg, d.al, C, t, live); if (live) SELF.moving = SELF.moving || 'slow'; continue; }
-    if (c.skin === 'duel') { if (n.attrs.scene) { drawDuel(g, n.attrs.scene, view.w, view.h, d.al, now); SELF.moving = true; } continue; }
+    if (c.skin === 'duel') { if (n.attrs.scene) { (n.attrs.scene.kind ? drawHeroScene : drawDuel)(g, n.attrs.scene, view.w, view.h, d.al, now); SELF.moving = true; } continue; }
     if (c.bg[3] || d.mo.bg[3] || c.grads || d.mo.sh || c.bw[0] || c.bw[1] || c.bw[2] || c.bw[3] || c.skin) box(M, 0, 0, n.w, n.h, c, d.mo, C, d.al, d.gray);
     if (n.focused && SELF.keyFocus) ring(n, M, C, d.al);
   }

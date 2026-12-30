@@ -2,8 +2,8 @@
 import { stockOf, faceOf } from '../game/portrait.js';
 
 const KNOWN = { 관우: 'glaive', 장비: 'snake', 여포: 'halberd', 조운: 'spear', 마초: 'spear', 황충: 'dao', 전위: 'mace', 서황: 'axe', 허저: 'dao', 방덕: 'glaive', 위연: 'glaive', 감녕: 'dao', 손책: 'spear', 태사자: 'spear', 장료: 'glaive', 하후돈: 'spear', 안량: 'glaive', 문추: 'spear', 화웅: 'glaive', 기령: 'trident', 유비: 'sword', 조조: 'sword', 손견: 'dao', 황개: 'mace', 축융: 'spear', 맹획: 'axe', 을지문덕: 'sword', 연개소문: 'dao', 이순신: 'dao', 척준경: 'axe' };
-const BY = { japan: ['katana', 'katana', 'spear'], china: ['spear', 'glaive', 'dao', 'sword', 'halberd'], korea: ['dao', 'spear', 'glaive', 'sword'], southeast_asian: ['dao', 'spear'] };
-const STOCK = { euro: ['long', 'long', 'axe', 'spear'], mideast: ['scimitar', 'scimitar', 'spear', 'mace'], india: ['scimitar', 'mace', 'spear'], africa: ['spear', 'spear', 'axe'], americas: ['club', 'club', 'spear'], steppe: ['scimitar', 'spear', 'mace'], east: ['spear', 'glaive', 'dao', 'halberd', 'sword', 'axe'] };
+const BY = { japan: ['katana', 'katana', 'spear'], china: ['spear', 'glaive', 'dao', 'sword', 'halberd'], korea: ['dao', 'spear', 'glaive', 'sword'], southeast_asian: ['dao', 'spear'], rome: ['sword', 'spear', 'long'] };
+const STOCK = { modern: ['scimitar', 'scimitar', 'long'], sea: ['dao', 'spear', 'scimitar'], viet: ['dao', 'spear', 'glaive'], egypt: ['spear', 'axe'], euro: ['long', 'long', 'axe', 'spear'], mideast: ['scimitar', 'scimitar', 'spear', 'mace'], india: ['scimitar', 'mace', 'spear'], africa: ['spear', 'spear', 'axe'], americas: ['club', 'club', 'spear'], steppe: ['scimitar', 'spear', 'mace'], east: ['spear', 'glaive', 'dao', 'halberd', 'sword', 'axe'] };
 const hash = (s) => { let h = 7; for (const c of s) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0; return h; };
 export const weaponOf = (g0) => { const g = faceOf(g0), n = String(g.name || '').replace(/^비장 /, ''); if (KNOWN[n]) return KNOWN[n]; const p = g.pool || String(g.id || '').split(':')[0], L = BY[p] || STOCK[stockOf(g)] || STOCK.east; return L[hash(n) % L.length]; };
 export const LONG = new Set(['glaive', 'snake', 'halberd', 'spear', 'trident', 'axe', 'mace']); // 긴 자루

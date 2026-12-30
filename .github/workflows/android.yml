@@ -1,10 +1,8 @@
-# 안드로이드 앱(APK) 만들기: main에 올릴 때마다 새로 만들어 릴리스 「android-latest」에 올림
+# 안드로이드 앱(APK) 만들기: 지금은 웹만 올리므로 저절로 돌지 않음. 앱이 필요할 때 Actions 화면에서 「Run workflow」로 만들면 릴리스 「android-latest」에 올라감
 # 폰에서 받기: https://github.com/arkhyeon/table-war/releases/download/android-latest/table-war.apk
 name: Android APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

@@ -29,7 +29,7 @@ import { affairTurn } from './hex14affairs.js';
 import { marchDay } from './hex14march.js';
 import { roomyKeep } from './hex14odds.js';
 import { finalTurn, finalDay, capHold, stages, stand } from './hex14final.js';
-import { initItems, itemsDay, lootCapital, bossItem, bonded, initBonds, BOND } from './hex14items.js';
+import { fixItems, initItems, itemsDay, lootCapital, bossItem, bonded, initBonds, BOND } from './hex14items.js';
 import { scoutDay, SCOUT_LIGHT, SCOUT_SPEED } from './hex14scout.js';
 
 // 칸 배열(주인·관할)은 Int16Array로 둠: 일반 배열은 structuredClone을 거치면 다시 복사할 때 몇 배 느려짐 (하루마다 상태를 복사하므로)
@@ -41,6 +41,7 @@ export function normalizeHex14(s, grid = null) {
   if (s.district && !(s.district instanceof Int16Array)) s.district = Int16Array.from(s.district, (v) => (v === null || v === undefined ? -1 : v));
   if (grid && s.district && s.castles && !s.trimD) { s.district = Int16Array.from(trimDistricts(grid, s.district, s.castles)); s.trimD = 1; } // 예전 저장: 길쭉이 뻗은 관할을 한 번 다듬음
   if (s.seen && !(s.seen instanceof Uint8Array)) s.seen = Uint8Array.from(s.seen);
+  if (s.generals) fixItems(s);
   fixRogue(s); fixBand(s);
   if (s.inbox) { s.inbox = s.inbox.filter((x) => x.type !== 'ransom'); dropEnvoys(s); } // 몸값 사신은 없어짐 (인재 창에서 냄)
   // 야전 시설은 없어짐: 지어 둔 것과 그리로 가던 명령을 지움

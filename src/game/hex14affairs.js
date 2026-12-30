@@ -14,6 +14,7 @@ import { hire } from './hex14hire.js';
 import { bossStart, BOSS_REST } from './hex14boss.js';
 import { shut } from './hex14final.js';
 import { fieldShut } from './hex14field.js';
+import { lift } from './hex14mod.js';
 import { fixJosa } from './josa.js';
 
 const mine = (s) => s.castles.filter((c) => c.owner === s.playerId && c.kind !== 'pass' && !c.founding);
@@ -66,7 +67,7 @@ export const AFFAIRS = {
     text: (s, x) => `천하를 두루 다닌 선비가 ${s.castles[x.c].name}의 주막에 묵고 있습니다. 모셔 가려는 세력이 여럿이라 합니다.`,
     opts: [
       { t: '예를 갖춰 영입', cost: (x) => ({ gold: x.W * 1.5 }), gain: () => '지력·정치가 뛰어난 문관 합류', luck: true, run: (s, x, rng) => { const g = hire(s, s.playerId, s.castles[x.c], rng, { mil: false, lo: 82, span: 14, free: 0.4 }); return `${g.name}이(가) 우리를 돕기로 했습니다. 지력 ${g.intel}, 정치 ${g.pol}.`; } },
-      { t: (s, x) => `${s.generals[x.g].name} 수학 보내기`, cost: (x) => ({ gold: x.W * 0.4 }), gain: (s, x) => `${s.generals[x.g].name} 지력 +10, 통솔 +3`, run: (s, x) => { const g = s.generals[x.g]; g.intel = Math.min(100, g.intel + 10); g.lead = Math.min(100, g.lead + 3); return `${g.name}이(가) 밤새 병서를 배웠습니다.`; } },
+      { t: (s, x) => `${s.generals[x.g].name} 수학 보내기`, cost: (x) => ({ gold: x.W * 0.4 }), gain: (s, x) => `${s.generals[x.g].name} 지력 +10, 통솔 +3${s.generals[x.g].band ? ' (이번 게임)' : ''}`, run: (s, x) => { const g = s.generals[x.g]; lift(g, 'intel', 10); lift(g, 'lead', 3); return `${g.name}이(가) 밤새 병서를 배웠습니다.`; } },
       { t: '그냥 보내기' },
     ] },
   robber: { icon: '🏴', name: '산적의 항복',
@@ -129,7 +130,7 @@ export const AFFAIRS = {
     text: (s, x) => `${s.generals[x.a].name}과(와) ${s.generals[x.b].name}이(가) 서로 공이 크다며 칼자루에 손을 올렸습니다.`,
     opts: [
       { t: '술자리 주선', cost: (x) => ({ gold: x.W * 0.4 }), gain: () => '의형제 결성 (같은 부대 편성 시 공격·방어 +8%)', run: (s, x) => { const a = s.generals[x.a], b = s.generals[x.b]; a.bro = b.bro = `b${a.id}`; return `${a.name}과(와) ${b.name}이(가) 새벽까지 마시고 형제가 되었습니다.`; } },
-      { t: '무예 대결', gain: () => '승자 무력 +5 · 패자 통솔 +4', luck: true, run: (s, x, rng) => { let a = s.generals[x.a], b = s.generals[x.b]; if (rng() < 0.5 + (b.war - a.war) / 60) [a, b] = [b, a]; a.war = Math.min(100, a.war + 5); b.lead = Math.min(100, b.lead + 4); return `쉰 합 끝에 ${a.name}이(가) 이겼습니다! 무력이 ${a.war}(으)로 올랐고, ${b.name}은(는) 분을 삭이며 병서를 펼쳤습니다 (통솔 ${b.lead}).`; } },
+      { t: '무예 대결', gain: (s, x) => `승자 무력 +5 · 패자 통솔 +4${s.generals[x.a].band || s.generals[x.b].band ? ' (이번 게임)' : ''}`, luck: true, run: (s, x, rng) => { let a = s.generals[x.a], b = s.generals[x.b]; if (rng() < 0.5 + (b.war - a.war) / 60) [a, b] = [b, a]; lift(a, 'war', 5); lift(b, 'lead', 4); return `쉰 합 끝에 ${a.name}이(가) 이겼습니다! 무력이 ${a.war}(으)로 올랐고, ${b.name}은(는) 분을 삭이며 병서를 펼쳤습니다 (통솔 ${b.lead}).`; } },
       { t: '방관' },
     ] },
   tomb: { icon: '🗝️', name: '옛 무덤',

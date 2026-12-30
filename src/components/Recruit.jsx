@@ -1,57 +1,70 @@
-// ── 장수 모집 ── 갈래를 고르고 옥으로 뽑음. 얻은 사람은 카드로 하나씩 뒤집어 보여 주고, 이미 있는 사람이면 별이 오름
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal, document } from '../gl/host.js';
-import { view } from '../gl/css.js';
+// ── 장수 모집 ── 카드팩(전체 · 시대별 · 나라별)을 고르고 옥으로 뽑음. 뽑은 결과를 보여 주는 것은 PullShow.jsx, 규칙은 game/recruit.js
+import { useMemo, useState } from 'react';
 import { portraitURL } from '../game/portrait.js';
-import { STATS, KINDS, kindOf } from '../game/band.js';
-import { REGIONS, DRAW, drawMen, oddsOf, leftSure, inBook } from '../game/recruit.js';
+import { lookOfPack, PACK_FACE } from '../gl/herofx.js';
+import { DRAW, RATE, drawMen, oddsOf, leftSure, firstTen, inBook, packMen, personOf, wantOf, setWant } from '../game/recruit.js';
+import { PACKS, LANDS, packOf, shortName } from '../game/packs.js';
+import { cutOf } from '../game/herocut.js';
+import { STATS } from '../game/band.js';
 import { JADE } from '../game/jade.js';
 import { freeDraw, takeFree, payBook } from '../purse.js';
 import { pref, setPref } from '../prefs.js';
 import { sfx } from '../audio.js';
-import { Val, tier, RIM } from './Num.jsx';
-import { Sheet, Trait, lab } from './Band.jsx';
+import { Val, RIM } from './Num.jsx';
+import { Sheet } from './Band.jsx';
 import { Pay } from './Jade.jsx';
+import PullShow from './PullShow.jsx';
 
-const FAN = { tk: ['조운', '제갈량', '관우', '여포', '조조'], east: ['을지문덕', '이순신', '한신', '오다 노부나가', '이세적'], far: ['살라흐 앗딘', '티무르', '칭기즈 칸', '한니발 바르카', '아소카'], euro: ['리처드 1세', '율리우스 카이사르', '알렉산드로스', '이사벨 1세', '엘 시드'] };
-const pct = (v) => (v >= 0.1 ? Math.round(v * 100) : (v * 100).toFixed(v >= 0.01 ? 1 : 2)) + '%';
+const pct = (v) => (v >= 0.1 ? Math.round(v * 100) : (v * 100).toFixed(v >= 0.01 ? 1 : v >= 0.001 ? 2 : 3)) + '%';
+export const aliasOf = (p) => cutOf(p.name, STATS.indexOf(STATS.reduce((a, k) => (p.full[k] > p.full[a] ? k : a), 'war'))).alias;
+const lastPack = () => { const k = pref('drawReg', 'all'); return k === 'tk' ? 'T' : PACKS.some((p) => p.id === k) ? k : 'all'; };
 
-export function Recruit({ band, act, onMan }) {
-  const [reg, setReg] = useState(() => (REGIONS.some(([k]) => k === pref('drawReg', 'tk')) ? pref('drawReg', 'tk') : 'tk')), [show, setShow] = useState(null), [list, setList] = useState(false), [free, setFree] = useState(freeDraw);
-  const O = useMemo(() => oddsOf(band, reg), [band, reg]), name = REGIONS.find(([k]) => k === reg)[1], hi = O.filter((q) => q.p.hi).length, part = (a, b) => O.reduce((s, q) => s + (q.p.top >= a && q.p.top < b ? q.odds : 0), 0), fan = FAN[reg].map((n) => O.find((q) => q.p.name === n)?.p).filter(Boolean), left = leftSure(band);
-  const go = (n, gratis) => { if (gratis) { takeFree(); setFree(false); } const had = inBook(band), R = act((b) => drawMen(b, reg, n, Math.random)); if (!R?.length) return; const fresh = new Set(); for (const r of R) { r.fresh = !had.has(r.p.name) && !fresh.has(r.p.name); if (r.fresh) fresh.add(r.p.name); } setShow({ R, n, id: Date.now(), book: payBook(had.size, had.size + fresh.size) }); };
-  return (
-    <>
-      <div className="bh-regs">{REGIONS.map(([k, n]) => <button key={k} className={reg === k ? 'on' : ''} onClick={() => { setReg(k); setPref('drawReg', k); }}>{n}</button>)}</div>
-      <div className="dr-ban" key={reg}><div className="dr-fan">{fan.map((p, i) => <img key={p.name} src={portraitURL(p.man, RIM[4])} alt={p.name} width={i === 2 ? 104 : i === 1 || i === 3 ? 84 : 68} height={i === 2 ? 104 : i === 1 || i === 3 ? 84 : 68} />)}</div><h3>{name} 모집</h3><small>장수 {O.length}명 · 능력 90대 {hi}명</small></div>
-      <div className="dr-sure"><span><b>{left}회</b> 안에 능력 90대 확정</span><i><em style={{ width: `${((DRAW.sure - left) / DRAW.sure) * 100}%` }} /></i></div>
-      <div className="dr-btns">{free ? <button className="primary" onClick={() => go(1, true)}><span>무료 모집</span><b>오늘 1회</b></button> : <Pay kind="draw" cost={JADE.draw} why="장수 모집" label="1회 모집" onPaid={() => go(1)} />}<Pay kind="draw" cost={JADE.draw10} why="장수 모집 10회" label="10회 모집" cls="ten" onPaid={() => go(10)} /></div>
-      <div className="dr-odds"><span><b className="v4">90대</b>{pct(part(90, 200))}</span><span><b className="v3">80대</b>{pct(part(80, 90))}</span><span><b className="v2">70대</b>{pct(part(70, 80))}</span>{part(0, 70) > 0.001 && <span><b className="v1">60대</b>{pct(part(0, 70))}</span>}<button className="sm" onClick={() => setList(true)}>확률표</button></div>
-      <ul className="dr-tips"><li>보유 장수를 다시 모집하면 <b>★이 올라</b> 능력치와 사병이 늘어납니다.</li><li>함께하는 장수는 {DRAW.again}배 잘 나옵니다.</li><li>무료 모집은 하루에 한 번입니다.</li></ul>
-      {list && <Sheet title={`${name} 확률표`} cls="dr-list" onClose={() => setList(false)}><small className="muted">숫자는 처음 합류했을 때의 가장 높은 능력입니다. {DRAW.sure}회 안에 90대가 나오지 않으면 다음 1회는 90대 확정입니다.</small><div className="dr-rows">{O.map((q) => <span key={q.p.name}><Val v={q.p.top} /><small>{q.p.name}</small><small>{pct(q.odds)}</small></span>)}</div></Sheet>}
-      {show && <DrawShow key={show.id} {...show} onClose={() => setShow(null)} onMan={onMan} more={<Pay kind="draw" cost={show.n > 1 ? JADE.draw10 : JADE.draw} why={show.n > 1 ? '장수 모집 10회' : '장수 모집'} label={show.n > 1 ? '10회 더' : '1회 더'} onPaid={() => go(show.n)} />} />}
-    </>);
+// 카드팩 겉장: 문양과 얼굴 하나, 아래에 이름
+export function PackCover({ id, w = 104, sub, on, onClick }) {
+  const h = Math.round((w * 368) / 260), p = packOf(id), who = personOf(lookOfPack(id)[2]), d = Math.round(w * PACK_FACE.d), In = onClick ? 'button' : 'span';
+  return <In className={'pk' + (on ? ' on' : '')} style={{ width: w, height: h }} onClick={onClick} aria-label={onClick ? `${p.name} 카드팩` : undefined}><img src={`art:pack|${id}`} alt="" width={w} height={h} /><img className="pk-f" src={portraitURL(who.man, '#ffe3a0')} alt="" width={d} height={d} style={{ left: Math.round(w * PACK_FACE.x - d / 2), top: Math.round(h * PACK_FACE.y - d / 2) }} /><span className="pk-t" style={{ fontSize: Math.min(w * 0.145, (w * 0.86) / [...p.name].length) }}>{p.name}</span>{sub && <small>{sub}</small>}</In>;
 }
 
-// 뽑은 카드 뒤집기: 하나씩 저절로 뒤집히고(누르면 한꺼번에), 90대는 잠깐 뜸을 들였다가
-function DrawShow({ R, n, book, onClose, onMan, more }) {
-  const [face, setFace] = useState(() => R.map(() => 0)), tm = useRef([]), wait = (ms, f) => tm.current.push(setTimeout(f, ms)), done = face.every((f) => f === 2), one = R.length === 1;
-  const flip = (i) => { sfx('flip'); setFace((F) => F.map((v, k) => (k === i ? 1 : v))); wait(130, () => { setFace((F) => F.map((v, k) => (k === i ? 2 : v))); sfx(R[i].hi ? 'card' : R[i].up ? 'shine' : 'pick'); }); };
-  useEffect(() => { if (view.reduce) { setFace(R.map(() => 2)); return undefined; } let t = one ? 520 : 460; R.forEach((r, i) => { if (r.hi) t += 380; wait(t, () => flip(i)); t += r.hi ? 430 : 210; }); return () => tm.current.forEach(clearTimeout); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const skip = () => { if (done) return; tm.current.forEach(clearTimeout); setFace(R.map(() => 2)); sfx(R.some((r, i) => r.hi && face[i] < 2) ? 'card' : 'flip'); };
-  const [, turn] = useState(0); useEffect(() => { const f = () => turn((v) => v + 1); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
-  const W = window.innerWidth, H = window.innerHeight, wide = !one && W > H && H < 620, bw = wide ? 640 : 372, bh = one ? 520 : wide ? 400 : 580, fit = Math.min(1, (W - 12) / bw, (H - 20) / bh);
-  return createPortal(
-    <div className="modal-bg ch-bg dr-bg" role="dialog" aria-modal="true" aria-label="모집 결과" onClick={skip}>
-      <div className={'dr-fit' + (one ? ' one' : '') + (wide ? ' wide' : '')} style={{ width: bw, ...(fit < 1 ? { transform: `scale(${Math.round(fit * 1000) / 1000})` } : {}) }}>
-        <div className="dr-cards">{R.map((r, i) => { const f = face[i], g = Math.max(1, tier(r.p.top)), m = r.p.man, T = STATS.reduce((a, k) => (m[k] > m[a] ? k : a), 'war'); return (
-          <button key={i} className={`dr-card f${f}` + (f === 2 ? ` r${g}` : r.hi ? ' hot' : '')} style={{ animationDelay: `${i * 0.03}s` }} onClick={(e) => { e.stopPropagation(); if (done && !one) onMan(r.k); else skip(); }}>
-            {f === 2 && r.hi && <img src="art:rays|4" alt="" className="dr-halo" width={one ? 420 : 170} height={one ? 420 : 170} />}
-            {f < 2 ? <img src={`art:back|${r.hi ? 4 : 0}`} alt="" className="dr-back" width={one ? 190 : 84} height={one ? 340 : 124} /> : <span className="dr-front"><img src={portraitURL(m, RIM[g])} alt="" width={one ? 150 : 72} height={one ? 150 : 72} /><b className={m.name.length > (one ? 9 : 5) ? 'lo' : ''}>{m.name}</b>
-              {one ? <><small className="hl">{KINDS[kindOf(m)][0]}</small><span className="ch-st">{STATS.map((s) => <i key={s}>{lab[s]}<Val v={m[s]} /></i>)}</span><span className="ch-tr">{m.tr.map((t) => <Trait key={t[0]} t={t} />)}</span></> : <small>{lab[T]} <Val v={m[T]} /></small>}
-              {r.up ? <em className="up">★{r.up} 승급</em> : r.fresh ? <em>NEW</em> : null}</span>}
-          </button>); })}</div>
-        <div className="dr-low">{done ? <><small className="ch-tip">{book ? `도감을 채워 💠 옥 ${book}개를 받았습니다` : one ? '' : '카드를 누르면 장수 정보가 열립니다'}</small><div className="ch-btns" onClick={(e) => e.stopPropagation()}>{more}<button className="primary" onClick={onClose}>확인</button></div></> : <small className="ch-tip">화면을 누르면 한 번에 공개</small>}</div>
-      </div>
-    </div>, document.body);
+export function Recruit({ band, act, onMan }) {
+  const [id, setId] = useState(lastPack), [show, setShow] = useState(null), [open, setOpen] = useState(''), [free, setFree] = useState(freeDraw);
+  const p = packOf(id), L = packMen(id), has = useMemo(() => inBook(band), [band]), hi = useMemo(() => L.filter((q) => q.hi).sort((a, z) => z.top - a.top), [L]), got = L.filter((q) => has.has(q.name)).length, want = wantOf(band, id), left = leftSure(band), first = firstTen(band);
+  const choose = (k) => { setId(k); setPref('drawReg', k); setOpen(''); sfx('flip'); };
+  const go = (n, gratis) => { if (gratis) { takeFree(); setFree(false); } const R = act((b) => drawMen(b, id, n, Math.random)); if (!R?.length) return; const fresh = new Set(); for (const r of R) { r.fresh = !has.has(r.p.name) && !fresh.has(r.p.name); if (r.fresh) fresh.add(r.p.name); } setShow({ R, n, id, key: Date.now(), book: payBook(has.size, has.size + fresh.size) }); };
+  const ten = `10+${DRAW.bonus}회`;
+  return (
+    <>
+      <div className="pk-tabs"><button className={id === 'all' ? 'on' : ''} onClick={() => choose('all')}>전체</button><button className={p.kind === 'era' ? 'on' : ''} onClick={() => setOpen('era')}>시대별 ▾</button><button className={p.kind === 'nat' ? 'on' : ''} onClick={() => setOpen('nat')}>나라별 ▾</button></div>
+      <div className="dr-2"><div className="dr-ban" key={id}>
+        <PackCover id={id} w={126} onClick={() => setOpen(p.kind === 'era' ? 'era' : p.kind === 'nat' ? 'nat' : 'era')} />
+        <div className="dr-inf"><h3>{p.name}</h3><small>장수 {L.length.toLocaleString()}명 · 보유 {got}명</small>
+          <div className="dr-tops">{hi.slice(0, 4).map((q) => <span key={q.name}><img src={portraitURL(q.man, RIM[4])} alt="" width={44} height={44} /><small>{shortName(q.name)}</small></span>)}</div>
+          <button className="sm" onClick={() => setOpen('odds')}>90대 장수 {hi.length}명 · 확률표</button></div>
+      </div><div className="dr-do">
+      <button className={'dr-want' + (want ? ' on' : '')} onClick={() => setOpen('want')}><img src={want ? portraitURL(want.man, RIM[4]) : 'art:shade|4'} alt="" width={46} height={46} /><span><b>{want ? `집중 모집 · ${want.name}` : '집중 모집 장수 선택'}</b><small>{want ? '90대 장수 등장 시 50% 확률로 이 장수' : '90대 장수 등장 시 50% 확률로 선택한 장수'}</small></span><i>{want ? '변경' : '선택'}</i></button>
+      <div className="dr-sure"><span>{first ? <><b>첫 {ten}</b> · 능력 90대 {want ? `「${want.name}」 ` : ''}확정</> : <><b>{left}회</b> 안에 능력 90대 확정</>}</span><i><em style={{ width: `${((DRAW.sure - left) / DRAW.sure) * 100}%` }} /></i><small className="muted">{DRAW.sure - left} / {DRAW.sure} · 모든 카드팩 공통</small></div>
+      <div className="dr-btns">{free ? <button className="primary" onClick={() => go(1, true)}><span>무료 모집</span><b>오늘 1회</b></button> : <Pay kind="draw" cost={JADE.draw} why="장수 모집" label="1회 모집" onPaid={() => go(1)} />}<Pay kind="draw" cost={JADE.draw10} why={`장수 모집 ${ten}`} label={`${ten} 모집`} cls="ten" onPaid={() => go(10)} /></div>
+      <div className="dr-odds"><span><b className="v4">90대</b>{pct(RATE[2])}</span><span><b className="v3">80대</b>{pct(RATE[1])}</span><span><b className="v2">79 이하</b>{pct(RATE[0])}</span></div>
+      <ul className="dr-tips"><li>{ten} 모집에는 능력 80대 이상이 <b>1명 이상</b> 나옵니다.</li><li>보유 장수를 다시 모집하면 <b>★이 오르고</b> 능력치 한도가 99를 넘어 늘어납니다.</li><li>무료 모집은 하루에 한 번입니다.</li></ul></div></div>
+      {(open === 'era' || open === 'nat') && <PackPick kind={open} now={id} has={has} onPick={choose} onClose={() => setOpen('')} />}
+      {open === 'odds' && <Odds band={band} id={id} onClose={() => setOpen('')} />}
+      {open === 'want' && <Want list={hi} now={want} has={has} onClose={() => setOpen('')} onPick={(q) => { act((b) => setWant(b, id, q?.name)); setOpen(''); sfx('ok'); }} />}
+      {show && <PullShow {...show} band={band} onClose={() => setShow(null)} onMan={onMan} more={<Pay kind="draw" cost={show.n > 1 ? JADE.draw10 : JADE.draw} why={show.n > 1 ? `장수 모집 ${ten}` : '장수 모집'} label={show.n > 1 ? `${ten} 더` : '1회 더'} onPaid={() => go(show.n)} />} />}
+    </>);
+}
+// 카드팩 고르기: 시대별 또는 나라별
+function PackPick({ kind, now, has, onPick, onClose }) {
+  const w = window.innerWidth < 375 ? 92 : 102, one = (k) => { const L = packMen(k); return <PackCover key={k} id={k} w={w} on={k === now} sub={`${L.filter((q) => has.has(q.name)).length} / ${L.length}명`} onClick={() => onPick(k)} />; };
+  return <Sheet title={kind === 'era' ? '시대별 카드팩' : '나라별 카드팩'} cls="pk-pick" onClose={onClose}>{kind === 'era' ? <div className="pk-grid">{PACKS.filter((p) => p.kind === 'era').map((p) => one(p.id))}</div> : LANDS.map(([land, L]) => <div key={land}><h4 className="pk-h">{land}</h4><div className="pk-grid">{L.map(one)}</div></div>)}</Sheet>;
+}
+// 집중 모집: 이 팩의 90대 가운데 한 사람
+function Want({ list, now, has, onPick, onClose }) {
+  const L = useMemo(() => [...list].sort((a, z) => z.top - a.top || (a.name < z.name ? -1 : 1)), [list]);
+  return <Sheet title="집중 모집 장수 선택" cls="bh-choose" onClose={onClose}><small className="muted bd-hint">능력 90대 장수가 나올 때 {Math.round(DRAW.want * 100)}% 확률로 선택한 장수가 나옵니다. {DRAW.sure}회째 확정 모집은 항상 선택한 장수입니다. 언제든 바꿀 수 있습니다.</small>{now && <button className="bd-rand" onClick={() => onPick(null)}>선택 해제</button>}<div className="wt-grid">{L.map((q) => <button key={q.name} className={'wt' + (now === q ? ' on' : '')} onClick={() => onPick(q)}><img src={portraitURL(q.man, RIM[4])} alt="" width={58} height={58} /><b>{shortName(q.name, 5)}</b><small>{has.has(q.name) ? '보유' : <Val v={q.top} />}</small></button>)}</div></Sheet>;
+}
+// 확률표: 같은 급 안에서는 모두 같은 확률이므로 급마다 한 사람 몫을 적고 이름을 늘어놓음
+function Odds({ band, id, onClose }) {
+  const O = useMemo(() => oddsOf(band, id), [band, id]), want = wantOf(band, id), G = [2, 1, 0].map((g) => O.filter((q) => q.p.g === g)), one = (L) => L.find((q) => q.p !== want)?.odds || 0;
+  return <Sheet title={`${packOf(id).name} 확률표`} cls="dr-list" onClose={onClose}><small className="muted">처음 합류했을 때의 가장 높은 능력으로 나눕니다. 같은 등급의 장수는 확률이 같고, 이미 보유한 장수도 같은 확률로 나옵니다. {DRAW.sure}회 안에 90대가 나오지 않으면 다음 1회는 90대 확정입니다. ★5 장수는 나오지 않습니다.</small>
+    {want && <div className="od-w"><img src={portraitURL(want.man, RIM[4])} alt="" width={40} height={40} /><span><b>{want.name}</b><small>집중 모집</small></span><b className="v4">{pct(O.find((q) => q.p === want).odds)}</b></div>}
+    {G.map((L, k) => L.length > 0 && <div key={k} className="od-g"><div><b className={`v${4 - k}`}>{['90대', '80대', '79 이하'][k]}</b><span>{pct(L.reduce((a, q) => a + q.odds, 0))}</span><small>{L.length}명 · 1명당 {pct(one(L))}</small></div><p>{L.filter((q) => q.p !== want).map((q) => q.p.name).sort((a, b) => (a < b ? -1 : 1)).join(' · ')}</p></div>)}</Sheet>;
 }

@@ -258,7 +258,7 @@ function duel(s, u, t, a, b, rng) {
   lu.morale -= 30; wu.morale = Math.min(100, wu.morale + 20);
   const flee = Math.round(lu.troops * (rm(s, wu.nation, 'duel') ? 0.25 : 0.08)); lu.troops -= flee;
   let fate = ` ${Lo.name}의 병사 ${flee.toLocaleString()}명 이탈.`;
-  if (W.war < 100 && rng() < 0.3) { W.war += 1; fate += ` ${W.name} 무력 +1!`; }
+  if (!W.band && W.war < 100 && rng() < 0.3) { W.war += 1; fate += ` ${W.name} 무력 +1!`; }
   // 진 장수: 크게 지면 넷에 한 번 사로잡히고 넷에 한 번 크게 다침, 아슬아슬하게 져도 가끔 다침 (「무쌍」과 고비의 적장은 말고). 도적 두목은 목이 베임
   const big = Math.abs(ha - hb) > 45, x = rng(), off = () => { lu.gens = lu.gens.filter((id) => id !== Lo.id); Lo.unit = null; if (!lu.gens.length) lu.morale = 0; };
   if (s.nations[Lo.nation]?.outlaw) { if (big && x < 0.25) { off(); Lo.status = 'gone'; fate += ` ${Lo.name}이(가) 참수되었습니다!`; } }

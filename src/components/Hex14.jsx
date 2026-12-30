@@ -62,7 +62,7 @@ import { bossNeed } from '../game/hex14boss.js';
 import { shut, stages } from '../game/hex14final.js';
 import Assault from './Assault.jsx';
 import { setMarch, planGens, sendFrontAll, teamTip, assaultGo } from '../game/hex14march.js';
-import { ITEMS, itemName, itemText, itemsOf, itemFit, moveItem, letItem, tidyItems, brosOf } from '../game/hex14items.js';
+import { ITEMS, itemName, itemText, itemsOf, itemsOn, itemIn, itemFit, moveItem, letItem, tidyItems, brosOf } from '../game/hex14items.js';
 import { pref, setPref } from '../prefs.js';
 import { gfx, mapDpr, restMs, stepDown } from '../gfx.js';
 import { useGfx } from './GfxPanel.jsx';
@@ -1936,9 +1936,9 @@ ${what}
   // 장수 카드: 1줄 이름(+담당), 2줄 능력치, 3줄 특성·전법
   const GenCard = ({ g, pick = false, use = null }) => { const tn = tacticName(g); return (
     <div className="gen-main">
-      <div className="gen-top"><b data-tip={pick ? undefined : `${g.name} · 공적 ${fmtTroops(g.merit || 0)}${nextMerit(g) ? ` — ${fmtTroops(nextMerit(g))}이면 특성 습득 또는 강화 (적을 쓰러뜨리거나 내정을 맡으면 공적 획득)` : ' — 더 익힐 수 없음'}`}>{g.ruler ? '♛ ' : ''}{g.name}</b>{g.band && !game.band?.solo && <small className="bd-tag">내 장수단</small>}<Job g={g} />{game.handGens && (game.traitOffers || []).some((o) => o.gid === g.id) && (pick ? <span className="offer-dot" title="새 특성 습득 가능">✨</span> : <button className="xs offer-badge" title="새 특성 습득 가능" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOfferPick(null); setOfferGid(g.id); }}>✨ 새 특성</button>)}</div>
+      <div className="gen-top"><b data-tip={pick ? undefined : `${g.name} · 공적 ${fmtTroops(g.merit || 0)}${nextMerit(g) ? ` — ${fmtTroops(nextMerit(g))}이면 ${g.band ? '레벨 상승: 능력치 상승과 무료 특성 연마 1회' : '특성 습득 또는 강화'} (적을 쓰러뜨리거나 내정을 맡으면 공적 획득)` : ' — 더 익힐 수 없음'}`}>{g.ruler ? '♛ ' : ''}{g.name}</b>{g.band && !game.band?.solo && <small className="bd-tag" {...(game.bond?.on?.length ? { 'data-tip': `발동 중인 인연\n${game.bond.on.map(([n, t]) => `${n} — ${t}`).join('\n')}`, role: 'button', tabIndex: 0 } : {})}>내 장수단</small>}<Job g={g} />{game.handGens && (game.traitOffers || []).some((o) => o.gid === g.id) && (pick ? <span className="offer-dot" title="새 특성 습득 가능">✨</span> : <button className="xs offer-badge" title="새 특성 습득 가능" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOfferPick(null); setOfferGid(g.id); }}>✨ 새 특성</button>)}</div>
       <div className="gen-line"><Stats g={g} traits={false} use={use} tip={!pick} /></div>
-      <div className="gen-line"><Traits g={g} />{tn && <span className="tac" data-tip={tacticTip(g)} role="button" tabIndex={0}>「{tn}」</span>}{ITEMS[g.item] && <span className="it-chip" data-tip={`보물 「${itemName(game, g.item)}」 — ${itemText(g.item)}`} role="button" tabIndex={0}>{ITEMS[g.item].icon} {itemName(game, g.item)}</span>}{g.bro && brosOf(game, g).some((x) => x.nation === g.nation) && <span className="bro-chip" data-tip={`의형제 ${brosOf(game, g).filter((x) => x.nation === g.nation).map((x) => x.name).join('·')} — 같은 부대에 있으면 공격·방어 +8%`} role="button" tabIndex={0}>🤝 의형제</span>}</div>
+      <div className="gen-line"><Traits g={g} />{tn && <span className="tac" data-tip={tacticTip(g)} role="button" tabIndex={0}>「{tn}」</span>}{itemsOn(g).map((k) => <span key={k} className="it-chip" data-tip={`보물 「${itemName(game, k)}」 — ${itemText(k)}`} role="button" tabIndex={0}>{ITEMS[k].icon} {itemName(game, k)}</span>)}{g.bro && brosOf(game, g).some((x) => x.nation === g.nation) && <span className="bro-chip" data-tip={`의형제 ${brosOf(game, g).filter((x) => x.nation === g.nation).map((x) => x.name).join('·')} — 같은 부대에 있으면 공격·방어 +8%`} role="button" tabIndex={0}>🤝 의형제</span>}</div>
     </div>); };
   const SortBar = ({ v, set }) => { const i = Math.max(0, GSORT.findIndex(([k]) => k === v)); return <button className="xs gsort" aria-label={`장수 줄 세우기: ${GSORT[i][1]} 높은 순`} title="누를 때마다 종합 → 무력 → 통솔 → 지력 → 정치 순으로 바뀝니다" onClick={(e) => { e.preventDefault(); set(GSORT[(i + 1) % GSORT.length][0]); }}>{GSORT[i][1]} 높은 순 ▾</button>; };
   // 지금 맡은 내정 (그 성 담당이면 배지)
@@ -2767,7 +2767,7 @@ ${what}
                 <div className="muted" style={{ fontSize: 13.5, lineHeight: 1.5 }}>{it.note}. {itemText(k)}{auto && !game.items[k].pin ? ' — 직접 장착하면 그 장수에게 고정됩니다.' : ''}</div>
                 {auto && game.items[k].pin && <button className="qa on" style={{ width: '100%', marginTop: 8 }} onClick={() => { setItemPick(null); act((s) => letItem(s, k)); }}>✅ 자동 장착<small>가장 적합한 장수가 장착</small></button>}
                 <div className="it-pick">{L.map((g) => <div key={g.id} className="gen-row">
-                  <Face g={g} size={38} col={me.color} /><GenCard g={g} pick /><span className="it-up">{add.map(([a, v]) => { const base = (g[a] || 0) - (g.itemAdd?.[a] || 0); return <span key={a}>{{ war: '무', lead: '통', intel: '지', pol: '정' }[a]} {base}→<b>{Math.min(100, base + v)}</b></span>; })}<button className="sm" onClick={() => { setItemPick(null); act((s) => moveItem(s, k, g.id)); }}>{ITEMS[g.item] && ITEMS[k] && was != null ? '서로 교환' : ITEMS[g.item] ? '교체' : '장착'}</button></span></div>)}</div>
+                  <Face g={g} size={38} col={me.color} /><GenCard g={g} pick /><span className="it-up">{add.map(([a, v]) => { const had = itemIn(g, it.slot), now = (g[a] || 0) - (had ? g.gear[had][a] || 0 : 0); return <span key={a}>{{ war: '무', lead: '통', intel: '지', pol: '정' }[a]} {g[a]}→<b>{now + v}</b></span>; })}<button className="sm" onClick={() => { setItemPick(null); act((s) => moveItem(s, k, g.id)); }}>{itemIn(g, it.slot) ? (was != null ? '서로 교환' : '교체') : '장착'}</button></span></div>)}</div>
               </CModal>);
           })()}
           {tip && createPortal((() => {

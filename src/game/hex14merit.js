@@ -108,8 +108,8 @@ export function meritOptions(s, g, rng) {
 function grant(s, g) {
   const rng = makeRng(`merit:${s.seed}:${g.id}:${g.meritLv}`);
   g.traits = g.traits || [];
-  if (g.band) { const add = growMan(s, g); log(s, `🌟 ${g.name}의 레벨이 올랐습니다 — ${Object.entries(add).map(([k, v]) => `${STAT_NAME[k]} +${v}`).join(' · ')} (게임 종료 후에도 유지)`, 'info', [g.nation]); }
-  const opts = g.band && !s.handGens && g.traits.length >= 3 ? g.traits.filter(([, t]) => t < 3).map(([k, t]) => [k, t + 1, true]) : meritOptions(s, g, rng); // 내 장수단: 익힌(옥으로 산) 특성은 저절로 바뀌지 않음 — 셋이 찼으면 등급만 오름
+  if (g.band) { const add = growMan(s, g); log(s, `🌟 ${g.name}의 레벨이 올랐습니다 — ${Object.entries(add).map(([k, v]) => `${STAT_NAME[k]} +${v}`).join(' · ')} · 특성 연마 1회 획득 (장수단에서 사용)`, 'info', [g.nation]); return; } // 내 장수단: 특성은 저절로 바뀌지 않음 — 장수단 화면에서 사용자가 연마
+  const opts = meritOptions(s, g, rng);
   if (!opts.length) return;
   if (!s.spectator && g.nation === s.playerId && !s.handGens) { learn(s, g, opts); return; }
   if (!s.spectator && g.nation === s.playerId) {

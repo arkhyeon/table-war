@@ -3,7 +3,6 @@
 육각 지도 위에서 장수와 군사를 움직여 천하를 다투는 전략 게임입니다. 폰에서 하기 좋게 만들었고, PC 브라우저에서도 됩니다. (React + Vite, 화면은 모두 WebGL2로 직접 그림)
 
 - 바로 하기: https://arkhyeon.github.io/table-war/
-- 안드로이드 앱: https://github.com/arkhyeon/table-war/releases/download/android-latest/table-war.apk
 
 ```bash
 npm install
@@ -164,9 +163,9 @@ npm run build:single  # dist/table-war.html 한 파일로
 
 ## 📦 폰에서 하기
 - **웹**: 위 주소를 폰 브라우저로 열고 **홈 화면에 추가**하면 앱처럼 전체 화면으로 실행되고, 한 번 연 뒤에는 인터넷이 없어도 열립니다.
-- **안드로이드 앱**: 위 APK를 받아 설치. 새 판은 지우지 않고 덮어 설치하면 저장이 남습니다.
+- **안드로이드 앱(APK)**: 지금은 웹만 새로 올립니다. 앱 파일이 필요하면 GitHub의 Actions → 「Android APK」 → 「Run workflow」로 만들면 [릴리스](https://github.com/arkhyeon/table-war/releases/tag/android-latest)에 올라갑니다.
 - **파일 하나로**: `npm run build:single` → `dist/table-war.html`. PC는 더블클릭, 안드로이드는 크롬으로 열면 됩니다(아이폰은 파일 앱 미리보기에서 스크립트가 돌지 않아 웹을 권함).
-- `main`에 올리면 `.github/workflows/pages.yml`이 웹을, `android.yml`이 APK를 새로 만듭니다.
+- `main`에 올리면 `.github/workflows/pages.yml`이 웹을 새로 올립니다. `android.yml`(APK)은 손으로 돌릴 때만 만듭니다.
 
 ## 구조
 - `src/game/` 게임 규칙

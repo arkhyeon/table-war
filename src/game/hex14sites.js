@@ -5,11 +5,13 @@ import { T } from './rules.js';
 import { makeRng } from './rng.js';
 import { log, order, sortie, findPath, fogOn, gensOf, nearestCastle, enemy } from './hex14.js';
 import { pathDays } from './hex14reach.js';
-import { freshItem, giveItem, itemName, itemText } from './hex14items.js';
+import { freshItem, giveItem, itemName, itemText, bareStat } from './hex14items.js';
+import { capOf } from './band.js';
 import { scoutFrom, SCOUT_TROOPS } from './hex14scout.js';
 import { wouldBe } from './hex14odds.js';
 import { refresh, offer, defect, nextCrisis } from './hex14rogue.js';
 import { pixelToCell } from './hex.js';
+import { lift } from './hex14mod.js';
 
 export const SITE_N = 8, FAR = new Set(['troy', 'chichen', 'star']); // FAR: 도읍 바로 곁에는 놓지 않음 (첫 턴부터 너무 큰 힘)
 const mine = (s) => s.castles.filter((c) => c.owner === s.playerId), towns = (s) => mine(s).filter((c) => c.kind !== 'pass');
@@ -18,8 +20,8 @@ const NAME = { war: '무력', lead: '통솔', intel: '지력', pol: '정치' };
 // 장수단의 능력치를 올림: 장수단은 판이 끝나도 남고(g.gift), 장수단 없이 하는 판이면 그 판의 우리 장수 모두
 function teach(s, k) {
   const band = s.band?.ids, L = Object.values(s.generals).filter((g) => (band ? band.includes(g.id) : g.nation === s.playerId && g.status === 'active')), v = band ? 1 : 2;
-  for (const g of L) { if (g[k] >= 100) continue; g[k] = Math.min(100, g[k] + v); if (band) { g.gift ||= {}; g.gift[k] = (g.gift[k] || 0) + v; } }
-  return band ? `${L.map((g) => g.name).join('·')}의 ${NAME[k]}+1. 게임 종료 후에도 유지됩니다.` : `우리 장수 모두 ${NAME[k]}이(가) ${v} 상승했습니다.`;
+  for (const g of L) { const up = lift(g, k, band ? Math.max(0, Math.min(v, capOf(g) - bareStat(g, k))) : v, true); if (band && up > 0) { g.gift ||= {}; g.gift[k] = (g.gift[k] || 0) + up; } }
+  return band ? `${L.map((g) => g.name).join('·')}의 ${NAME[k]} +1. 게임 종료 후에도 유지됩니다.` : `우리 장수 모두 ${NAME[k]}이(가) ${v} 상승했습니다.`;
 }
 const lesson = (k) => ({ gift: `장수단 ${NAME[k]} +1 (영구)`, run: (s) => teach(s, k) });
 

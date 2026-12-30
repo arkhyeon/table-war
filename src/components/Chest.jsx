@@ -15,7 +15,7 @@ import { Trait, lab } from './Band.jsx';
 import { Val, Lit, tier, heat, RIM } from './Num.jsx';
 
 // 카드 빛깔: 장수는 가장 높은 능력의 색, 보물은 센 만큼 (1 구리 · 2 파랑 · 3 보라 · 4 빨강)
-const manHeat = (m) => Math.max(1, tier(Math.max(...STATS.map((s) => m[s] || 0)))), itemHeat = (k) => heat(itemGrade(k)) || 1, gradeCard = (q) => (q.t === 'man' ? manHeat(q.m) : q.t === 'item' ? itemHeat(q.k) : 0), RING = RIM, copy = (b) => JSON.parse(JSON.stringify(b));
+const manHeat = (m) => Math.min(4, Math.max(1, tier(Math.max(...STATS.map((s) => m[s] || 0))))), itemHeat = (k) => heat(itemGrade(k)) || 1, gradeCard = (q) => (q.t === 'man' ? manHeat(q.m) : q.t === 'item' ? itemHeat(q.k) : 0), RING = RIM, copy = (b) => JSON.parse(JSON.stringify(b));
 const pct = (v) => `${Math.round(v * 100)}%`;
 
 // 카드 앞면: 장수 · 보물 · 꽝

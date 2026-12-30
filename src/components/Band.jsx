@@ -15,7 +15,7 @@ const rnd = Math.random, any = (L) => L[Math.floor(rnd() * L.length)];
 
 // ── 얼굴 목록: 게임에 나오는 장수들의 초상 (이름난 여성이 적어 이름 없는 여성 얼굴을 더함) ──
 const GROUPS = [['all', '모두'], ['east', '동아시아'], ['euro', '서양'], ['mid', '중동·인도'], ['steppe', '초원'], ['south', '남쪽'], ['woman', '여성']];
-const GOF = { east: 'east', euro: 'euro', mideast: 'mid', india: 'mid', steppe: 'steppe', africa: 'south', americas: 'south' };
+const GOF = { east: 'east', viet: 'east', euro: 'euro', modern: 'euro', egypt: 'mid', sea: 'south', mideast: 'mid', india: 'mid', steppe: 'steppe', africa: 'south', americas: 'south' };
 let faces = null;
 function faceList() {
   if (faces) return faces; const seen = new Set(), L = [], put = (n, p, w, i, label) => { if (seen.has(n)) return; seen.add(n); const st = stockOf({ name: n, pool: p }); L.push({ n, p, w, i, st, fem: woman(n), g: woman(n) ? 'woman' : GOF[st], label }); };

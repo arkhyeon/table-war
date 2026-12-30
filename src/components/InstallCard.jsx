@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 
 // 홈 화면에 앱처럼 설치: 크롬은 버튼 한 번, 아이폰은 사파리 공유 메뉴 안내, 설치를 못 하는 곳(미리보기 등)에선 게임 주소 안내
 const HOME = 'https://arkhyeon.github.io/table-war/';
-const APK = 'https://github.com/arkhyeon/table-war/releases/download/android-latest/table-war.apk';
 const isAndroid = () => /Android/i.test(navigator.userAgent);
 const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -27,7 +26,6 @@ export default function InstallCard() {
             {away ? <>미리보기에서는 설치할 수 없습니다. 크롬·사파리로 <a href={HOME} target="_blank" rel="noreferrer">{HOME.replace('https://', '')}</a> 를 열고 설치하세요.</>
               : isIOS() ? <>사파리 아래쪽 <b>공유 버튼(□↑)</b> → <b>홈 화면에 추가</b>를 누르세요. 그다음 인터넷이 될 때 <b>홈 화면 아이콘으로 한 번 열어</b> 「오프라인 플레이 가능」이 표시되면 완료입니다.</>
               : <>크롬 오른쪽 위 <b>⋮ 메뉴</b> → <b>홈 화면에 추가</b>(PC는 <b>앱 설치</b>)를 누르세요.</>}
-            {!isIOS() && <><br />안드로이드는 <a href={APK}>앱 파일(APK) 받기</a> — 설치하면 인터넷 없이 실행됩니다 (처음 한 번 「출처를 알 수 없는 앱」 허용).</>}
           </small>
         )}
       </div>

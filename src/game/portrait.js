@@ -1,5 +1,7 @@
 // ───────── 장수 초상: 이름으로 늘 같은 얼굴(얼굴색·눈썹·수염·투구/관모)을 그림 ─────────
 // 무관은 투구, 문관은 관모, 유명 인물은 전해지는 모습대로
+import { STOCKX, LOOKSX, iconOf, lookX, eastX, ancient, drawHatX, coatX } from './hats.js';
+
 const hashStr = (s, k = 0) => { let h = 2166136261 ^ k; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return ((h >>> 0) % 10000) / 10000; };
 
 // 전해지는 모습: skin 얼굴색, beard 수염(none/stub/goatee/full/long/wild), beardCol, hat(helmet/scholar/hood/crown/band/pheasant), hatCol, age(young/old)
@@ -53,7 +55,7 @@ const STOCK = {
   americas: ['americas'],
   steppe: ['steppe', 'jurchen', 'tibet'],
 };
-const STOCK_OF = Object.fromEntries(Object.entries(STOCK).flatMap(([k, v]) => v.map((p) => [p, k])));
+const STOCK_OF = Object.fromEntries([...Object.entries(STOCK), ...Object.entries(STOCKX)].flatMap(([k, v]) => v.map((p) => [p, k])));
 const stock = (g) => STOCK_OF[g.pool || String(g.id || '').split(':')[0]] || 'east';
 // 얼굴 본: 내 장수단(game/band.js)은 이름과 얼굴을 따로 고르므로, 그림은 모두 이 본으로 그림
 export const faceOf = (g) => (g?.face ? { id: g.id, name: g.face.n, pool: g.face.p, war: g.face.w, intel: g.face.i } : g);
@@ -67,21 +69,22 @@ const LOOKS = {
   steppe: { skins: ['#e2b48a', '#d6a679', '#c99a6c'], hair: ['#1d1712', '#120e0a'], fur: ['#6b4a2b', '#4a3420', '#8a6a44', '#3a2a1a'] },
 };
 
-const WOMEN = /여왕|여제|축융|초선|손상향|히미코|잔 다르크|이사벨|엘리자베스|안나 콤네나|라크슈미|마르그레테|카히나|쯩 자매|측천무후|클레오파트라|예카테리나|테레지아/;
+const WOMEN = /여왕|여제|축융|초선|손상향|히미코|잔 다르크|이사벨|엘리자베스|안나 콤네나|라크슈미|마르그레테|카히나|쯩 자매|측천무후|클레오파트라|예카테리나|테레지아|화목란|목계영|진양옥|이이 나오토라|모치즈키 지요메|도모에 고젠|쿠툴룬|만두하이|토미리스|쯩짝|쯩니|찌에우 부인|부이티쑤언|수리요타이|타오 |쭛 냐 딘|말라하야티|냐이 아긍 세랑|멜초라 아키노|가브리엘라 실랑|테레사 마그바누아|벨루 나치야르|찬드 비비|라지아 술타나|샤자르 알두르|휘렘 술탄|아르테미시아|테오도라|부불리나|카테리나 스포르차|아구스티나|앤 보니|부디카|그레이스 오말리|나데즈다 두로바|에밀리아 플라테르|프레이디스|케나우 하셀라르|몰리 피처|해리엇 터브먼|사카가와|후아나 아수르두이|미카엘라 바스티다스|하트셉수트|아마니레나스|야아 아산테와아|타이투 베툴/;
 export const woman = (n) => WOMEN.test(n || '');
 export function lookOf(g0) { const g = faceOf(g0), L = rawLook(g); return woman(g.name) ? { ...L, female: true, beard: 'none', brow: 'thin' } : L.age === 'young' ? { ...L, beard: 'none' } : L; }
 function rawLook(g) {
   const h = (k) => hashStr(g.name, k);
   const military = g.war >= g.intel || g.war >= 70;
-  const st = stockOf(g), L = LOOKS[st];
+  const ico = iconOf(g.name), st = ico?.stock || stockOf(g), L = LOOKS[st] || LOOKSX[st];
   const pick = (arr, k) => arr[Math.floor(h(k) * arr.length)];
+  if (LOOKSX[st]) return { ...lookX(st, g, h, pick, military), ...ico };
   if (L && !known(g.name)) {
     const hair = pick(L.hair, 3);
     const base = { skin: pick(L.skins, 1), beard: ['none', 'stub', 'goatee', 'full', 'long'][Math.floor(h(2) * 5)], beardCol: hair, hairCol: hair, brow: g.war >= 85 ? 'wild' : 'thin', eyes: h(6) < 0.5 ? 'sharp' : 'calm', stock: st };
-    if (st === 'euro') return { ...base, eyes: 'round', beard: ['none', 'stub', 'full', 'goatee', 'none'][Math.floor(h(2) * 5)], hat: military ? (h(4) < 0.7 ? 'knight' : 'bare') : h(4) < 0.5 ? 'bare' : 'beret', hatCol: military ? pick(L.helm, 5) : pick(L.cloth, 5), cloth: pick(L.cloth, 7) };
+    if (st === 'euro') return { ...base, hairCol: hair, eyes: 'round', beard: ['none', 'stub', 'full', 'goatee', 'none'][Math.floor(h(2) * 5)], hat: military ? (h(4) < 0.7 ? 'knight' : 'bare') : h(4) < 0.5 ? 'bare' : 'beret', hatCol: military ? pick(L.helm, 5) : pick(L.cloth, 5), cloth: pick(L.cloth, 7), ...ancient(g, h, military), ...ico };
     if (st === 'mideast' || st === 'india') return { ...base, beard: ['full', 'long', 'goatee', 'full', 'stub'][Math.floor(h(2) * 5)], hat: military && h(4) < 0.4 ? 'spike' : 'turban', hatCol: pick(L.turban, 5) };
     if (st === 'africa') return { ...base, beard: ['none', 'stub', 'goatee', 'none'][Math.floor(h(2) * 4)], hat: h(4) < 0.5 ? 'band' : 'cap', hatCol: pick(L.band, 5) };
-    if (st === 'americas') return { ...base, beard: 'none', hat: 'feather', hatCol: pick(L.band, 5) };
+    if (st === 'americas') return { ...base, beard: 'none', hat: g.pool === 'native' ? (h(4) < 0.4 ? 'feather' : h(4) < 0.75 ? 'plume1' : 'nband') : 'feather', hatCol: pick(L.band, 5), ...ico };
     if (st === 'steppe') return { ...base, beard: ['stub', 'goatee', 'none', 'full'][Math.floor(h(2) * 4)], hat: 'fur', hatCol: pick(L.fur, 5) };
   }
   const base = {
@@ -93,7 +96,7 @@ function rawLook(g) {
     brow: g.war >= 85 ? 'wild' : 'thin',
     eyes: h(6) < 0.5 ? 'sharp' : 'calm',
   };
-  return { ...base, ...(known(g.name) ? { beardCol: '#1d1712', famous: true, ...known(g.name) } : {}) };
+  return { ...base, ...eastX(g, h, military), ...(known(g.name) ? { beardCol: '#1d1712', famous: true, ...known(g.name) } : {}), ...ico };
 }
 
 // ───────── 채색 초상화 붓 (240×240 화폭 기준) ─────────
@@ -119,8 +122,8 @@ export function blob(c, x, y, rx, ry, col, bl, rot = 0) {
 let grain = null;
 function grainOf() { if (!grain) { const r = rngOf('비단'); grain = document.createElement('canvas'); grain.width = grain.height = 120; const x = grain.getContext('2d'), d = x.createImageData(120, 120); for (let i = 0; i < 14400; i++) { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = r() * 255; d.data[i * 4 + 3] = 18; } x.putImageData(d, 0, 0); } return grain; }
 const ROBES = ['#5c1a1c', '#22406b', '#2f5a42', '#4a2f5c', '#6b4a22', '#3a3f4a', '#7a5a2a', '#d0c6b0'];
-const METAL = new Set(['helmet', 'pheasant', 'knight', 'spike']);
-const ORIENT = new Set(['east', 'steppe']);
+const METAL = new Set(['helmet', 'pheasant', 'knight', 'spike', 'galea', 'greek', 'kabuto', 'jtu']);
+const ORIENT = new Set(['east', 'steppe', 'viet']);
 
 // 초상 한 장 그리기 (가운데 x,y, 반지름 r). ring은 나라 색
 export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
@@ -131,17 +134,17 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   const big = (Z + 2) * 2, x0 = 120 - Z - 2, y0 = CY - Z - 2;
   const bg = c.createRadialGradient(94, 74, 8, 120, CY, Z * 1.2); bg.addColorStop(0, wide ? '#8a7350' : '#a88d62'); bg.addColorStop(0.55, wide ? '#4b3b28' : '#6d583b'); bg.addColorStop(1, wide ? '#1c140d' : '#33261a'); c.fillStyle = bg; if (!cut) c.fillRect(x0, y0, big, big);
   // 생김새: 이름마다 조금씩 다름
-  const sk = rgbOf(L.skin), hc = mixc(rgbOf(L.hatCol || '#4a3b2a'), [84, 70, 56], 0.22), fem = L.female, old = L.age === 'old' || (!L.age && !L.famous && !fem && h(21) < 0.16), hair0 = old ? [200, 192, 178] : rgbOf(L.hairCol || '#1c1411'), bc = old ? [214, 208, 196] : rgbOf(L.beardCol || '#1d1712');
+  const sk = rgbOf(L.skin), hc = mixc(rgbOf(L.hatCol || '#4a3b2a'), [84, 70, 56], 0.22), fem = L.female, old = L.age === 'old' || (!L.age && !L.famous && !fem && h(21) < 0.16), hair0 = old ? [200, 192, 178] : rgbOf(L.hairCol || '#1c1411'), hair1 = hair0, bc = old ? [214, 208, 196] : rgbOf(L.beardCol || '#1d1712');
   const lum = sk[0] * 0.3 + sk[1] * 0.59 + sk[2] * 0.11, dark = lum < 120, metal = METAL.has(L.hat), orient = ORIENT.has(st);
-  const w = (fem ? 0.9 : L.beard === 'wild' ? 1.05 : 0.93 + h(22) * 0.12), jaw = fem ? -4 : (h(23) - 0.5) * 7, nose = (st === 'africa' ? 1.3 : st === 'euro' ? 0.92 : 0.9 + h(24) * 0.3), eyeGap = (h(25) - 0.5) * 2.2, browUp = (h(26) - 0.5) * 3;
-  const robe = rgbOf(L.cloth || (metal || st !== 'east' ? L.hatCol || '#5a4a3a' : ROBES[Math.floor(h(27) * ROBES.length)])), eye = L.brow === 'wild' ? 'fierce' : L.eyes === 'round' ? 'round' : fem ? 'calm' : L.eyes === 'sharp' ? (h(28) < 0.5 ? 'phoenix' : 'narrow') : 'calm';
+  const w = (fem ? 0.9 : L.beard === 'wild' ? 1.05 : 0.93 + h(22) * 0.12), jaw = fem ? -4 : (h(23) - 0.5) * 7, nose = (st === 'africa' || L.afro ? 1.3 : st === 'euro' || st === 'modern' ? 0.92 : 0.9 + h(24) * 0.3), eyeGap = (h(25) - 0.5) * 2.2, browUp = (h(26) - 0.5) * 3;
+  const robe = rgbOf(L.cloth || (metal || (st !== 'east' && st !== 'viet') ? L.hatCol || '#5a4a3a' : ROBES[Math.floor(h(27) * ROBES.length)])), eye = L.brow === 'wild' ? 'fierce' : L.eyes === 'round' ? 'round' : fem ? 'calm' : L.eyes === 'sharp' ? (h(28) < 0.5 ? 'phoenix' : 'narrow') : 'calm';
   const X = (v) => 120 + v * w, out = (lw = 1.5) => { c.strokeStyle = INK(0.9); c.lineWidth = lw; c.stroke(); }, gold = '#cfa24e', gold2 = '#7c561f';
   const path = (f, fill, line = true) => { c.beginPath(); f(); c.closePath(); c.fillStyle = fill; c.fill(); if (line) out(line === true ? 1.5 : line); };
   const goldBar = () => { const q = c.createLinearGradient(78, 0, 162, 0); q.addColorStop(0, gold); q.addColorStop(0.3, '#f2d58c'); q.addColorStop(1, gold2); return q; };
   const cloth = (v, a, b) => { const q = c.createLinearGradient(80, 40, 162, 90); q.addColorStop(0, tone(v, a)); q.addColorStop(0.45, tone(v)); q.addColorStop(1, tone(v, b)); return q; };
   const strand = (v, lo = 0.7, up = 0.9, a = 0.8) => tone(v, lo + R() * up, a), light = (v) => v[0] + v[1] + v[2] > 420;
   // 뒷머리 (긴 머리)
-  const longHair = fem || L.hat === 'feather' || (st === 'euro' && L.hat !== 'knight' && h(29) < 0.45);
+  const longHair = (fem && L.hat !== 'nemes') || L.long || L.hat === 'feather' || L.hat === 'plume1' || L.hat === 'nband' || (st === 'euro' && !metal && L.hat !== 'laurel' && h(29) < 0.45);
   if (longHair && cut) { // 말을 달릴 때는 뒤로 날리게
     path(() => { c.moveTo(X(-22), 62); c.bezierCurveTo(X(-46), 74, X(-52), 104, X(-66), 126); c.bezierCurveTo(X(-76), 142, X(-88), 150, X(-98), 154); c.bezierCurveTo(X(-86), 160, X(-78), 160, X(-70), 158); c.bezierCurveTo(X(-74), 168, X(-80), 174, X(-88), 178); c.bezierCurveTo(X(-64), 178, X(-42), 166, X(-24), 146); c.lineTo(X(-10), 90); }, tone(hair0, 0.78), 1.4);
     for (let i = 0; i < 46 * few; i++) { const t = R(), q = R(); br(c, [[X(-26 - t * 8), 78 + t * 10], [X(-38 - t * 13), 108 + q * 22], [X(-58 - t * 10), 134 + q * 20], [X(-78 - t * 12), 154 + q * 16]], 1.7, 0.3, strand(hair0, 0.55, 1.35), 0.6); }
@@ -149,7 +152,9 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   if (!cut) { // 어깨와 옷
   const sg = c.createLinearGradient(20, 170, 220, 230); sg.addColorStop(0, tone(robe, 1.3)); sg.addColorStop(0.6, tone(robe, 0.85)); sg.addColorStop(1, tone(robe, 0.45));
   c.beginPath(); c.moveTo(96, 166); c.bezierCurveTo(80, 182, 34, 184, 14, 214); c.lineTo(6, 250); c.lineTo(234, 250); c.lineTo(226, 214); c.bezierCurveTo(206, 184, 160, 182, 144, 166); c.closePath(); c.fillStyle = sg; c.fill(); c.save(); c.clip();
-  if (metal && (L.hat === 'knight' || L.hat === 'spike')) { // 사슬 갑옷
+  if (metal && !orient && st !== 'mideast' && L.hat !== 'knight' && L.hat !== 'spike') { // 고대 흉갑: 넓은 청동판과 어깨 가죽띠
+    c.fillStyle = tone(hc, 0.9); c.fillRect(0, 160, 240, 90); blob(c, 88, 200, 26, 16, 'rgba(255,240,205,.35)', 12); blob(c, 158, 214, 26, 24, INK(0.35), 12); br(c, [[120, 196], [120, 240]], 2, 2, INK(0.45), 0); for (const s of [-1, 1]) { path(() => { c.moveTo(120 + s * 30, 174); c.lineTo(120 + s * 48, 176); c.lineTo(120 + s * 44, 220); c.lineTo(120 + s * 26, 214); }, tone(robe, s < 0 ? 1.1 : 0.6)); for (let i = 0; i < 6; i++) br(c, [[120 + s * (62 + i * 9), 184 + i * 3], [120 + s * (70 + i * 9), 206 + i * 4]], 6, 6, tone(robe, s < 0 ? 1.15 : 0.6), 0); }
+  } else if (metal && (L.hat === 'knight' || L.hat === 'spike')) { // 사슬 갑옷
     c.fillStyle = '#6c6a66'; c.globalAlpha = 0.85; c.fillRect(0, 160, 240, 60); c.globalAlpha = 1;
     for (let yy = 170; yy < 204; yy += 4.6) for (let xx = 30 + ((yy * 10) % 2 ? 0 : 3); xx < 212; xx += 6) { c.beginPath(); c.arc(xx + (((yy - 170) / 4.6) & 1) * 3, yy, 2.6, 0.2, Math.PI - 0.2); c.strokeStyle = xx < 120 ? 'rgba(214,208,196,.75)' : 'rgba(120,114,104,.7)'; c.lineWidth = 1.1; c.stroke(); }
     path(() => { c.moveTo(70, 184); c.quadraticCurveTo(120, 214, 170, 184); c.lineTo(180, 250); c.lineTo(60, 250); }, sg); br(c, [[70, 184], [120, 206], [170, 184]], 2.5, 2.5, gold, 0);
@@ -160,11 +165,12 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   blob(c, 120, 176, 44, 14, 'rgba(10,6,4,.55)', 7); c.restore();
   // 목과 깃
   path(() => { c.moveTo(101, 140); c.lineTo(98, 178); c.quadraticCurveTo(120, 200, 142, 178); c.lineTo(139, 140); }, tone(sk, 0.72), false);
-  if (orient) {
+  if (st === 'modern') coatX({ c, path, br, tone, R, few, strand, rgbOf, L, gold, goldBar, INK, robe, fem });
+  else if (orient) {
     const col = (a, b, q, cc) => path(() => { c.moveTo(...a); c.lineTo(...b); c.lineTo(b[0] + q[0], b[1] + q[1]); c.lineTo(a[0] + q[0], a[1] + q[1]); }, cc, 1.2);
     col([143, 164], [104, 220], [13, 6], 'rgb(181,171,152)'); col([97, 164], [138, 224], [-13, 6], 'rgb(235,225,202)'); col([90, 168], [126, 234], [-11, 6], tone(metal ? hc : robe, 0.6));
     if (st === 'steppe') for (const s of [-1, 1]) for (let i = 0; i < 46 * few; i++) { const t = R(); br(c, [[120 + s * (22 + t * 44), 168 + t * 16], [120 + s * (26 + t * 46) + R() * 5, 176 + t * 18]], 2.4, 0.4, strand(hc, 0.6, 1)); }
-  } else if (metal) { path(() => { c.moveTo(X(-34), 140); c.quadraticCurveTo(X(-40), 176, 78, 188); c.quadraticCurveTo(120, 206, 162, 188); c.quadraticCurveTo(X(40), 176, X(34), 140); c.quadraticCurveTo(120, 190, X(-34), 140); }, '#5d5b57'); }
+  } else if (metal && L.hat !== 'galea' && L.hat !== 'greek') { path(() => { c.moveTo(X(-34), 140); c.quadraticCurveTo(X(-40), 176, 78, 188); c.quadraticCurveTo(120, 206, 162, 188); c.quadraticCurveTo(X(40), 176, X(34), 140); c.quadraticCurveTo(120, 190, X(-34), 140); }, '#5d5b57'); }
   else if (st === 'euro') { path(() => { c.moveTo(92, 170); c.quadraticCurveTo(120, 188, 148, 170); c.lineTo(158, 180); c.quadraticCurveTo(120, 206, 82, 180); }, '#dcd2bc', 1.2); br(c, [[82, 181], [120, 201], [158, 181]], 2, 2, gold, 0); }
   else { br(c, [[90, 176], [120, 196], [150, 176]], 4, 4, gold2, 0); br(c, [[90, 175], [120, 194], [150, 175]], 2, 2, '#f0d08a', 0); if (st !== 'mideast') for (let i = 0; i < 9; i++) { const t = i / 8, u = 1 - t; c.beginPath(); c.arc(92 * u + 148 * t, 180 + Math.sin(t * Math.PI) * 14, 3, 0, TAU); c.fillStyle = i % 2 ? '#a8261c' : st === 'americas' ? '#3b9a8c' : '#e0b45a'; c.fill(); out(0.8); } }
   }
@@ -181,7 +187,7 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   c.restore();
   br(c, [[X(-36), 98], [X(-38), 122], [X(-jx), 148], [X(-13), cy - 3], [X(0), cy]], 1.4, 1.2, INK(0.85), 0.8); br(c, [[X(36), 98], [X(38), 122], [X(jx), 148], [X(13), cy - 3], [X(0), cy]], 1.8, 1.2, INK(0.9), 1);
   // 눈
-  const [E0, E1] = { phoenix: [-3.5, 3.3], narrow: [-1.5, 3], calm: [-0.8, 4], fierce: [-3, 4.2], round: [0.2, 4.8] }[eye], EY = 112, hE = E1 * (fem ? 1.15 : 1), iris = st === 'euro' ? ['#4a6f86', '#4d6b48', '#3a2314'][Math.floor(h(31) * 3)] : '#2a170d', brow = old ? [206, 200, 188] : L.hairCol ? mixc(hair0, [38, 20, 14], 0.35) : [38, 20, 14];
+  const [E0, E1] = { phoenix: [-3.5, 3.3], narrow: [-1.5, 3], calm: [-0.8, 4], fierce: [-3, 4.2], round: [0.2, 4.8] }[eye], EY = 112, hE = E1 * (fem ? 1.15 : 1), iris = (st === 'euro' || st === 'modern') && !L.afro && lum > 175 ? ['#4a6f86', '#4d6b48', '#3a2314'][Math.floor(h(31) * 3)] : '#2a170d', brow = old ? [206, 200, 188] : L.hairCol ? mixc(hair0, [38, 20, 14], 0.35) : [38, 20, 14];
   for (const s of [-1, 1]) {
     const e = (k) => X(s * (k + eyeGap)), o = EY + E0;
     if (L.patch && s < 0) { c.beginPath(); c.moveTo(e(6), 106); c.quadraticCurveTo(e(17), 99, e(29), 106); c.quadraticCurveTo(e(28), 121, e(17), 124); c.quadraticCurveTo(e(7), 120, e(6), 106); const p = c.createLinearGradient(90, 100, 115, 124); p.addColorStop(0, '#4a3a2c'); p.addColorStop(1, '#120c08'); c.fillStyle = p; c.fill(); c.strokeStyle = 'rgba(180,140,80,.6)'; c.lineWidth = 0.9; c.stroke(); br(c, [[e(6), 106], [e(-14), 92], [e(-34), 84]], 2.4, 2.4, '#17100b', 0); br(c, [[e(29), 107], [e(37), 112]], 2.4, 2.4, '#17100b', 0); continue; }
@@ -206,6 +212,10 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   const chin = (ww, yy, len, n, sp) => { for (let i = 0; i < n * few; i++) { const u = R() * 2 - 1; hair(X(u * ww), yy - u * u * (ww > 20 ? 26 : 4) + R() * 4, X(u * ww * sp + (R() - 0.5) * 5), yy + len * (1 - u * u * 0.45) * (0.75 + R() * 0.3), u * 4, 0.75, 1.5); } };
   const under = (yy, a, b, q) => blob(c, 120, yy, a, b, tone(bc, 1, q), 6);
   if (L.beard === 'stub') mus(9, 3, 20);
+  if (L.beard === 'must') mus(14, 5, 34);
+  if (L.beard === 'walrus') { mus(17, 13, 54); mus(12, 9, 30); }
+  if (L.beard === 'side' || L.beard === 'walrus') for (const s of [-1, 1]) for (let i = 0; i < 70 * few; i++) { const t = R(); hair(X(s * (35 - t * 5)), 104 + t * 32, X(s * (31 - t * 7)), 116 + t * 34 + R() * 3, s * 2, 0.8, 1.6); }
+  if (L.beard === 'curtain') { under(166, 27, 9, 0.6); for (let i = 0; i < 300 * few; i++) { const u = R() * 2 - 1; hair(X(u * 34), 164 - u * u * 26 + R() * 4, X(u * 33 + (R() - 0.5) * 5), 164 + 17 * (1 - u * u * 0.6) * (0.75 + R() * 0.3) - u * u * 14, u * 4, 0.8, 1.5); } }
   if (L.beard === 'goatee') { if (h(32) < 0.5) { mus(12, 6); chin(7, 161, 22, 70, 0.5); } else { mus(13, 17); chin(9, 161, 32, 90, 0.55); } }
   if (L.beard === 'full') { under(163, 27, 10, 0.6); chin(33, 160, 21, 400, 0.88); mus(13, 7); }
   if (L.beard === 'long') { under(178, 20, 26, 0.65); chin(29, 162, 58, 320, 0.62); mus(16, 26); }
@@ -213,6 +223,8 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   if (['full', 'long', 'wild'].includes(L.beard)) br(c, [[X(-7), 152], [X(0), 153.5], [X(7), 152]], 1, 1, 'rgba(150,66,50,.7)', 1);
   // 옆머리
   for (const s of [-1, 1]) for (let i = 0; i < 26 * few; i++) { const t = R(); br(c, [[X(s * (30 + t * 8)), 80 + R() * 6], [X(s * (35 + t * 3)), 98], [X(s * (34 + t * 4)), 108 + R() * 11]], 1.4, 0.2, strand(hair0, 0.75, old ? 0.35 : 0.5), 0.3); }
+  if (L.spec) for (const s of [-1, 1]) { c.beginPath(); c.ellipse(X(s * (17 + eyeGap)), 113, 10.4, 8.6, 0, 0, TAU); c.fillStyle = 'rgba(220,235,240,.1)'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#3a2f22'; c.stroke(); br(c, [[X(s * (6.6 + eyeGap)), 112], [X(0), 109.5]], 1.4, 1.4, '#3a2f22', 0); br(c, [[X(s * (27.4 + eyeGap)), 112], [X(s * 38), 110]], 1.3, 1.3, '#3a2f22', 0); }
+  if (L.kohl) for (const s of [-1, 1]) { br(c, [[X(s * (7 + eyeGap)), 114], [X(s * (18 + eyeGap)), 107], [X(s * (30 + eyeGap)), 110], [X(s * (39 + eyeGap)), 109]], 2.2, 1.6, INK(0.95), 0.4); br(c, [[X(s * (9 + eyeGap)), 115], [X(s * (19 + eyeGap)), 118], [X(s * (31 + eyeGap)), 111]], 1.3, 1.1, INK(0.9), 0.4); }
   drawHat();
   if (cut) { c.restore(); c.restore(); return; }
   // 비단 결과 어스름
@@ -223,11 +235,11 @@ export function drawPortrait(ctx, x, y, r, g, ring = '#fff', cut = false) {
   const f = c.createLinearGradient(0, CY - Z, 0, CY + Z); f.addColorStop(0, 'rgba(255,244,205,.62)'); f.addColorStop(0.45, 'rgba(255,255,255,0)'); f.addColorStop(1, 'rgba(20,8,0,.5)'); c.strokeStyle = f; c.stroke();
   c.lineWidth = 1.6; c.strokeStyle = '#1a0f06'; c.beginPath(); c.arc(120, CY, Z - T, 0, TAU); c.stroke(); c.beginPath(); c.arc(120, CY, Z - 0.6, 0, TAU); c.stroke(); c.restore();
 
-  function hairCap(up = 55) { path(() => { c.moveTo(X(-39), 96); c.bezierCurveTo(X(-41), 64, X(-24), up, 120, up - 1); c.bezierCurveTo(X(24), up, X(41), 64, X(39), 96); c.quadraticCurveTo(X(30), 78, 120, 79); c.quadraticCurveTo(X(-30), 78, X(-39), 96); }, tone(hair0, 0.8), 1.2); for (let i = 0; i < 60 * few; i++) { const t = R() * 2 - 1; br(c, [[X(t * 37), 88 - Math.cos(t * 1.4) * 9], [X(t * 30), 70 - Math.cos(t) * 4], [X(t * 9), up + 3]], 1, 0.6, strand(hair0, 0.7, 1.3, 0.7), 0.3); } }
+  function hairCap(up = 55, hair0 = hair1) { if (L.bald) { blob(c, X(-4), 74, 24, 9, 'rgba(255,240,212,.35)', 7); path(() => { c.moveTo(X(-38), 98); c.bezierCurveTo(X(-40), 66, X(-24), 56, 120, 55); c.bezierCurveTo(X(24), 56, X(40), 66, X(38), 98); c.quadraticCurveTo(X(36), 82, X(24), 74); c.quadraticCurveTo(120, 62, X(-24), 74); c.quadraticCurveTo(X(-36), 82, X(-38), 98); }, tone(sk, 1), 1); for (const s of [-1, 1]) for (let i = 0; i < 40 * few; i++) { const t = R(); br(c, [[X(s * (28 + t * 8)), 70 + t * 10], [X(s * (37 + t * 3)), 84 + t * 6], [X(s * (36 + t * 4)), 104 + R() * 10]], 1.8, 0.4, strand(hair0, 0.7, 1), 0.4); } return; } path(() => { c.moveTo(X(-39), 96); c.bezierCurveTo(X(-41), 64, X(-24), up, 120, up - 1); c.bezierCurveTo(X(24), up, X(41), 64, X(39), 96); c.quadraticCurveTo(X(30), 78, 120, 79); c.quadraticCurveTo(X(-30), 78, X(-39), 96); }, tone(hair0, 0.8), 1.2); for (let i = 0; i < 60 * few; i++) { const t = R() * 2 - 1; br(c, [[X(t * 37), 88 - Math.cos(t * 1.4) * 9], [X(t * 30), 70 - Math.cos(t) * 4], [X(t * 9), up + 3]], 1, 0.6, strand(hair0, 0.7, 1.3, 0.7), 0.3); } }
   function band(col, a = 92, th = 9) { path(() => { c.moveTo(X(-40), a); c.quadraticCurveTo(120, a - 17, X(40), a); c.lineTo(X(39), a - th); c.quadraticCurveTo(120, a - 17 - th, X(-39), a - th); }, col); }
   function gem(col, yy = 76) { c.beginPath(); c.ellipse(120, yy, 5, 6, 0, 0, TAU); c.fillStyle = col; c.fill(); out(); c.beginPath(); c.arc(118.4, yy - 2, 1.3, 0, TAU); c.fillStyle = 'rgba(255,245,225,.8)'; c.fill(); }
   function drawHat() {
-    const H = L.hat;
+    const H = L.hat; if (drawHatX(H, { w, sk, c, X, path, out, br, blob, cloth, tone, band, gem, goldBar, hairCap, hc, hair0, R, few, strand, h, cut, fem, INK, gold, gold2, L, mixc, rgbOf })) return;
     if (H === 'helmet' || H === 'pheasant') {
       if (H === 'pheasant' && !cut) for (const s of [-1, 1]) { const pt = [[120 + s * 12, 48], [120 + s * 34, 24], [120 + s * 62, 26], [120 + s * 80, 66]]; br(c, pt, 3, 6, '#7a3a18', 0.3); br(c, pt, 1, 2, '#e0a64c', 0.3); }
       else { br(c, [[120, 38], [122, 30], [132, 26]], 3, 1, gold2); for (let i = 0; i < 40 * few; i++) br(c, [[122, 32], [136 + R() * 8, 25 + R() * 8], [146 + R() * 16, 38 + R() * 22]], 1.7, 0.3, `rgba(${(150 + R() * 60) | 0},34,26,.75)`, 0.4); }

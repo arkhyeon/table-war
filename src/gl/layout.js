@@ -334,7 +334,7 @@ function layFlex(n, B, iw, ih, px, py, minh, maxh, ev) {
     cy += L.size + cgp;
   }
   cy -= cgp;
-  return row ? [wid, cy] : [Math.max(wid, 0), main == null ? tot : Math.max(...LS.map((l) => l.end))];
+  return row ? [wid, cy] : [Math.max(wid, 0), Math.max(main == null ? tot : 0, ...LS.map((l) => l.end))]; // 최대 높이에 눌려도 줄일 수 없는 것이 넘치면 넘친 만큼까지가 내용 높이 (그래야 굴릴 수 있음)
 }
 // ── grid ──
 function tracks(src, avail, count, gap) {

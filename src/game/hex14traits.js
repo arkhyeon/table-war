@@ -65,7 +65,7 @@ export const tlabel = ([id, tier]) => `${id}${['', 'Ⅰ', 'Ⅱ', 'Ⅲ'][tier] ||
 // 장수 무리에서 그 특성의 가장 높은 값 (없으면 0)
 export function t14(gens, id) {
   let bt = 0;
-  for (const g of gens) { if (!g) continue; for (const [t, tier] of g.traits || []) if (t === id && tier > bt) bt = tier; if (g.item) for (const [t, tier] of ITEMS[g.item]?.tr || []) if (t === id && tier > bt) bt = tier; } // 지닌 보물의 특성도
+  for (const g of gens) { if (!g) continue; for (const [t, tier] of g.traits || []) if (t === id && tier > bt) bt = tier; for (const k in g.gear) for (const [t, tier] of ITEMS[k]?.tr || []) if (t === id && tier > bt) bt = tier; } // 장착한 보물의 특성도
   return bt ? tval(id, bt) : 0;
 }
 // 성에 머무는 (부대에 없는) 그 나라 장수들

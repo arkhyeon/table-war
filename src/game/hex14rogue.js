@@ -10,6 +10,7 @@ import { freshItem, giveItem, itemName, itemText } from './hex14items.js';
 import { outlawId } from './hex14outlaw.js';
 import { hire } from './hex14hire.js';
 import { lordOf } from './hex14vassal.js';
+import { lift } from './hex14mod.js';
 import { fmtTroops } from './format.js';
 import { DIFFICULTY } from './rules.js';
 import { RATES } from './band.js';
@@ -75,7 +76,7 @@ export const CARDS = {
   medic: { sch: 'wood', icon: '⛑️', name: '야전 의원', desc: '전투에서 잃은 병사 50% 회복', m: { heal: 0.5 }, max: 1 },
   people: { sch: 'wood', icon: '🏘️', name: '민심', desc: '모든 성 병사 +5천, 인구 +15%', now: (s) => { for (const c of mine(s)) { c.troops += 5000; if (c.kind !== 'pass') { c.pop = Math.round(c.pop * 11.5) / 10; c.popMax = Math.max(c.popMax || 0, c.pop); } } }, max: 3 },
   guests: { sch: 'wood', icon: '🍶', name: '빈객', desc: '장수 2명 합류', now: (s, rng) => { for (let i = 0; i < 2; i++) guest(s, rng, 72, 16); }, max: 2 },
-  drill: { sch: 'wood', icon: '🎯', name: '스승', desc: '모든 장수의 무력·통솔·지력 +10', fame: 30, now: (s) => { for (const g of myGens(s)) for (const k of ['war', 'lead', 'intel']) g[k] = Math.min(100, g[k] + 10); }, max: 2 },
+  drill: { sch: 'wood', icon: '🎯', name: '스승', desc: '모든 장수의 무력·통솔·지력 +10', fame: 30, now: (s) => { for (const g of myGens(s)) for (const k of ['war', 'lead', 'intel']) lift(g, k, 10); }, max: 2 },
   envoy: { sch: 'wood', icon: '🤝', name: '천하의 유세객', desc: '외교 수락 +20%p, 조약 비용 −50%, 조약 한도 +1, 조약 세력마다 금 +3천/턴', fame: 80, m: { dip: 0.2, dipCut: 0.5, pact: 1, gift: 3000 }, max: 1 },
   sage: { sch: 'wood', rare: 2, icon: '🧙', name: '삼고초려', desc: '명장 1명 합류, 병사 +5천', fame: 15, now: (s, rng) => { guest(s, rng, 86, 13); const c = capital(s); if (c) c.troops += 5000; }, max: 2 },
   tigers: { sch: 'wood', rare: 2, icon: '🐯', name: '이호경식', desc: '최강 두 세력이 서로 전쟁, 두 세력의 성 병력 −20%, 연합군에서 이탈', on: (s) => rivals(s).length > 1, now: (s) => tigers(s), max: 2 },
@@ -117,7 +118,7 @@ export const CARDS = {
 export const ORIGINS = {
   common: { icon: '🧑‍🌾', name: '평민', desc: '카드 다시 뽑기 +1회', fame: 0, now: (s) => { s.rogue.reroll += 1; } },
   trader: { icon: '🏪', name: '상인', desc: '시작 금 +6만, 장수 무력 −8', fame: 25, now: (s) => { s.nations[s.playerId].gold += 60000; for (const g of myGens(s)) g.war = Math.max(20, g.war - 8); } },
-  soldier: { icon: '🎖️', name: '무장', desc: '장수 무력·통솔 +6, 금 수입 −15%', fame: 55, now: (s) => { for (const g of myGens(s)) { g.war = Math.min(100, g.war + 6); g.lead = Math.min(100, g.lead + 6); } }, m: { gold: -0.15 } },
+  soldier: { icon: '🎖️', name: '무장', desc: '장수 무력·통솔 +6, 금 수입 −15%', fame: 55, now: (s) => { for (const g of myGens(s)) { lift(g, 'war', 6); lift(g, 'lead', 6); } }, m: { gold: -0.15 } },
   hunter: { icon: '💎', name: '보물 사냥꾼', desc: '보물 2점 보유, 시작 금 −2만', fame: 75, now: (s, rng) => { const n = s.nations[s.playerId]; n.gold = Math.max(3000, n.gold - 20000); const k = freshItem(s, rng); if (k) giveItem(s, s.playerId, k); } },
   bandit: { icon: '🏴', name: '산적 두목', desc: '성 함락 시 금 +8천·병사 +2천, 외교 수락 −20%p', fame: 95, m: { loot: 8000, absorb: 2000, dip: -0.2 } },
   tactician: { icon: '🪶', name: '책사', desc: '카드 선택지 4장, 시작 병력 −30%', fame: 150, m: { four: 1 }, now: (s) => { for (const c of mine(s)) c.troops = Math.round(c.troops * 0.7); } },

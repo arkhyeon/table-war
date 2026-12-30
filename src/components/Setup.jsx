@@ -219,7 +219,7 @@ export default function Setup({ onStart, onResume, hasSave, openView }) {
         </div>
         <h3>2. 게임 옵션</h3>
         <div className="opt-rows">
-          <Pick name="내 장수단" list={[[false, '미출전', band?.men?.length ? '선택한 세력의 장수로만 전투' : ''], [true, '출전', going.length ? `도읍에 병사 ${fmtTroops(going.reduce((a, m) => a + menOf(m), 0))}과 함께 합류 · 공적은 장수단에 누적` : '모든 장수가 중상으로 출전 불가']]} v={withBand && !!band?.men?.length} off={!band?.men?.length} set={(v) => { setWithBand(v); setPref('histBand', v); }} />
+          <Pick name="내 장수단" list={[[false, '미출전', band?.men?.length ? '선택한 세력의 장수로만 전투' : ''], [true, '출전', going.length ? `도읍에 병사 ${fmtTroops(going.reduce((a, m) => a + menOf(m, band), 0))}과 함께 합류 · 공적은 장수단에 누적` : '모든 장수가 중상으로 출전 불가']]} v={withBand && !!band?.men?.length} off={!band?.men?.length} set={(v) => { setWithBand(v); setPref('histBand', v); }} />
           {!band?.men?.length ? <div className="opt-band none"><small className="muted">모든 모드에서 함께하며 성장하는 장수들</small><button className="sm" onClick={() => go('band')}>장수단 결성</button></div> : withBand && <div className="opt-band"><BandPanel slim band={band} setBand={reBand} /></div>}
           {canWorld(baseScn) && <Pick name="전장 범위" list={SCOPES} v={scope} set={(v) => { setScope(v); setPlayer(0); }} />}
           <Pick name="지도 크기" list={DETAILS} v={detail} set={setDetail} />
