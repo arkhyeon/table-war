@@ -13,6 +13,7 @@ import { nextCrisis } from './hex14rogue.js';
 import { hire } from './hex14hire.js';
 import { bossStart, BOSS_REST } from './hex14boss.js';
 import { shut } from './hex14final.js';
+import { fieldShut } from './hex14field.js';
 import { fixJosa } from './josa.js';
 
 const mine = (s) => s.castles.filter((c) => c.owner === s.playerId && c.kind !== 'pass' && !c.founding);
@@ -108,7 +109,7 @@ export const AFFAIRS = {
       { t: '그냥 보낸다' },
     ] },
   plea: { icon: '🕊️', name: '이웃의 부탁', who: (s, x) => [king(s, x.n)],
-    when: (s, rng, grid) => { const n = any(rng, near(s, grid).filter((q) => !pactOf(s, s.playerId, q.id) && !(s.league?.members || []).includes(q.id) && !(s.rogue?.cur?.foes || []).includes(q.id))); return n && !(s.noPact > s.turn) && { n: n.id, p: !pactFull(s) }; },
+    when: (s, rng, grid) => { const n = any(rng, near(s, grid).filter((q) => !pactOf(s, s.playerId, q.id) && !(s.league?.members || []).includes(q.id) && !(s.rogue?.cur?.foes || []).includes(q.id))); return n && !(s.noPact > s.turn) && { n: n.id, p: !pactFull(s) && !fieldShut(s, s.playerId, n.id) }; },
     text: (s, x) => `흉년이 든 ${s.nations[x.n].name}에서 사신을 보내 병량을 꾸어 달라고 합니다.`,
     opts: [
       { t: '꾸어 준다', cost: (x) => ({ food: x.W * 1.5 }), gain: (s, x) => (x.p ? '반년 동안 정전 · 우호 +25' : '우호 +40'), run: (s, x) => { addRel(s, s.playerId, x.n, x.p ? 15 : 40); if (x.p && !pactOf(s, s.playerId, x.n)) makePact(s, s.playerId, x.n, 'truce'); return `${s.nations[x.n].name}의 사신이 세 번 절하고 돌아갔습니다.`; } },
@@ -116,7 +117,7 @@ export const AFFAIRS = {
       { t: '거절한다', gain: () => '우호 −8', bad: true, run: (s, x) => { addRel(s, s.playerId, x.n, -8); return '사신이 빈손으로 돌아갔습니다.'; } },
     ] },
   wedding: { icon: '🤝', name: '혼담', who: (s, x) => [king(s, x.n)],
-    when: (s, rng, grid) => { const n = any(rng, near(s, grid).filter((q) => !pactOf(s, s.playerId, q.id) && relOf(s, s.playerId, q.id) >= 25 && !(s.league?.members || []).includes(q.id) && !(s.rogue?.cur?.foes || []).includes(q.id))); return n && !(s.noPact > s.turn) && !pactFull(s) && { n: n.id }; },
+    when: (s, rng, grid) => { const n = any(rng, near(s, grid).filter((q) => !pactOf(s, s.playerId, q.id) && !fieldShut(s, s.playerId, q.id) && relOf(s, s.playerId, q.id) >= 25 && !(s.league?.members || []).includes(q.id) && !(s.rogue?.cur?.foes || []).includes(q.id))); return n && !(s.noPact > s.turn) && !pactFull(s) && { n: n.id }; },
     text: (s, x) => `${s.nations[x.n].name}이(가) 두 집안을 맺자며 예물을 실어 보냈습니다.`,
     opts: [
       { t: '혼인을 맺는다', cost: (x) => ({ gold: x.W * 1.3 }), gain: (s, x) => `${s.nations[x.n].name}과(와) 1년 동맹`, run: (s, x) => { if (!pactOf(s, s.playerId, x.n)) makePact(s, s.playerId, x.n, 'ally'); return `${s.nations[x.n].name}과(와) 사돈이 되었습니다.`; } },

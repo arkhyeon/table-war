@@ -1,4 +1,5 @@
 // ───────── 육각 전장 모드: 컴퓨터 나라 (전략 고르기·출진·공성·요격·귀환) ─────────
+import { prizeOf, fieldKeep, sealer, sealRush } from './hex14field.js';
 import { inLeague } from './hex14league.js';
 import { bossFocus, bossGoal } from './hex14boss.js';
 import { envy } from './hex14rogue.js';
@@ -321,6 +322,9 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
     // 난세 3단계부터: 우리가 커질수록 이웃이 우리를 먼저 노림
     else if (s.rogue && nid !== s.playerId && n.focus !== s.playerId && busyWars < 2 && !pactOf(s, nid, s.playerId) && lordOf(s, nid) !== s.playerId && makeRng(`envy:${s.seed}:${s.turn}:${nid}`)() < envy(s) && neighbors(s, grid, nid).includes(s.playerId)) { n.strat = 'coalition'; n.focus = s.playerId; n.stratAt = s.turn; n.stratCities = citiesOf(s, nid); }
   }
+  // 옥새 쟁탈: 옥새를 지닌 나라는 이웃들의 표적 (세 순마다 마음을 굳히고, 막판에는 순마다)
+  const rush = !daily && !scope && s.rogue?.field === 'seal' ? sealRush(s) : 0, holder = rush && (rush === 1 || s.turn % 3 === 0) ? sealer(s) : null;
+  if (holder !== null && holder !== nid && n.focus !== holder && !pactOf(s, nid, holder) && lordOf(s, nid) !== holder && makeRng(`seal:${s.seed}:${s.turn}:${nid}`)() < rush && neighbors(s, grid, nid).includes(holder)) { n.strat = 'coalition'; n.focus = holder; n.stratAt = s.turn; n.stratCities = citiesOf(s, nid); }
   const leaderStall = !scope && s.turn - (n.stallSince ?? s.turn) >= 24 && n.strat !== 'blitz' && s.turn - (n.stratAt || 0) >= 12; // 정체한 1등은 결전을 고를 수 있게 다시 생각
   if (!scope && (!n.strat || leaderStall || s.turn - (n.stratAt || 0) >= 36 || Math.abs(citiesOf(s, nid) - (n.stratCities ?? 0)) >= 3)) {
     chooseStrategy(s, grid, nid);
@@ -335,7 +339,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
   const inScope = (c) => !scope || scope.cities.has(c.id);
   // 지킴이 병력: 도읍은 나라 힘의 6%(6천~3만, 도읍이 떨어지면 나라가 무너지는 세계 정복에서는 두 배), 큰 속국이나 곧 약조가 끝날 나라의 센 성이 곁에 있으면 그 3할 — 등을 보이고 나갔다가 빈 성을 내주지 않게
   const pow0 = !scope && smart(s, nid) ? powerOf(s, nid) : 0, sly = new Set(pow0 ? (s.pacts || []).filter((p) => (p.a === nid || p.b === nid) && (p.type === 'vassal' ? p.a === nid && powerOf(s, p.b) >= pow0 * 0.25 : p.until - s.turn <= 4)).map((p) => (p.a === nid ? p.b : p.a)) : []);
-  const keepOf = (c) => (pow0 ? Math.max(c.capital ? Math.min(30000, Math.max(6000, pow0 * 0.06)) * (s.rogue?.world ? 2 : 1) : 0, sly.size ? Math.min(c.troops * 0.5, heldNear(s, grid, c, 7 * grid.k, sly) * 0.3) : 0) : 0);
+  const keepOf = (c) => Math.max(scope ? 0 : fieldKeep(s, c), pow0 ? Math.max(c.capital ? Math.min(30000, Math.max(6000, pow0 * 0.06)) * (s.rogue?.world ? 2 : 1) : 0, sly.size ? Math.min(c.troops * 0.5, heldNear(s, grid, c, 7 * grid.k, sly) * 0.3) : 0) : 0);
   const mine = s.castles.filter((c) => c.owner === nid && inScope(c));
   if (!scope && smart(s, nid)) rally(s, grid, nid);
   const myUnits = s.units.filter((u) => u.nation === nid && (scope ? u.corps === scope.corps : !u.corps || n.id !== s.playerId || s.spectator));
@@ -386,7 +390,7 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       if (hunter && grid.dist(home.tile, u.tile) < grid.dist(hunter.tile, u.tile) * 2.5) { order(s, grid, u, 'castle', home.id); continue; }
     }
     // 가는 길에 목표 성 수비가 크게 불어나면(원군·수송) 무리하지 않고 다른 목표로 (성 앞에서 이미 포위 중이면 끝까지)
-    if (!besieging && home && u.order?.kind === 'castle' && enemy(s, nid, s.castles[u.order.id].owner) && !u.harass) {
+    if (!besieging && home && u.order?.kind === 'castle' && enemy(s, nid, s.castles[u.order.id].owner) && !u.harass && !u.vow) {
       const c = s.castles[u.order.id];
       const guard = c.troops + s.units.filter((x) => x.nation === c.owner && grid.dist(x.tile, c.tile) <= 3 * grid.k).reduce((a, x) => a + x.troops, 0);
       const ours = s.units.filter((x) => x.nation === nid && x.order?.kind === 'castle' && x.order.id === c.id).reduce((a, x) => a + x.troops, 0);
@@ -556,20 +560,20 @@ export function aiTurn14(s, grid, nid, scope = null, daily = false) {
       if (troops >= 5000) ready.push({ c, gids, troops, eff: troops * grip(gensOf(s, gids)) });
     }
     if (ready.length >= 2) {
-      const stall = stallOf(s, n);
+      const stall = stallOf(s, n), prize = prizeOf(s, nid);
       const need = 1.2 * (1 - stall) * (1 - 0.3 * agg);
       let ops = 1 + Math.round(2 * agg); // 병력이 넘치면 한 순에 여러 곳을 동시에 침
       // 빈 성(중립)도 합동으로 침 — 수비가 센 빈 성은 작은 나라 부대 하나로는 못 넘어 지역사에서 빈 성이 수백 순 남았음
       const cands = s.castles.filter((x) => x.kind !== 'pass' && (x.owner === null || (x.owner >= 0 && x.owner !== nid && enemy(s, nid, x.owner))) && frontier(s, grid, nid, x) <= 12 * grid.k)
-        .filter((x) => !spared(s, nid, x.owner) && !bossGoal(s, nid, x.id) && (wars.size < 3 || wars.has(x.owner) || x.owner === focus))
-        .sort((a, b) => (b.owner === focus) - (a.owner === focus) || a.troops - b.troops);
+        .filter((x) => x.id === prize || (!spared(s, nid, x.owner) && !bossGoal(s, nid, x.id) && (wars.size < 3 || wars.has(x.owner) || x.owner === focus)))
+        .sort((a, b) => (b.id === prize) - (a.id === prize) || (b.owner === focus) - (a.owner === focus) || a.troops - b.troops);
       for (const x of cands.slice(0, 4 + Math.round(4 * agg))) {
         if (ops <= 0 || ready.length < 2) break;
         const guard = (x.troops * firm(s, x) + (x.owner === null ? 0 : s.units.filter((u) => u.nation === x.owner && grid.dist(u.tile, x.tile) <= 3 * grid.k).reduce((a, u) => a + u.troops, 0))) * (x.dur > x.maxDur * 0.3 ? 1.5 : 1);
         // 가까운 성 넷까지 힘을 모음 (셋으론 장수 많은 대국 거점 성을 못 넘었음)
         const near = ready.filter((r) => grid.dist(r.c.tile, x.tile) <= (14 + 4 * agg) * grid.k).sort((a, b) => grid.dist(a.c.tile, x.tile) - grid.dist(b.c.tile, x.tile)).slice(0, 4 + Math.round(2 * agg));
         const ours = s.units.filter((u) => u.nation === nid && u.order?.kind === 'castle' && u.order.id === x.id).reduce((a, u) => a + u.troops, 0);
-        if (near.length < 2 || near.reduce((a, r) => a + r.eff, 0) + ours < guard * need) continue;
+        if (near.length < 2 || near.reduce((a, r) => a + r.eff, 0) + ours < guard * need * (x.id === prize ? 0.85 : 1)) continue;
         const dOf = (r) => grid.dist(r.c.tile, x.tile), far = Math.max(...near.map(dOf));
         for (const r of near) {
           const wait = smart(s, nid) ? Math.min(12, Math.floor(((far - dOf(r)) / grid.k) * 1.3)) : 0;
@@ -738,7 +742,7 @@ function unitGuard(s, grid, c) {
   return v;
 }
 function pickTarget(s, grid, nid, from, troops, P = STRATS.expand, focus = null, wars = null, only = null, agg = 0) {
-  const n = s.nations[nid];
+  const n = s.nations[nid], prize = prizeOf(s, nid); // prize: 옥새가 있는 성은 누구든 먼저 노림
   let best = null, bv = Infinity;
   const busy = new Map(); // 나라 → 밖에 나가 있는 병력
   const oursM = new Map(); // 성 → 그 성으로 가는 우리 부대 병력
@@ -752,25 +756,27 @@ function pickTarget(s, grid, nid, from, troops, P = STRATS.expand, focus = null,
     if (only && !only.has(c.id)) continue; // 군단은 맡은 성 되찾기만
     if (bossGoal(s, nid, c.id)) continue;
     // 처음 석 달(9순)은 플레이어 도시를 먼저 노리지 않음 (작은 나라도 숨 돌릴 틈)
-    if (spared(s, nid, c.owner)) continue;
+    const hot = c.id === prize;
+    if (!hot && spared(s, nid, c.owner)) continue;
     const neutral = c.owner === null || c.owner === -1;
-    if (!neutral && focus !== null && focus !== undefined && c.owner !== focus && (n.strat === 'hold' || n.strat === 'center')) continue;
-    if (!neutral && smart(s, nid) && focus !== null && focus !== undefined && c.owner !== focus && !(wars && wars.has(c.owner)) && s.nations[focus]?.alive) continue; // 요령: 새 전선을 열지 않고 한 나라에 집중
+    if (!hot && !neutral && focus !== null && focus !== undefined && c.owner !== focus && (n.strat === 'hold' || n.strat === 'center')) continue;
+    if (!hot && !neutral && smart(s, nid) && focus !== null && focus !== undefined && c.owner !== focus && !(wars && wars.has(c.owner)) && s.nations[focus]?.alive) continue; // 요령: 새 전선을 열지 않고 한 나라에 집중
     // 이미 두 나라와 싸우는 중이면 새 나라에는 싸움을 걸지 않음 (빈 땅·싸우던 상대만)
-    if (!neutral && wars && wars.size >= 3 && !wars.has(c.owner) && c.owner !== focus) continue;
+    if (!hot && !neutral && wars && wars.size >= 3 && !wars.has(c.owner) && c.owner !== focus) continue;
     const d = grid.dist(c.tile, from);
-    if (d > 20 * grid.k) continue;
-    if (!neutral && frontier(s, grid, nid, c) === Infinity) continue; // 남의 나라 땅 너머 성은 노리지 않음
+    if (d > (hot ? 28 : 20) * grid.k) continue;
+    if (!hot && !neutral && frontier(s, grid, nid, c) === Infinity) continue; // 남의 나라 땅 너머 성은 노리지 않음
     const guard = c.troops * firm(s, c) + unitGuard(s, grid, c);
     // 이미 그 성으로 가는 우리 부대와 힘을 합침
     const ours = oursM.get(c.id) || 0;
     const stall = stallOf(s, n); // 교착이 길수록 과감해짐
-    const need = (n.strat === 'blitz' ? 0.85 : n.strat === 'expand' || n.strat === 'ride' || n.strat === 'coalition' ? 0.95 : 1.05) * (1 - stall) * (1 - 0.3 * agg); // 적당히 이길 만하면 친다 (병력이 넘치면 더 과감)
+    const need = (hot ? 0.8 : n.strat === 'blitz' ? 0.85 : n.strat === 'expand' || n.strat === 'ride' || n.strat === 'coalition' ? 0.95 : 1.05) * (1 - stall) * (1 - 0.3 * agg); // 적당히 이길 만하면 친다 (병력이 넘치면 더 과감)
     if (guard * (c.dur > c.maxDur * 0.3 ? 1.5 : 1) * need > (troops + ours) * P.bold) continue; // 수비보다 넉넉히 모였을 때만
     // 약한 나라는 센 나라를 함부로 건드리지 않음: 우리보다 1.5배 넘게 센 나라는 그 나라 병력이 딴 데 나가 싸우는 틈(30% 넘게 밖에)일 때만
-    if (!neutral && powerC(c.owner) > powerC(nid) * 1.5 && (busy.get(c.owner) || 0) < powerC(c.owner) * 0.3 && c.owner !== focus) continue;
+    if (!hot && !neutral && powerC(c.owner) > powerC(nid) * 1.5 && (busy.get(c.owner) || 0) < powerC(c.owner) * 0.3 && c.owner !== focus) continue;
     let v = d * 1.5 / grid.k + guard / 2000 + (neutral ? -6 : 0); // 빈 땅(중립 성)을 먼저
     if (!neutral && c.owner === focus) v -= 8;
+    if (hot) v -= 14;
     if (c.kind === 'pass') v += 3; // 관문은 성보다 덜 중요
     if (!neutral && (busy.get(c.owner) || 0) > powerC(c.owner) * 0.4) v -= 3;
     if (v < bv) { bv = v; best = c; }

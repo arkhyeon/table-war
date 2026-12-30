@@ -17,6 +17,7 @@ import SaveSlots from './SaveSlots.jsx';
 import Result from './Result.jsx';
 import { RogueHud, CardPick } from './RogueHud.jsx';
 import { pickCard, rerollCard, runEnd, earlyOk, callLast, CRISES } from '../game/hex14rogue.js';
+import { FIELDS, aim, aimText, marchIn } from '../game/hex14field.js';
 import { settle, cardPool, loadMeta } from '../game/achievements.js';
 import { settleAt, seatInfo, HARDNESS } from '../game/worldStart.js';
 import { fallsWith } from '../game/hex14world.js';
@@ -713,10 +714,12 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     const standXY = s.units.filter((u) => !FOG || u.nation === pid || SIGHT[u.tile]).map((u) => grid.center(u.tile));
     const snowLv = (t) => (on.ground ? Math.min(3, Math.floor(groundAt(s, grid, t).snow * 3.4)) : 0); // 지붕에 쌓인 눈 0~3
     const JOLT = jolting(now);
+    const FM = s.rogue?.mark !== undefined && !s.over ? s.rogue.mark : -1, FI = FM >= 0 ? FIELDS[s.rogue.field] : null; // 싸움터의 표적: 옥새의 성·패왕의 도읍·지킬 우리 도읍
+    const goalOf = (c) => (s.final?.cap === c.id && c.owner !== pid ? '👑' : c.id === FM ? FI.icon : null);
     // 성 한 채 (맞고 있는 성은 덜컹거리며 하얗게 번쩍임)
     const castleArt = (ctx, c, o) => {
       let [cx, cy] = grid.center(c.tile); if (o) { cx += o[0] * sz; cy += o[1] * sz; }
-      const goal = s.final?.cap === c.id && c.owner !== pid; // 천하 결전에서 빼앗을 맹주의 도읍
+      const goal = goalOf(c), ours = goal && c.owner === pid; // 천하 결전에서 빼앗을 맹주의 도읍, 싸움터의 표적
       const was = o && heldBy(c.id, now), col = ownerColor(s, was === undefined || o == null ? c.owner : was);
       const on = sl?.type === 'castle' && sl.id === c.id;
       // 도시·관문 그림 (나라 색 깃발), 바닥이 칸 아래쪽에 오게
@@ -724,11 +727,11 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
       if (seat) { ctx.beginPath(); ctx.ellipse(cx, baseY - cz * 0.2, Math.max(S * 0.5, 6 * px), Math.max(S * 0.24, 4 * px), 0, 0, 7); ctx.globalAlpha = 0.8; ctx.fillStyle = HARDNESS[seat.hard][1]; ctx.fill(); ctx.globalAlpha = 1; }
       if (on) { ctx.fillStyle = 'rgba(255,224,102,0.45)'; ctx.beginPath(); ctx.ellipse(cx, baseY - cz * 0.2, S * 0.55, S * 0.2, 0, 0, 7); ctx.fill(); }
       if (c.founding) ctx.globalAlpha = 0.45;
-      if (goal) { ctx.beginPath(); ctx.ellipse(cx, baseY - cz * 0.25, S * 0.6, S * 0.25, 0, 0, 7); ctx.fillStyle = 'rgba(200,40,20,0.32)'; ctx.fill(); ctx.lineWidth = Math.max(cz * 0.14, 2.5 * px); ctx.strokeStyle = '#ffcf5a'; ctx.stroke(); }
+      if (goal) { ctx.beginPath(); ctx.ellipse(cx, baseY - cz * 0.25, S * 0.6, S * 0.25, 0, 0, 7); ctx.fillStyle = ours ? 'rgba(60,150,220,0.3)' : 'rgba(200,40,20,0.32)'; ctx.fill(); ctx.lineWidth = Math.max(cz * 0.14, 2.5 * px); ctx.strokeStyle = '#ffcf5a'; ctx.stroke(); }
       drawCastle(ctx, c.kind, c.capital, col, cx - S / 2, cy - S * GROUND, S, snowLv(c.tile), STYLE[c.id]);
       if (o?.[2] > 0.03) ctx.fxq(7, cx - S * 0.62, cy - S * 0.78, S * 1.24, S * 1.1, '#fff2d6', o[2] * 0.6, 0);
       ctx.globalAlpha = 1;
-      if (goal) { const r = Math.max(cz * 0.75, 11 * px), gy = cy - S * 0.62 - r; ctx.beginPath(); ctx.arc(cx, gy, r, 0, 7); ctx.fillStyle = '#9c2214'; ctx.fill(); ctx.lineWidth = Math.max(r * 0.14, px); ctx.strokeStyle = '#ffcf5a'; ctx.stroke(); ctx.font = `bold ${r * 1.3}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('👑', cx, gy + r * 0.45); }
+      if (goal) { const r = Math.max(cz * 0.75, 11 * px), gy = cy - S * 0.62 - r; ctx.beginPath(); ctx.arc(cx, gy, r, 0, 7); ctx.fillStyle = c.id === FM && goal !== '👑' ? FI.color : '#9c2214'; ctx.fill(); ctx.lineWidth = Math.max(r * 0.14, px); ctx.strokeStyle = '#ffcf5a'; ctx.stroke(); ctx.font = `bold ${r * 1.3}px sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe9b8'; ctx.fillText(goal, cx, gy + r * 0.45); }
       if (c.founding || c.build) {
         // 공사 중: 비계와 망치
         ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = Math.max(cz * 0.12, px); ctx.fillStyle = '#ffd98a';
@@ -737,7 +740,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
         ctx.fillText('🔨', cx + S * 0.38, baseY - S * 0.5);
       }
     };
-    const castleSeen = (c) => { const [cx, cy] = grid.center(c.tile); return vis(cx, cy) && (c.owner === pid || known(c.tile) || s.final?.cap === c.id); }; // 안개 속 아직 못 본 성은 안 그림
+    const castleSeen = (c) => { const [cx, cy] = grid.center(c.tile); return vis(cx, cy) && (c.owner === pid || known(c.tile) || s.final?.cap === c.id || c.id === FM); }; // 안개 속 아직 못 본 성은 안 그림
     const drawCities = (ctx) => {
     if (gfx().grid && k * sz > 6) gridAll(ctx, grid, vis, px);
     // 도시·관문
@@ -745,7 +748,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
     for (const c of s.castles) {
       if (!castleSeen(c)) continue;
       if (!JOLT.includes(c.id)) castleArt(ctx, c, null);
-      const [cx, cy] = grid.center(c.tile), S = sizeOf(c), col = ownerColor(s, c.owner), goal = s.final?.cap === c.id && c.owner !== pid, on = sl?.type === 'castle' && sl.id === c.id;
+      const [cx, cy] = grid.center(c.tile), S = sizeOf(c), col = ownerColor(s, c.owner), goal = goalOf(c), on = sl?.type === 'castle' && sl.id === c.id;
       // 이름판: 바로 그리지 않고 모아 두었다가, 중요한 것부터 겹치지 않게 그림 (멀리서 볼 때 이름표가 뒤엉키지 않게)
       if (k * sz > 2.2 || c.capital || c.owner === pid) labelJobs.push({ c, cx, cy, col, S, pri: on || goal ? 0 : c.owner === pid ? 1 : c.capital ? 2 : c.owner !== null && c.owner >= 0 ? 3 : 4 });
     }
@@ -1152,7 +1155,7 @@ export default function Hex14({ world, game, setGame, onLoad, onExit }) {
   if (!aliveRef.current) aliveRef.current = game.nations.map((n) => n.alive);
   // 첫 장면: 나라 이름과 목표
   useEffect(() => {
-    if (game.turn === 1 && game.day === 0 && !game.tutorial && !game.spectator && !game.over) startFx(game.nations[pid].name, game.rogue ? (game.rogue.world ? worldGoal(game) : game.rogue.unify ? `난세 ${game.rogue.lv}단계 · ${runEnd(game)}순 안에 천하통일` : `난세 ${game.rogue.lv}단계 · ${runEnd(game)}순 뒤 성 ${game.rogue.goal}곳`) : game.opts?.finalWar !== false && game.castles.filter((c) => c.owner === pid && c.kind !== 'pass').length < bossNeed(game) ? `도시 ${bossNeed(game)}곳을 모아 맹주가 되어라` : '천하를 하나로'); // 작은 나라에게는 첫 목표를
+    if (game.turn === 1 && game.day === 0 && !game.tutorial && !game.spectator && !game.over) startFx(game.nations[pid].name, game.rogue ? (game.rogue.world ? worldGoal(game) : game.rogue.unify ? `난세 ${game.rogue.lv}단계 · ${runEnd(game)}순 안에 천하통일` : `난세 ${game.rogue.lv}단계${game.rogue.field ? ` ${FIELDS[game.rogue.field].name}` : ''} · ${aimText(game)}`) : game.opts?.finalWar !== false && game.castles.filter((c) => c.owner === pid && c.kind !== 'pass').length < bossNeed(game) ? `도시 ${bossNeed(game)}곳을 모아 맹주가 되어라` : '천하를 하나로'); // 작은 나라에게는 첫 목표를
     return () => { clearFx(); resetMelee(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // 난세 도전의 고비: 큰 글씨가 지나간 뒤 설명 창
@@ -1569,7 +1572,7 @@ ${what}
         capturesFx(s, ownBefore, pid, screenAt, { big: !s.spectator && scenesOn(game) && !s.over?.boss, seen, hadAlive: aliveRef.current, when: B.capAt });
         aliveRef.current = s.nations.map((n) => n.alive);
         const boss = fxs.find((e) => e.type === 'boss'); if (boss) { bossFx(boss.text, boss.sub, inView(boss.tile) ? screenAt(boss.tile) : null); sfx('boss'); buzz(BUZZ.gain); }
-        for (const e of fxs.filter((e) => e.type === 'item').slice(0, 2)) { itemFx(e.text, fixJosa(e.sub)); sfx('shine', { wait: 0.35 }); }
+        if (!s.over) for (const e of fxs.filter((e) => e.type === 'item').slice(0, 2)) { itemFx(e.text, fixJosa(e.sub)); sfx('shine', { wait: 0.35 }); } // 판이 끝나는 날에는 「승리」 글씨를 가리지 않게
         const st = fxs.filter((e) => e.type === 'site'); if (st.length) { for (const e of st.slice(0, 3)) { siteFx(inView(e.tile) ? screenAt(e.tile) : null, e.got); pulses.current.push({ tile: e.tile, t0: performance.now(), col: '#ffd05a' }); } sfx('shine', { g: st.some((e) => e.got) ? 1 : 0.6 }); if (!st.some((e) => e.got)) toast(`✨ 기연 「${st.map((e) => e.text).join('」 「')}」이(가) 보입니다`); }
         const big = lost || gained, tB = big ? B.capAt(big.tile) : 0; if (big) { sfx(lost ? 'lose' : 'capture', { pan: panOf(big.tile), wait: tB / 1000 }); setTimeout(() => buzz(lost ? BUZZ.lose : BUZZ.gain), tB); }
         // 소리: 내 싸움은 또렷하게, 보이는 남의 싸움은 멀리서 나는 것처럼 작게. 진동은 하루에 가장 센 것 셋까지
@@ -1703,6 +1706,9 @@ ${what}
     // 쉬는 부대에게 바로 치라고 하는 버튼
     const hitAct = (u, q) => ({ label: '치기', primary: true, tip: '이 부대에 바로 치라고 명령합니다', fn: () => act((s) => { const x = s.units.find((y) => y.id === u.id), r = x ? orderNew(s, grid, x, q.kind, q.x.id) : { ok: false, msg: '부대가 없습니다.' }; return r.ok ? { ok: true, msg: orderText(s, x, q.kind, q.x.id) } : r; }) });
     if (g.final) { const f = g.final, c = g.castles[f.cap]; out.push({ id: 'final', sev: 'tip', icon: '⚔️', title: ((w) => (f.stage === 'war' ? `${w} — ${Math.max(0, f.until - g.turn)}순 남음` : `${w} ${Math.max(0, f.at - g.turn)}순 전`))(f.boss ? `${g.nations[f.head].name} ${f.even ? '결전' : '토벌'}` : '천하 결전'), sub: fixJosa(f.boss ? `${f.hq ? '적의 본진' : '적의 도읍'} ${c.name}을(를) 빼앗으면 천하의 주인` : `맹주의 도읍 ${c.name}을(를) 빼앗으면 천하통일`), go: () => pingTile(c.tile), act: { label: '보기', fn: () => setHudOpen(g.rogue ? 'fin' : true) } }); }
+    // 싸움터의 급한 일: 옥새가 남의 손에서 다 차 감 · 옥새를 쥔 막바지
+    if (g.rogue?.field === 'seal') { const a = aim(g), c = g.castles[g.rogue.mark], o = a.owner, left = o === null || o < 0 ? 99 : g.rogue.foeNeed - (g.rogue.hold[o] || 0); if (o === null && g.turn <= 4) out.push({ id: 'seal', sev: 'tip', icon: '💮', title: `${c.name}에 옥새가 있어요`, sub: '수비가 두꺼워요 — 병력을 모아 먼저 차지하세요', go: () => pingTile(c.tile) }); else if (o !== pid && left <= 5) out.push({ id: 'seal', sev: 'danger', icon: '💮', title: `옥새를 ${left}순 안에 빼앗아야 해요`, sub: `${g.nations[o].name}의 ${c.name}`, go: () => pingTile(c.tile) }); else if (o === pid && marchIn(g) === 1) out.push({ id: 'march', sev: 'tip', icon: '🚩', title: '다음 순에 옥새 원정이 와요', sub: `${c.name} 수비 ${fmtTroops(c.troops)} — 모자라면 병력을 모아 두세요`, go: () => pingTile(c.tile) }); }
+    if (g.rogue?.field === 'giant' && g.turn <= 4) { const c = g.castles[g.rogue.mark]; out.push({ id: 'giant', sev: 'tip', icon: '🐉', title: `패왕 ${g.nations[g.rogue.giant].name}의 도읍은 ${c.name}`, sub: '이곳을 빼앗으면 바로 승리', go: () => pingTile(c.tile) }); }
     if (earlyOk(g)) out.push({ id: 'early', sev: 'tip', icon: '⏳', title: '결전을 앞당길 수 있어요', sub: `목표 ${g.rogue.goal}곳을 채웠으니 여덟 순만 버티면 바로 승리`, act: { label: '보기', fn: () => setHudOpen(true) } });
     if (g.affair) out.push({ id: 'affair', sev: 'todo', icon: AFFAIRS[g.affair.id].icon, title: `사건: ${AFFAIRS[g.affair.id].name}`, sub: '이번 순이 끝나기 전에 골라 주세요', go: () => setAffairOpen(true) });
     // 사로잡힌 내 장수: 몸값을 내고 데려오기 (셋까지)
@@ -2309,6 +2315,8 @@ ${what}
                     </div>
                     {game.noPact > game.turn && <div className="dip-note">{CRISES.chaos.icon} 천하 대란 — {game.noPact - game.turn}순 동안 새 약조를 맺을 수 없어요</div>}
                     {!game.final && (() => { const w = fresh(game, pid); return w.length > 0 && <div className="dip-note">👁️ 이웃 나라들이 경계해요 — 새 속국 {w.length}곳 때문에 {Math.max(...w.map((p) => p.since)) + WARY - game.turn}순 동안 속국 요구가 잘 안 통해요</div>; })()}
+                    {game.rogue?.field === 'seal' && <div className="dip-note">💮 옥새를 지닌 나라와는 약조를 맺을 수 없어요. 우리가 옥새를 쥐면 맺은 약조가 모두 깨져요</div>}
+                    {game.rogue?.field === 'giant' && <div className="dip-note">{fixJosa(`🐉 패왕 ${game.nations[game.rogue.giant].name}과(와)는 약조를 맺을 수 없어요. 그 이웃들과 손잡아 두면 패왕이 바빠져요`)}</div>}
                     {game.final?.boss && <div className="dip-note">{fixJosa(`⚔️ ${game.nations[game.final.head].name} ${game.final.even ? '결전' : '토벌'} — ${game.nations[game.final.head].name}은(는) 사신을 받지 않아요.${game.final.allies.length ? ' 함께하는 나라와 맺은 정전은 싸움이 끝날 때까지 저절로 이어져요' : ''}`)}</div>}
                     {game.final && !game.final.boss && <div className="dip-note">⚔️ 천하 결전 — {game.final.stage === 'war' ? '연합에 든 나라는 사신을 받지 않아요' : `${Math.max(0, game.final.at - game.turn)}순 안에 약조를 맺은 나라는 결전에 끼지 않아요. 힘이 우리 절반을 넘는 큰 나라는 사신을 받지 않아요`}</div>}
                     {game.league && <div style={{ marginTop: 6, color: 'var(--danger)', fontSize: 12, lineHeight: 1.5 }}>🛡️ 반{me.name} 연합: {game.league.members.map((id) => game.nations[id]?.name).join(' · ')} — 정전을 맺거나 우호 60을 넘기면 빠집니다</div>}
@@ -2376,7 +2384,7 @@ ${what}
           {tab === 'people' && (
             <div className="card" style={{ fontSize: 13 }}>
               {(() => { const L = game.spectator ? [] : lost(game, pid), H = game.spectator ? [] : hurtOf(game, pid); return (L.length > 0 || H.length > 0) && (
-                <div className="sec lost">
+                <div className="sec lost-gen">
                   {L.length > 0 && <div className="sec-h"><span>⛓️ 사로잡힌 내 장수 {L.length}명</span><Help t="몸값을 내면 바로 돌아옵니다. 갇힌 성을 빼앗아도 풀려나요. 그대로 두면 적의 장수가 되거나 처형됩니다. 내 장수단은 넘어가지 않지만, 끝내 못 데려오면 이번 판에서 빠져요." /></div>}
                   {L.map((g) => { const pay = backPrice(game, g), at = game.castles[g.heldAt], poor = me.gold < pay; return (
                     <div key={g.id} className="jl lost-row">

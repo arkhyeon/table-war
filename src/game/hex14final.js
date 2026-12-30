@@ -11,6 +11,7 @@ import { lordOf, vassalsOf, makeVassal } from './hex14vassal.js';
 import { bossAsk, bossTurn, bossWon } from './hex14boss.js';
 import { fmtTroops } from './format.js';
 import { uniNeed } from './hex14rogue.js';
+import { fieldShut } from './hex14field.js';
 
 export const FINAL_CALL = 2, FINAL_LEN = 18, FINAL_REST = 12;
 const FROM = 18, BIG = 0.55; // FROM: 이 순부터 올 수 있음 · BIG: 우리 힘의 이만큼을 넘는 나라는 약조가 있어도 맞섬
@@ -23,6 +24,7 @@ const others = (s) => { const b = bloc(s); return s.nations.filter((n) => n.aliv
 const friend = (s, id) => !!pactOf(s, s.playerId, id) && powerOf(s, id) < powerOf(s, s.playerId) * BIG;
 // 결전 때문에 우리 사신을 받지 않는 나라 (모이는 동안에는 큰 나라만)
 export const shut = (s, a, b) => {
+  if (fieldShut(s, a, b)) return true; // 옥새를 지닌 나라·패왕
   const f = s.final; if (!f) return false;
   if (f.boss) { const us = (x) => x === s.playerId || f.allies.includes(x); return (us(a) && f.ids.includes(b)) || (us(b) && f.ids.includes(a)); } // 토벌 연합: 칠 나라와는 아무도 약조를 맺지 않음
   return a === s.playerId && f.ids.includes(b) && (f.stage === 'war' || powerOf(s, b) >= powerOf(s, a) * BIG);

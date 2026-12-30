@@ -8,6 +8,7 @@ import { cardHint } from '../game/cardHint.js';
 import { Lit, heat } from './Num.jsx';
 import { UNLOCKS } from '../game/achievements.js';
 import { SITES, siteKnown } from '../game/hex14sites.js';
+import { FIELDS, aim, winText, byCities, marchIn } from '../game/hex14field.js';
 
 // 카드 갈래(풍·림·화·산)마다 다른 빛깔 (그림 자리 바탕)
 export const CardIcon = ({ c, bg }) => <span className={'cd-ic' + (c.rare > 1 && !bg ? ` r${c.rare}` : '')} style={{ background: bg || SCHOOLS[c.sch]?.color || '#7d6036' }}>{c.icon}</span>;
@@ -28,25 +29,33 @@ export function RogueHud({ game, grid, Modal, open, setOpen, onCards, onFocus, o
   const r = game.rogue, n = cityN(game), nx = nextCrisis(game), cur = r.cur && CRISES[r.cur.id];
   const uni = r.unify, F = open && uni ? finalState(game) : null, need = uni ? Math.round(uniNeed(game) * 100) : 0, have = F ? Math.round(F.r * 100) : 0; // 천하통일 판: 결전이 오기까지
   const W = r.world; // 세계 정복: 순 제한이 없음
+  const A = aim(game), fd = A && FIELDS[A.f], city = !A || byCities(game), spot = game.castles[r.mark], foe = A?.f === 'seal' && A.owner !== null && A.owner !== game.playerId ? game.nations[A.owner] : null, days = (id) => r.hold?.[id] || 0; // A: 싸움터마다의 형편 · foe: 옥새를 지닌 남의 나라
   const near = nx && nx.in <= 3, raids = game.units.filter((u) => u.hunt === game.playerId), sight = open && fogOn(game) ? sightOf(game, grid) : null;
   return (
     <>
       <div className="rg-hud">
         <button className="rg-pill" onClick={() => setOpen(true)} aria-label={`${W ? '세계 정복' : '난세 도전'} 상태 자세히`}>
           {W ? <span>⏳<b>{game.turn}</b>순</span> : <span>⏳<b>{Math.min(end, game.turn)}</b>/{end}</span>}
-          <span className={n >= r.goal ? 'ok' : ''}>🏯<b>{n}</b>/{r.goal}</span>
+          {city ? <span className={n >= r.goal ? 'ok' : ''}>🏯<b>{n}</b>/{r.goal}</span>
+            : A.f === 'seal' ? <span className={foe ? 'bad' : A.owner !== null ? 'ok' : ''}>{fd.icon}{foe ? '적 ' : ''}<b>{foe ? days(foe.id) : A.have}</b>/{foe ? r.foeNeed : A.need}</span>
+              : A.f === 'giant' ? <span>{fd.icon}<b>{spot.name}</b></span> : <span className="ok">{fd.icon}<b>{A.have}</b>/{A.need}</span>}
           {game.final ? null : cur && !r.cur.calm ? <span className="bad">{cur.icon} {r.cur.until - game.turn}순 남음</span> : nx ? <span className={near ? 'bad' : ''}>{nx.icon} {nx.in}순 뒤</span> : null}
         </button>
         {r.offers.length > 0 && <button className="rg-pill rg-card" onClick={onCards}>🃏 고르기{r.offers.length > 1 ? ` ${r.offers.length}` : ''}</button>}
       </div>
-      <Modal open={open} title={W ? `🌍 세계 정복 · ${game.turn}순` : `🎲 난세 ${r.lv}단계 · ${Math.min(end, game.turn)}/${end}순`} onClose={() => setOpen(false)}>
+      <Modal open={open} title={W ? `🌍 세계 정복 · ${game.turn}순` : `${fd && A.f !== 'land' ? `${fd.icon} ${fd.name}` : '🎲 난세'} ${r.lv}단계 · ${Math.min(end, game.turn)}/${end}순`} onClose={() => setOpen(false)}>
         {uni ? <div className="rg-uni"><b>{W ? '🌍 온 세계를 하나로 만들면 승리' : `👑 ${end}순 안에 천하통일하면 승리`}</b>
           <span className={n >= r.goal ? 'ok' : ''}><i>{n >= r.goal ? '✓' : '1'}</i>성 {r.goal}곳 모으기 <small>지금 {n}곳</small></span>
           <span className={have >= need ? 'ok' : ''}><i>{have >= need ? '✓' : '2'}</i>병력이 남은 나라를 합친 것의 {need}% <small>지금 {have}%</small></span>
           <span className={game.final ? 'ok' : ''}><i>3</i>천하 결전이 오면 맹주의 도읍 빼앗기{game.final ? <small>지금이에요!</small> : null}</span>{W && <small className="rg-tip">🏳️ 도읍을 빼앗으면 그 나라의 나머지 성과 장수까지 따라 항복해요. 도읍(♛)부터 노리세요.</small>}</div>
+          : !city ? <div className="rg-aim"><b>{fd.icon} {winText(game)}</b>
+            {A.f === 'seal' && <><div className="ra-hold">{[game.playerId, ...Object.keys(r.hold).map(Number).filter((id) => id !== game.playerId)].map((id) => [id, days(id)]).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id, v]) => <span key={id} className={id === game.playerId ? 'me' : ''}><i style={{ background: game.nations[id].color }} /><small>{id === game.playerId ? '우리' : game.nations[id].name}{A.owner === id ? ' · 지금 지님' : ''}</small><u><s style={{ width: `${Math.min(100, (v / (id === game.playerId ? A.need : r.foeNeed)) * 100)}%`, background: game.nations[id].color }} /></u><b>{v}/{id === game.playerId ? A.need : r.foeNeed}순</b></span>)}</div>{A.owner !== null && marchIn(game) !== null && <small className={A.owner === game.playerId ? 'hot' : ''}>🚩 {marchIn(game) ? `${marchIn(game)}순 뒤` : '이번 순'} {A.owner === game.playerId ? '우리 옥새를 노린 원정이 와요 — 병력을 모아 두세요' : `다른 나라가 ${game.nations[A.owner].name}의 옥새를 치러 가요`}</small>}<small>다른 나라가 {r.foeNeed}순을 먼저 채우거나 {end}순이 다 지나면 져요. 지닌 순은 빼앗겨도 남아요. 옥새를 쥐면 맺은 약조가 모두 깨지고, 네 순마다 원정이 와요.</small></>}
+            {A.f === 'giant' && <small>지금 패왕은 {game.nations[A.owner].name} — 성 {A.n}곳. 순마다 병력이 더 모여들어요. 다른 나라가 먼저 도읍을 빼앗으면 패왕이 도읍을 옮겨요. 패왕과는 약조를 맺을 수 없어요.</small>}
+            {A.f === 'keep' && <small>도읍이 떨어지면 그 자리에서 져요. 지금까지 {A.have}번 넘겼고, 모두 {A.need}번 몰려와요.</small>}
+            <button className="sm" onClick={() => { setOpen(false); onFocus(spot.tile); }}>📍 {spot.name} 보기</button></div>
           : <div className="rg-line">🏯 {end}순이 끝날 때 성 <b>{r.goal}곳</b>이면 승리 <span className={n >= r.goal ? 'ok' : 'muted'}>(지금 {n}곳)</span></div>}
         {earlyOk(game) && <div className="rg-early"><span><b>⏳ 결전 앞당기기</b><small>목표를 채웠으니 마지막 고비를 지금 부를 수 있어요. {LAST_LEN}순만 버티면 승리하고, 점수를 {earlyBonus(game.turn + LAST_LEN)}점 더 받아요. 대신 남은 카드와 고비는 건너뜁니다.</small></span><button className={ask ? 'primary' : ''} onClick={() => { if (!ask) return setAsk(true); setOpen(false); onEarly(); return undefined; }}>{ask ? '정말 부를까요? ▶' : '지금 부르기'}</button></div>}
-        {cur && <div className={'rg-cr' + (r.cur.calm ? '' : ' now')}><b>{cur.icon} 지금: {cur.name}</b><small>{r.cur.calm ? '아무도 오지 않았어요. 이번 순만 지나면 넘긴 것으로 칩니다' : `${r.cur.until - game.turn}순 남음 · ${r.cur.id === 'last' ? `판이 끝날 때 성 ${r.goal}곳이면 승리` : '성을 하나도 안 잃고 넘기면 카드 한 장 더'}`}</small></div>}
+        {cur && <div className={'rg-cr' + (r.cur.calm ? '' : ' now')}><b>{cur.icon} 지금: {cur.name}</b><small>{r.cur.calm ? '아무도 오지 않았어요. 이번 순만 지나면 넘긴 것으로 칩니다' : `${r.cur.until - game.turn}순 남음 · ${r.cur.id === 'last' ? city ? `판이 끝날 때 성 ${r.goal}곳이면 승리` : A.f === 'keep' ? '끝까지 도읍을 지키면 승리' : '이번이 마지막 고비' : '성을 하나도 안 잃고 넘기면 카드 한 장 더'}`}</small></div>}
         {raids.length > 0 && <div className="rg-raids">{raids.map((u) => sight && !sight[u.tile] ? <button key={u.id} className="sm" onClick={() => { setOpen(false); const c = game.castles[u.order?.id]; if (u.order?.kind === 'castle' && c) onFocus(c.tile); }}>🌫️ {game.generals[u.gens[0]]?.name} — 안개 속{u.order?.kind === 'castle' && game.castles[u.order.id] ? `, 노리는 성: ${game.castles[u.order.id].name}` : ''}</button> : <button key={u.id} className="sm" onClick={() => { setOpen(false); onFocus(u.tile); }}>📍 {game.generals[u.gens[0]]?.name} {fmtTroops(u.troops)}</button>)}</div>}
         {nx && <div className={'rg-cr' + (near ? ' now' : '')}><b>{nx.icon} {nx.in}순 뒤: {nx.name}</b><small>{nx.desc(game)}</small></div>}
         {r.lv >= TRIALS[0].lv && !W && <><div className="rg-h">난제 <small className="muted">이 단계에서 이겨 내야 할 것</small></div><div className="rs-info hard">{TRIALS.filter((t) => t.lv <= r.lv).map((t) => <span key={t.id}><i>{t.icon}</i><b>{t.name}</b><small>{t.desc}</small></span>)}</div></>}
@@ -81,7 +90,7 @@ export function CardPick({ game, grid, onPick, onReroll, onClose, onFx, onSet })
   return createPortal(
     <div className="modal-bg cp-bg" role="dialog" aria-modal="true" aria-label="천명 카드">
       <div className="cp-top"><h2>천명 카드</h2><span>{o.why}</span></div>
-      {game.turn === 1 && <div className="cp-tip">{r.world ? <>🏳️ <b>도읍</b>을 빼앗으면 그 나라의 나머지 성도 따라 항복해요. 성 {r.goal}곳을 모으면 천하 결전!</> : r.unify ? <>👑 {runEnd(game)}순 안에 <b>천하통일</b>하면 승리! 성 {r.goal}곳을 모으면 천하 결전이 와요.</> : <>⏳ {RUN}순 뒤 성 <b>{r.goal}곳</b>이면 승리! 카드는 {CARD_EVERY}순마다 와요.</>}{fogOn(game) ? ' 어두운 곳은 부대를 보내면 밝아져요.' : ''}</div>}
+      {game.turn === 1 && <div className="cp-tip">{r.world ? <>🏳️ <b>도읍</b>을 빼앗으면 그 나라의 나머지 성도 따라 항복해요. 성 {r.goal}곳을 모으면 천하 결전!</> : r.unify ? <>👑 {runEnd(game)}순 안에 <b>천하통일</b>하면 승리! 성 {r.goal}곳을 모으면 천하 결전이 와요.</> : byCities(game) ? <>⏳ {RUN}순 뒤 성 <b>{r.goal}곳</b>이면 승리! 카드는 {CARD_EVERY}순마다 와요.</> : <>{FIELDS[r.field].icon} <b>{winText(game)}!</b>{r.field === 'keep' ? ' 도읍이 떨어지면 끝이에요.' : ''} 카드는 {CARD_EVERY}순마다 와요.</>}{fogOn(game) ? ' 어두운 곳은 부대를 보내면 밝아져요.' : ''}</div>}
       <div className={'cp-cards n' + o.opts.length + (sel !== null ? ' done' : '')}>
         {o.opts.map((id, i) => { const c = CARDS[id], k = r.cards[id] || 0, S = SCHOOLS[c.sch], set = newSet(r, id); return (
           <button key={id} className={`cp-card r${c.rare || 1}` + (sel === i ? ' on' : sel !== null ? ' off' : '')} onClick={(e) => choose(i, e)}>

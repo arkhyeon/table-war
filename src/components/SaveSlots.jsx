@@ -6,6 +6,7 @@ import { getScenario } from '../game/scenarios.js';
 import { fmtYear, yearOf } from '../game/weather.js';
 import { dateOf } from '../game/hex14.js';
 import { runEnd } from '../game/hex14rogue.js';
+import { FIELDS, aim, byCities } from '../game/hex14field.js';
 import { WORLD_DIFF } from '../game/worldStart.js';
 
 // 저장 목록: 0번은 자동 저장, 1~3번은 수동 슬롯
@@ -21,7 +22,7 @@ export function describe(d, short) { // short: 저장한 때는 빼고
     const cities = (st.castles || []).filter((c) => c.kind !== 'pass');
     const mine = cities.filter((c) => c.owner === st.playerId).length;
     if (st.rogue?.world) return { title: `🌍 ${me?.name || '?'} · 세계 정복 (${WORLD_DIFF[st.opts?.difficulty]?.name || '보통'})`, sub: `${dateOf(st, st.startYear)} · 성 ${mine}/${st.rogue.goal}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
-    if (st.rogue) return { title: `🎲 ${me?.name || '?'} · 난세 ${st.rogue.lv}단계`, sub: `${Math.min(st.turn, runEnd(st))}/${runEnd(st)}순 · 성 ${mine}/${st.rogue.goal}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
+    if (st.rogue) return { title: `🎲 ${me?.name || '?'} · 난세 ${st.rogue.lv}단계${st.rogue.field ? ` ${FIELDS[st.rogue.field].name}` : ''}`, sub: `${Math.min(st.turn, runEnd(st))}/${runEnd(st)}순 · ${!st.rogue.unify && !byCities(st) ? `성 ${mine}곳${st.rogue.field === 'seal' ? ` · 옥새 ${aim(st).have}/${st.rogue.need}순` : ''}` : `성 ${mine}/${st.rogue.goal}`}${st.over ? ' · 끝남' : ''}${when ? ` · ${when}` : ''}` };
     return { title: `🏯 ${title}`, sub: `${dateOf(st, st.startYear)} · 도시 ${mine}/${cities.length}${st.over ? ' · 종료됨' : ''}${when ? ` · ${when}` : ''}` };
   }
   const regions = st.regions || [];

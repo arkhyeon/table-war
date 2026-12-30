@@ -7,6 +7,7 @@ import { log, enemy } from './hex14.js';
 import { powerOf, pactOf, relOf, addRel, incomeOf, PACT, dominantOf, bordering } from './hex14gov.js';
 import { answerLord, lordText, lordAngry } from './hex14guard.js';
 import { shut } from './hex14final.js';
+import { vassalShut } from './hex14field.js';
 
 const cities = (s, nid) => s.castles.filter((c) => c.owner === nid && c.kind !== 'pass').length;
 export const lordOf = (s, nid) => (s.pacts || []).find((p) => p.type === 'vassal' && p.b === nid)?.a ?? null;
@@ -47,7 +48,7 @@ export function vassalChance(s, a, b, grid = null) {
 }
 // a가 b(더 센 나라)에게 속국으로 받아 달라고 청할 때
 export function protectChance(s, a, b) {
-  if (lordOf(s, a) !== null || (s.final?.boss && shut(s, a, b))) return 0;
+  if (lordOf(s, a) !== null || (s.final?.boss && shut(s, a, b)) || vassalShut(s, b, a)) return 0;
   const r = ratio(s, a, b);
   if (r < 2) return 0;
   return Math.max(0.1, Math.min(0.95, 0.5 + (relOf(s, a, b) - 30) / 100));
@@ -79,7 +80,8 @@ export function absorb(s, a, b) {
 
 // 플레이어(또는 누구든) 행동 — 플레이어에게 오는 것은 사신 창으로
 export function demandVassal(s, a, b, rng = Math.random, grid = null) {
-  const n = s.nations[a];
+  const n = s.nations[a], why = vassalShut(s, a, b);
+  if (why) return { ok: false, msg: why };
   if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
   n.lastAsk = { ...(n.lastAsk || {}), [b]: s.turn };
   if (b === s.playerId && !s.spectator) { if (!s.inbox.length && s.turn - (s.envoyAt ?? -99) >= 3) { s.inbox.push({ from: a, type: 'vassal_demand' }); s.envoyAt = s.turn; } return { ok: true, msg: '' }; }
@@ -88,7 +90,8 @@ export function demandVassal(s, a, b, rng = Math.random, grid = null) {
   return { ok: true, msg: `${s.nations[b].name}이(가) 속국 요구를 거절했습니다. (우호 −8)` };
 }
 export function askProtection(s, a, b, rng = Math.random) {
-  const n = s.nations[a];
+  const n = s.nations[a], why = vassalShut(s, b, a);
+  if (why) return { ok: false, msg: why };
   if (n.lastAsk?.[b] === s.turn) return { ok: false, msg: '이번 순에 이미 사신을 보냈습니다.' };
   n.lastAsk = { ...(n.lastAsk || {}), [b]: s.turn };
   if (b === s.playerId && !s.spectator) { if (!s.inbox.length && s.turn - (s.envoyAt ?? -99) >= 3) { s.inbox.push({ from: a, type: 'vassal_offer' }); s.envoyAt = s.turn; } return { ok: true, msg: '' }; }

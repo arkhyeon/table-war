@@ -28,6 +28,7 @@ import { shut } from './hex14final.js';
 import { jailTurn, freed, TRIES } from './hex14fate.js';
 import { hire } from './hex14hire.js';
 import { runEnd } from './hex14rogue.js';
+import { fieldShut, vassalShut } from './hex14field.js';
 
 export const ROLES = { farm: '농업', trade: '상업', draft: '징병' };
 export const FOOD_PER = 0.03; // 병사 1명이 한 순(10일)에 먹는 병량 (예전 0.02의 1.5배 — 0.02였을 땐 병량이 늘 170순 치씩 남았음)
@@ -242,6 +243,7 @@ export function renewPact(s, a, b, rng = Math.random) {
 export function propose(s, a, b, type, rng = Math.random) {
   if (s.final?.boss && shut(s, a, b)) return { ok: false, msg: a === s.playerId ? '천하를 걸고 싸우는 중이라 사신을 받지 않습니다.' : '' };
   if (pactOf(s, a, b)) return { ok: false, msg: '이미 맺은 약조가 있습니다.' };
+  { const why = fieldShut(s, a, b); if (why) return { ok: false, msg: why }; }
   if (s.noPact > s.turn) return { ok: false, msg: `천하가 어지러워 ${s.noPact - s.turn}순 동안 약조를 맺을 수 없습니다.` }; // 고비 「천하 대란」
   if ((a === s.playerId || b === s.playerId) && pactFull(s)) return { ok: false, msg: `${s.rogue.world ? '세계 정복' : '난세 도전'}에서는 약조를 ${pactMax(s)}곳까지만 맺을 수 있습니다.` };
   const n = s.nations[a];
@@ -266,6 +268,7 @@ export function propose(s, a, b, type, rng = Math.random) {
 }
 
 export function makePact(s, a, b, type) {
+  if (fieldShut(s, a, b)) return; // 난세 싸움터: 옥새를 지닌 나라·패왕과는 맺지 못함 (사건·카드로도)
   s.pacts = s.pacts.filter((p) => !((p.a === a && p.b === b) || (p.a === b && p.b === a)));
   s.pacts.push({ a, b, type, until: s.turn + (type === 'truce' ? 18 : 36) });
   addRel(s, a, b, 10);
@@ -285,6 +288,7 @@ export function answerInbox(s, i, yes) {
   s.inbox.splice(i, 1);
   if (p.type.startsWith('lord_')) { answerLord(s, p, yes); return; }
   if (!yes) { addRel(s, p.from, s.playerId, p.type === 'vassal_demand' ? -10 : -5); return; }
+  if (p.type.startsWith('vassal_') && (p.type === 'vassal_offer' ? vassalShut(s, s.playerId, p.from) : vassalShut(s, p.from, s.playerId))) return;
   if (p.type === 'vassal_offer') makeVassal(s, s.playerId, p.from);
   else if (p.type === 'vassal_demand') makeVassal(s, p.from, s.playerId);
   else makePact(s, p.from, s.playerId, p.type);

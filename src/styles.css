@@ -942,7 +942,13 @@ button { touch-action: manipulation; }
 .rs-fame { padding: 10px 12px; border-radius: 8px; background: #14110ecc; border: 1px solid #5a4a3580; } .rs-fame > small { display: block; margin-top: 8px; font-size: 13px; line-height: 1.45; }
 @media (min-width: 761px) { .rs-sum { grid-template-columns: repeat(4, 1fr); } }
 .rs-lv { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; } .rs-lv > small { grid-column: 1 / -1; }
-.rs-lv button { min-height: 44px; font-size: 16px; padding: 4px 2px; }
+.rs-lv button { min-height: 44px; font-size: 16px; padding: 4px 2px; } .rs-lv button > small { margin-left: 4px; font-size: 11px; font-weight: 400; opacity: 0.75; }
+.rs-fd { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; } .rs-fd button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 2px 7px; border-radius: 11px; min-width: 0; font-weight: 400; } .rs-fd .cd-ic { flex: none; width: 38px; height: 38px; font-size: 20px; } .rs-fd b { font-size: 13px; white-space: nowrap; }
+.rs-fd button.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: #e0b04f14; } .rs-fd button:not(.sel) .cd-ic { opacity: 0.8; } .rs-fd + .rs-say { margin-top: 9px; } .rs-fd em { position: absolute; top: 4px; right: 5px; font-style: normal; font-size: 13px; font-weight: 700; color: #8fe08a; }
+@media (max-width: 370px) { .rs-fd { gap: 4px; } .rs-fd b { font-size: 12px; } }
+.rg-aim { display: flex; flex-direction: column; gap: 7px; padding: 10px 12px; border-radius: 10px; background: #2a231c; border: 1px solid #67533a; } .rg-aim > b { font-size: 16px; } .rg-aim > small { font-size: 13px; line-height: 1.45; color: #cdbfa3; } .rg-aim > button { align-self: flex-start; } .rg-aim > small.hot { color: #ffb199; }
+.ra-hold { display: grid; gap: 5px; } .ra-hold > span { display: grid; grid-template-columns: 10px minmax(0, 1.2fr) minmax(0, 1fr) 52px; gap: 7px; align-items: center; } .ra-hold i { width: 10px; height: 10px; border-radius: 3px; } .ra-hold small { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ra-hold u { display: block; height: 7px; border-radius: 4px; background: #14100c; overflow: hidden; text-decoration: none; } .ra-hold s { display: block; height: 100%; border-radius: 4px; text-decoration: none; } .ra-hold > span > b { font-size: 13px; text-align: right; } .ra-hold .me small { color: #ffe3a0; font-weight: 700; }
+.res-fd b { color: #ffe3a0; }
 .rs-org, .rs-nats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .rs-nats { margin-top: 6px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .rs-opt { text-align: left; padding: 10px 12px; border-radius: 12px; display: flex; flex-direction: column; gap: 4px; font-weight: 400; white-space: normal; }
@@ -1252,7 +1258,7 @@ body:has(.cp-bg) .rg-hud .rg-card, body:has(.cp-bg) .h14-todo { display: none; }
 .af-opt small { font-size: 13.5px; line-height: 1.4; font-weight: 400; color: #a9dcb4; word-break: keep-all; } .af-opt.bad small { color: #ffb4a2; }
 .af-later { min-height: 42px; }
 /* 사로잡힌 내 장수 · 잡아 둔 포로 */
-.lost { padding: 9px 11px 10px; border-radius: 10px; background: #6b2a2233; border: 1px solid #a8523f88; margin-bottom: 10px; } .lost .sec-h { margin-top: 0; }
+.lost-gen { padding: 9px 11px 10px; border-radius: 10px; background: #6b2a2233; border: 1px solid #a8523f88; margin-bottom: 10px; } .lost-gen .sec-h { margin-top: 0; }
 .jl { padding: 7px 0; border-bottom: 1px solid var(--line); } .jl:last-child { border-bottom: 0; }
 .jl small { display: block; } .jl .muted small { display: inline; } .jl b { font-size: 15px; } .jl-no { color: #ffb48f; }
 .lost-row { display: flex; align-items: center; gap: 9px; } .lost-row > span { flex: 1; min-width: 0; line-height: 1.35; } .lost-row button { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 92px; min-height: 46px; padding: 5px 10px; white-space: nowrap; line-height: 1.25; } .lost-row button small { font-weight: 400; }

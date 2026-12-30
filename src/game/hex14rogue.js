@@ -16,6 +16,7 @@ import { RATES } from './band.js';
 import { joinBand, meetBoss } from './hex14band.js';
 import { siteMods } from './hex14sites.js';
 import { BUILDINGS, raiseAll } from './hex14build.js';
+import { fieldSetup, fieldDay, fieldTurn, fieldShut, byCities, startWave, waveOf, waveSize, aimText } from './hex14field.js';
 
 export const RUN = 48, CARD_EVERY = 6, CRISIS_AT = [10, 20, 30, 40], LEVELS = 10, LAST_LEN = 8;
 // 5단계와 10단계는 천하통일. 6단계부터는 한 단계마다 난제가 하나씩 늘어 10단계까지 쌓임
@@ -132,9 +133,11 @@ export const CRISES = {
   plague: { icon: '🦠', name: '역병', dur: 1, desc: () => '3만 넘게 모인 성과 부대는 병사 35%, 나머지는 10%를 잃습니다. 병력을 나눠 두세요.' },
   cold: { icon: '❄️', name: '대한파', dur: 5, desc: () => '5순 동안 온 땅에 눈이 내려 부대가 느려지고 병량 소모가 60% 늡니다. 강이 얼어 어디로든 건너올 수 있어요.', m: { eat: 0.6 } },
   chaos: { icon: '💥', name: '천하 대란', dur: 6, desc: () => '모든 나라의 약조가 깨지고 6순 동안 새로 맺을 수 없습니다. 이웃끼리도 싸우니 허술해진 성을 노려 보세요.' },
+  wave: { icon: '🌊', name: '몰려오는 무리', dur: 5, only: 'keep', desc: (s) => ((w) => `${w.name}의 ${w.band}${w.n > 1 ? ` ${w.n}무리(모두 ${fmtTroops(w.all)}쯤)` : ` ${fmtTroops(w.all)}쯤`}이 우리 도읍으로 몰려옵니다. 도읍이 떨어지면 그 자리에서 끝나요.`)(waveOf(s)) },
   last: { icon: '☄️', name: '마지막 결전', dur: 8, desc: (s) => `가장 강한 ${strongest(s)?.name || '나라'}이(가) 모든 약조를 깨고 총공격합니다. 선봉대 ${fmtTroops(foeSize(s, 0.22))}쯤도 함께 옵니다.` },
 };
 
+const anyCrisis = () => Object.keys(CRISES).filter((k) => k !== 'last' && !CRISES[k].only); // 어느 판에나 올 수 있는 고비 (배수진의 물결은 빼고)
 export const strongest = (s) => s.nations.filter((n) => n.alive && !n.horde && n.id !== s.playerId).sort((a, b) => powerOf(s, b.id) - powerOf(s, a.id))[0] || null;
 export const crisisPow = (lv) => 0.8 + 0.2 * Math.min(5, lv) + 0.08 * Math.max(0, lv - 5); // 고비의 세기
 const hard = (s) => crisisPow(s.rogue.lv);
@@ -191,7 +194,7 @@ export const nearStrong = (s, grid) => rivals(s).map((n) => [farOf(s, grid, n), 
 // 천자의 조서에 따를 나라: 가장 가까운 세 나라, 스무 칸 안이면 더
 export function edictWith(s, grid) {
   const pid = s.playerId, far = (n) => farOf(s, grid, n);
-  return rivals(s).filter((n) => !pactOf(s, pid, n.id)).map((n) => [far(n), n]).sort((x, y) => x[0] - y[0]).filter(([d], i) => i < 3 || d <= 20 * (grid?.k || 1)).map(([, n]) => n);
+  return rivals(s).filter((n) => !pactOf(s, pid, n.id) && !fieldShut(s, pid, n.id)).map((n) => [far(n), n]).sort((x, y) => x[0] - y[0]).filter(([d], i) => i < 3 || d <= 20 * (grid?.k || 1)).map(([, n]) => n);
 }
 function edict(s, grid) {
   const pid = s.playerId, l = edictWith(s, grid);
@@ -249,14 +252,14 @@ export function pickCard(s, i, grid = null) {
 // 옛 저장: 없어진 고비(배신)를 아직 안 나온 고비로 바꿈
 export function fixRogue(s) {
   const r = s.rogue; if (!r) return;
-  r.plan = r.plan.map((id) => (CRISES[id] ? id : Object.keys(CRISES).find((x) => x !== 'last' && !r.plan.includes(x)) || 'plague'));
+  r.plan = r.plan.map((id) => (CRISES[id] ? id : anyCrisis().find((x) => !r.plan.includes(x)) || 'plague'));
   if (r.cur && !CRISES[r.cur.id]) r.cur = null;
   if (r.cur?.id === 'last') r.cur.until = runEnd(s) + 1;
   if (r.cur && !r.cur.raid && ['lubu', 'bandits', 'last'].includes(r.cur.id)) r.cur.raid = s.units.filter((u) => String(u.gens?.[0]).startsWith('boss_')).map(bossOf(s)); // 두목을 안 적어 둔 옛 저장
 }
 
 // 새 판 준비: createHex14로 만든 상태에 덧씌움
-export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null, grid, world = false }) {
+export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null, grid, world = false, field = 'land' }) {
   const rng = makeRng(`rogue:${s.seed}`), n = s.castles.filter((c) => c.kind !== 'pass').length;
   s.rogue = {
     lv, origin, id: `${s.seed}:${Date.now().toString(36)}`, pool, cards: {}, m: {}, cm: null, offers: [], reroll: 1, n: 0,
@@ -265,13 +268,14 @@ export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null, gr
   // 짧은 판이라 빨리 붙게: 빈 성은 수비가 얇고(먼 곳일수록 두꺼움) 성벽도 낮음, 모든 부대가 빨리 걸음, 첫 살림이 넉넉함
   for (const c of s.castles) {
     if (c.owner === null) { c.troops = Math.round((c.kind === 'pass' ? 3000 : 4000 + c.pop * 60 + rng() * 3000) / 100) * 100; c.dur = Math.round(c.maxDur * 0.4); }
-    else if (c.owner === s.playerId) c.troops += 3000;
+    else if (c.owner === s.playerId && (field !== 'three' || c.capital)) c.troops += 3000;
   }
-  if (lv >= 7 && !world) { s.rogue.every = 8; s.rogue.plan = [...rng.shuffle(Object.keys(CRISES).filter((k) => k !== 'last')).slice(0, 4), 'last']; }
-  if (world) { const A = Object.keys(CRISES).filter((k) => k !== 'last'), plan = []; while (plan.length < WORLD.crises) { const a = rng.shuffle([...A]); if (a[0] === plan[plan.length - 1]) a.push(a.shift()); plan.push(...a); } Object.assign(s.rogue, { world: true, unify: true, end: 9999, goal: Math.round(n * WORLD.city), plan }); }
-  else if (uniLv(lv)) { const A = Object.keys(CRISES).filter((k) => k !== 'last'), a = rng.shuffle([...A]), b = rng.shuffle(A.filter((k) => k !== a[a.length - 1])); Object.assign(s.rogue, { unify: true, end: uniLen(lv), goal: Math.round(n * uniCity(lv)), plan: [...a, ...b].slice(0, Math.floor((uniLen(lv) - 1) / everyOf(s))) }); }
+  if (lv >= 7 && !world) { s.rogue.every = 8; s.rogue.plan = [...rng.shuffle(anyCrisis()).slice(0, 4), 'last']; }
+  if (world) { const A = anyCrisis(), plan = []; while (plan.length < WORLD.crises) { const a = rng.shuffle([...A]); if (a[0] === plan[plan.length - 1]) a.push(a.shift()); plan.push(...a); } Object.assign(s.rogue, { world: true, unify: true, end: 9999, goal: Math.round(n * WORLD.city), plan }); }
+  else if (uniLv(lv)) { const A = anyCrisis(), a = rng.shuffle([...A]), b = rng.shuffle(A.filter((k) => k !== a[a.length - 1])); Object.assign(s.rogue, { unify: true, end: uniLen(lv), goal: Math.round(n * uniCity(lv)), plan: [...a, ...b].slice(0, Math.floor((uniLen(lv) - 1) / everyOf(s))) }); }
   s.kmScale = Math.max(s.kmScale || 1, 1.5);
   if (band) joinBand(s, band); // 내 장수단만 데리고 감
+  if (field !== 'land' && !s.rogue.unify) { s.rogue.field = field; fieldSetup(s, grid, rng); }
   for (const x of s.nations) if (x.alive && !x.horde) x.gold += 20000;
   trials(s, rng, grid);
   ORIGINS[origin]?.now?.(s, rng);
@@ -283,22 +287,24 @@ export function setupRogue(s, { lv = 1, origin = 'common', pool, band = null, gr
 function trials(s, rng, grid) {
   const L = s.nations.filter((x) => x.alive && !x.horde && !x.outlaw && x.id !== s.playerId), seat = (x) => s.castles.find((c) => c.owner === x.id && c.capital) || s.castles.find((c) => c.owner === x.id);
   if (onTrial(s, 'ace')) for (const x of L) { const c = seat(x); if (c) hire(s, x.id, c, rng, { lo: 86, span: 9, free: 0 }); }
-  const k = onTrial(s, 'lord') && strongest(s), at = k && seat(k); if (!at) return;
-  for (const c of s.castles.filter((x) => x.owner === null && x.kind !== 'pass').sort((a, b) => grid.dist(a.tile, at.tile) - grid.dist(b.tile, at.tile)).slice(0, 3)) {
-    c.owner = k.id; c.troops = Math.max(c.troops, 9000); c.dur = c.maxDur;
-    for (let i = 0; i < s.owner.length; i++) if (s.district[i] === c.id && s.owner[i] < 0) s.owner[i] = k.id;
+  const k = onTrial(s, 'lord') && s.rogue.field !== 'giant' && strongest(s), at = k && seat(k); if (!at) return;
+  // 빈 성이 없는 천하삼분에서는 셋째 나라의 성을 가져옴 (우리 성은 그대로)
+  const three = s.rogue.field === 'three', free = (x) => (three ? x.owner !== null && x.owner !== k.id && x.owner !== s.playerId && !x.capital && !Object.values(s.generals).some((g) => g.castle === x.id && g.nation === x.owner) : x.owner === null);
+  for (const c of s.castles.filter((x) => x.kind !== 'pass' && free(x)).sort((a, b) => grid.dist(a.tile, at.tile) - grid.dist(b.tile, at.tile)).slice(0, 3)) {
+    const was = c.owner ?? -1; c.owner = k.id; c.troops = Math.max(c.troops, 9000); c.dur = c.maxDur;
+    for (let i = 0; i < s.owner.length; i++) if (s.district[i] === c.id && (s.owner[i] < 0 || s.owner[i] === was)) s.owner[i] = k.id;
   }
 }
 // 목표 성: 난이도를 가장 크게 좌우함(성 하나에 승률 8%쯤. 적의 수입·병력은 0.25 올려도 6%쯤). 단계마다 온 도시 가운데 몇을 (5·10단계는 천하통일이라 uniCity를 씀)
 const GOAL = [0, 0.3, 0.39, 0.475, 0.515, 0.54, 0.575, 0.585, 0.59, 0.595, 0.62];
 export const goalOf = (n, lv) => Math.round(n * GOAL[Math.max(1, Math.min(10, lv))]);
 // 단계마다 무엇이 달라지는지 (고르기 화면에 보여 줌)
-export const levelInfo = (lv) => {
+export const levelInfo = (lv, field) => {
   const chance = (i) => `${(RATES.win[i] * 100 + 0.5 * (lv - 1)).toFixed(1).replace('.0', '')}%`, D = DIFFICULTY[`r${lv}`], pc = (v) => `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}%`, gap = lv >= 7 ? 8 : 10, end = uniLv(lv) ? uniLen(lv) : RUN;
   return [
     ['🧠', '적의 솜씨', lv < 3 ? '서툶 — 부대를 따로따로 보내요' : `영리함 — 부대를 합치고 장수를 섞어요. 우리가 커지면 이웃이 우리를 ${lv < 5 ? '가끔' : lv < 7 ? '자주' : '앞다투어'} 노려요`],
     ['⚔️', '적의 힘', D.tax ? `첫 병력 ${pc(D.troops - 1)} · 수입 ${pc(D.tax)}` : '우리와 같은 조건'],
-    ['☄️', '고비', `${gap}순마다 ${Math.floor((end - 1) / gap)}번 · 세기 ×${crisisPow(lv).toFixed(1)}`],
+    field === 'keep' ? ['🌊', '몰려오는 적', `6순마다 ${Math.floor((end - 1) / 6)}번 · ${fmtTroops(waveSize(lv, 0))}에서 ${fmtTroops(waveSize(lv, 5))}까지 커짐`] : ['☄️', '고비', `${gap}순마다 ${Math.floor((end - 1) / gap)}번 · 세기 ×${crisisPow(lv).toFixed(1)}`],
     ['🎁', '이기면', `상자에서 카드마다 장수 ${chance(0)} · 보물 ${chance(1)} · 점수 ×${1 + 0.25 * (lv - 1)}`],
   ];
 };
@@ -306,7 +312,7 @@ export const levelInfo = (lv) => {
 export const nextCrisis = (s) => { const r = s.rogue; let i = r.ci; while (r.skip?.includes(i)) i++; return i < r.plan.length ? { i, id: r.plan[i], in: (i + 1) * everyOf(s) - s.turn, ...CRISES[r.plan[i]] } : null; };
 
 // 우리 성을 노리는 무리 하나: 성에서 5~10칸 떨어진 땅에서 일어남
-function raid(s, grid, rng, near, troops, o) {
+export function raid(s, grid, rng, near, troops, o) {
   const k = grid.k || 1, ring = [], seen = new Set([near.tile]); let q = [near.tile];
   for (let d = 1; d <= 9 * k && q.length; d++) { const nx = []; for (const t of q) for (const j of grid.nb[t]) if (!seen.has(j) && grid.passable(j)) { seen.add(j); nx.push(j); if (d >= 4 * k) ring.push(j); } q = nx; }
   const spots = rng.shuffle(ring).filter((t) => !s.units.some((u) => u.tile === t) && !s.castles.some((c) => grid.dist(c.tile, t) < 3)).slice(0, 12);
@@ -322,14 +328,15 @@ function raid(s, grid, rng, near, troops, o) {
   return null;
 }
 const bossOf = (s) => (u) => ({ id: u.id, name: s.generals[u.gens[0]]?.name || '두목', tile: u.tile });
-const tell = (s, title, text, extra = {}, kind = 'bad') => { log(s, `${title} — ${text}`, kind, [s.playerId]); (s.eventsQ ||= []).push({ title, text, nations: [s.playerId], ...extra }); };
+export const tell = (s, title, text, extra = {}, kind = 'bad') => { log(s, `${title} — ${text}`, kind, [s.playerId]); (s.eventsQ ||= []).push({ title, text, nations: [s.playerId], ...extra }); };
 
 function startCrisis(s, grid, id) {
   const r = s.rogue, C = CRISES[id], rng = makeRng(`crisis:${s.seed}:${s.turn}`), pid = s.playerId, my = mine(s), k = hard(s);
   const cur = { id, until: id === 'last' ? runEnd(s) + 1 : s.turn + C.dur, had: my.map((c) => c.id) }; // 마지막 결전은 판이 끝날 때까지 (예전엔 마지막 순에 이미 넘긴 것으로 나왔음)
   let text = '', spot = {}; const mark = (u, at) => { if (u) (cur.raid ||= []).push(bossOf(s)(u)); if (u && spot.unit === undefined) spot = { unit: u.id, tile: at.tile }; }; // spot: 알림 카드의 「지도에서 보기」가 갈 곳
+  if (id === 'wave') text = startWave(s, grid, rng, mark);
   if (id === 'cold') { s.coldTill = s.turn + C.dur - 1; s.gnd = s.gnd && { ...s.gnd, t: s.turn - 1, sn: s.gnd.sn0, wt: s.gnd.wt0 }; rollWeather(s, grid); text = `${C.dur}순 동안 온 땅에 눈이 쌓입니다. 부대가 느려지고 병량 소모가 60% 늡니다.`; } // 이번 순 날씨부터 바로 눈으로
-  if (id === 'chaos') { const was = (s.pacts || []).filter((q) => q.type !== 'vassal' && q.until > s.turn), my = was.filter((q) => q.a === pid || q.b === pid).length; s.pacts = (s.pacts || []).filter((q) => q.type === 'vassal'); s.noPact = s.turn + C.dur; for (const a of s.nations) for (const b of s.nations) if (a.id < b.id && a.alive && b.alive) addRel(s, a.id, b.id, -10); text = `천하의 약조 ${was.length}개가 모두 깨졌습니다${my ? ` (우리 것 ${my}개)` : ''}. ${C.dur}순 동안 새로 맺을 수 없습니다.`; }
+  if (id === 'chaos') { const was = (s.pacts || []).filter((q) => q.type !== 'vassal' && q.until > s.turn), my = was.filter((q) => q.a === pid || q.b === pid).length; s.pacts = (s.pacts || []).filter((q) => q.type === 'vassal'); s.noPact = s.turn + C.dur; for (const a of s.nations) for (const b of s.nations) if (a.id < b.id && a.alive && b.alive) addRel(s, a.id, b.id, -10); text = `${was.length ? `천하의 약조 ${was.length}개가 모두 깨졌습니다${my ? ` (우리 것 ${my}개)` : ''}.` : '나라마다 서로를 믿지 못합니다.'} ${C.dur}순 동안 약조를 새로 맺을 수 없습니다.`; }
   if (id === 'famine') text = `${C.dur}순 동안 병량 소모가 2.5배가 되고 금 수입이 30% 줍니다.`;
   if (id === 'lubu') {
     const at = my.slice().sort((a, b) => a.troops - b.troops)[0];
@@ -356,16 +363,16 @@ function startCrisis(s, grid, id) {
   if (id === 'last') {
     const n = strongest(s); cur.foes = n ? [n.id] : [];
     if (n) { s.pacts = (s.pacts || []).filter((q) => !((q.a === n.id && q.b === pid) || (q.b === n.id && q.a === pid))); for (const c of s.castles) if (c.owner === n.id) c.troops = Math.round(c.troops * (1 + 0.25 * k)); }
-    const at = my.slice().sort((a, b) => a.troops - b.troops)[0];
+    const at = r.field === 'keep' ? s.castles[r.mark] : my.slice().sort((a, b) => a.troops - b.troops)[0];
     const u = at && raid(s, grid, rng, at, foeSize(s, 0.22), { name: `${n?.name || '적'}의 선봉장`, pool: Object.values(s.generals).find((q) => q.nation === n?.id && q.pool)?.pool, war: 92, lead: 90, traits: [['맹장', 2], ['위압', 2]] }); if (u && n) u.banner = n.id; mark(u, at); // 그 나라 깃발을 들고 옴 (도적 무리로 보이지 않게)
-    text = `${n?.name || '적'}이(가) 천하를 걸고 총공격합니다!${u ? ` 선봉대 ${fmtTroops(u.troops)}이 ${at.name}(으)로 옵니다.` : ''} ${runEnd(s)}순이 끝날 때 성 ${r.goal}곳을 지키면 승리입니다.`;
+    text = `${n?.name || '적'}이(가) 천하를 걸고 총공격합니다!${u ? ` 선봉대 ${fmtTroops(u.troops)}이 ${at.name}(으)로 옵니다.` : ''} ${byCities(s) ? `${runEnd(s)}순이 끝날 때 성 ${r.goal}곳을 지키면 승리입니다.` : r.field === 'keep' ? `${runEnd(s)}순이 끝날 때까지 도읍만 지키면 승리입니다.` : `목표는 그대로입니다: ${aimText(s)}.`}`;
   }
   r.cur = cur; r.cm = C.m || null; r.ci += 1; (r.at ||= []).push([s.turn, id]);
   tell(s, `${C.icon} 고비 ${r.ci}${r.unify ? '' : `/${r.plan.length}`}: ${C.name}`, text, spot);
 }
 
 // 결전 앞당기기: 목표를 이미 채웠으면 마지막 고비를 지금 불러 여덟 순 만에 판을 끝냄 (남은 순을 기다리기만 하지 않게). 일찍 부를수록 점수가 많음
-export const earlyOk = (s) => { const r = s.rogue; return !!r && !r.unify && !s.over && r.ci < r.plan.length && s.turn >= 12 && s.turn < r.plan.length * everyOf(s) - 1 && !(r.cur && !r.cur.calm) && cityN(s) >= r.goal; };
+export const earlyOk = (s) => { const r = s.rogue; return !!r && byCities(s) && !s.over && r.ci < r.plan.length && s.turn >= 12 && s.turn < r.plan.length * everyOf(s) - 1 && !(r.cur && !r.cur.calm) && cityN(s) >= r.goal; };
 export const earlyBonus = (end) => Math.max(0, RUN - end) * 25;
 export function callLast(s, grid) {
   if (!earlyOk(s)) return { ok: false, msg: '목표를 채우고 치르는 고비가 없을 때 부를 수 있습니다.' };
@@ -383,6 +390,7 @@ function endCrisis(s) {
 }
 // 날마다: 고비의 두목(여포·황건 장수·선봉장)이 쓰러지면 바로 알리고, 다 쓰러지면 고비를 그 자리에서 끝냄 (예전엔 여포를 잡고도 아무 말 없이 남은 순을 다 채워야 했음)
 export function rogueDay(s) {
+  fieldDay(s);
   const r = s.rogue, cur = r?.cur; if (!cur?.raid?.length || s.over || !s.nations[s.playerId].alive) return;
   const at = new Map(s.units.map((u) => [u.id, u.tile])), gone = cur.raid.filter((x) => !at.has(x.id)); cur.raid = cur.raid.filter((x) => at.has(x.id)); for (const x of cur.raid) x.tile = at.get(x.id);
   if (!gone.length) return;
@@ -390,7 +398,7 @@ export function rogueDay(s) {
   s.fx.push({ type: 'boss', tile: gone[0].tile, text: `${gone.length > 1 ? `${gone.length}무리` : gone[0].name} 격파`, sub: n ? `남은 무리 ${n}곳` : cur.id === 'last' ? '선봉대를 물리쳤습니다' : '고비를 넘겼습니다' });
   if (n || cur.id === 'last') { log(s, `🎉 ${names}이(가) 쓰러졌습니다!${n ? ` 남은 무리 ${n}곳.` : ' 이제 본대만 막으면 됩니다.'}`, 'info', [s.playerId]); return; }
   // 두목이 지니던 보물 (여포: 방천화극·적토마)
-  const rng = makeRng(`spoil:${s.seed}:${s.turn}`), k = (cur.id === 'lubu' ? ['halberd', 'redhare'].find((x) => !s.items?.[x]) : null) || freshItem(s, rng), g = k && giveItem(s, s.playerId, k);
+  const rng = makeRng(`spoil:${s.seed}:${s.turn}`), k = cur.id === 'wave' && r.ci % 2 ? null : (cur.id === 'lubu' ? ['halberd', 'redhare'].find((x) => !s.items?.[x]) : null) || freshItem(s, rng), g = k && giveItem(s, s.playerId, k);
   tell(s, `🎉 ${names} 격파`, `고비 「${C.name}」을(를) ${early > 0 ? `${early}순 일찍 ` : ''}넘겼습니다.${endCrisis(s)}${k ? ` 보물 「${itemName(s, k)}」도 거두었습니다 — ${itemText(k)}${g ? ` (${g.name}이(가) 지님)` : ''}.` : ''}`, { faces: gone.slice(0, 3).map((x) => x.name), item: k || undefined }, 'info');
 }
 
@@ -424,6 +432,7 @@ export function rogueTurn(s, grid) {
   for (const id of r.cur?.foes || []) { const n = s.nations[id]; if (n.alive && !pactOf(s, id, pid)) { n.strat = 'coalition'; n.focus = pid; } }
   if (s.turn > 1 && (s.turn - 1) % CARD_EVERY === 0 && s.turn < runEnd(s)) offer(s, `${s.turn}순 천명`);
   if (r.unify) { uniTurn(s); return; }
+  if (fieldTurn(s, grid)) return; // 옥새 쟁탈·패왕 타도·배수진은 저마다의 셈으로 끝남
   // 목표를 채운 때와 마지막 석 순·한 순 전에 알림
   const n = cityN(s), end = runEnd(s), left = end - s.turn + 1, need = r.goal - n;
   if (need <= 0 && !r.hit && left > 0) { r.hit = s.turn; tell(s, `🎯 목표 ${r.goal}곳 달성`, left > 1 ? `성이 ${n}곳이 되었습니다. ${end}순이 끝날 때까지 ${r.goal}곳만 지키면 승리합니다 (${left}순 남음).${earlyOk(s) ? ' 기다리기 싫으면 마지막 결전을 앞당길 수도 있습니다 (위쪽 ⏳ 줄을 누르세요).' : ''}` : '이번 순이 끝날 때까지 지키면 승리합니다!', {}, 'info'); }
