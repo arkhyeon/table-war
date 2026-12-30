@@ -61,7 +61,7 @@ import WinPath from './WinPath.jsx';
 import { bossNeed } from '../game/hex14boss.js';
 import { shut, stages } from '../game/hex14final.js';
 import Assault from './Assault.jsx';
-import { setMarch, planGens, sendFrontAll } from '../game/hex14march.js';
+import { setMarch, planGens, sendFrontAll, teamTip, assaultGo } from '../game/hex14march.js';
 import { ITEMS, itemName, itemText, itemsOf, itemFit, moveItem, letItem, tidyItems, brosOf } from '../game/hex14items.js';
 import { pref, setPref } from '../prefs.js';
 import { gfx, mapDpr, restMs, stepDown } from '../gfx.js';
@@ -1680,7 +1680,7 @@ ${what}
   const gather = useMemo(() => { if (game.spectator || !game.final) return null; const L = stages(game, grid); return L.length ? { goal: game.castles[game.final.cap].name, at: L.map((c) => c.name).join('·') } : null; }, [calmGame, grid, pid]); // eslint-disable-line react-hooks/exhaustive-deps -- 결전 때 병력을 모을 우리 성들 (하루가 흐르는 동안 결전이 끝나도 버티게, 필요한 이름을 여기서 다 뽑아 둠)
   // ── 할 일 목록: 지금 손봐야 할 것을 모음 (대신 해 주지 않음 — 누르면 그곳으로, 버튼은 사람이 누를 때만) ──
   const focusTile = (t) => glideTo(t);
-  const tipC = useRef(null), siteC = useRef(null), scoutC = useRef(null); // 추천은 길을 다 훑어야 해서 하루에 한 번만 셈
+  const tipC = useRef(null), siteC = useRef(null), scoutC = useRef(null), markC = useRef(null); // 추천은 길을 다 훑어야 해서 하루에 한 번만 셈
   const todos = useMemo(() => {
     const g = game;
     if (g.spectator || g.over) return [];
@@ -1694,7 +1694,7 @@ ${what}
     const hitAct = (u, q) => ({ label: '공격', primary: true, tip: '이 부대에 공격 명령을 내립니다', fn: () => act((s) => { const x = s.units.find((y) => y.id === u.id), r = x ? orderNew(s, grid, x, q.kind, q.x.id) : { ok: false, msg: '부대가 없습니다.' }; return r.ok ? { ok: true, msg: orderText(s, x, q.kind, q.x.id) } : r; }) });
     if (g.final) { const f = g.final, c = g.castles[f.cap]; out.push({ id: 'final', sev: 'tip', icon: '⚔️', title: ((w) => (f.stage === 'war' ? `${w} — ${Math.max(0, f.until - g.turn)}턴 남음` : `${w} ${Math.max(0, f.at - g.turn)}턴 전`))(f.boss ? `${g.nations[f.head].name} ${f.even ? '결전' : '토벌'}` : '천하 결전'), sub: fixJosa(f.boss ? `${f.hq ? '적의 본진' : '적의 도읍'} ${c.name}을(를) 점령하면 천하통일` : `맹주의 도읍 ${c.name}을(를) 점령하면 천하통일`), go: () => pingTile(c.tile), act: { label: '보기', fn: () => setHudOpen(g.rogue ? 'fin' : true) } }); }
     // 싸움터의 급한 일: 옥새가 남의 손에서 다 차 감 · 옥새를 쥔 막바지
-    if (g.rogue?.field === 'seal') { const a = aim(g), c = g.castles[g.rogue.mark], o = a.owner, left = o === null || o < 0 ? 99 : g.rogue.foeNeed - (g.rogue.hold[o] || 0); if (o === null && g.turn <= 4) out.push({ id: 'seal', sev: 'tip', icon: '💮', title: `옥새 등장 — ${c.name}`, sub: '수비가 두껍습니다 — 병력을 모아 먼저 점령하세요', go: () => pingTile(c.tile) }); else if (o !== pid && left <= 5) out.push({ id: 'seal', sev: 'danger', icon: '💮', title: `옥새 탈환 ${left}턴 남음`, sub: `${g.nations[o].name}의 ${c.name}`, go: () => pingTile(c.tile) }); else if (o === pid && marchIn(g) === 1) out.push({ id: 'march', sev: 'tip', icon: '🚩', title: '다음 턴 옥새 원정대 습격', sub: `${c.name} 수비 ${fmtTroops(c.troops)} — 부족하면 병력을 모으세요`, go: () => pingTile(c.tile) }); }
+    if (g.rogue?.field === 'seal') { const a = aim(g), c = g.castles[g.rogue.mark], o = a.owner, left = o === null || o < 0 ? 99 : g.rogue.foeNeed - (g.rogue.hold[o] || 0); if (o !== null && o !== pid && left <= 5) out.push({ id: 'seal', sev: 'danger', icon: '💮', title: `옥새 탈환 ${left}턴 남음`, sub: `${g.nations[o].name}의 ${c.name}`, go: () => pingTile(c.tile) }); else if (o === pid && marchIn(g) === 1) out.push({ id: 'march', sev: 'tip', icon: '🚩', title: '다음 턴 옥새 원정대 습격', sub: `${c.name} 수비 ${fmtTroops(c.troops)} — 부족하면 병력을 모으세요`, go: () => pingTile(c.tile) }); }
     if (g.rogue?.field === 'giant' && g.turn <= 4) { const c = g.castles[g.rogue.mark]; out.push({ id: 'giant', sev: 'tip', icon: '🐉', title: `패왕 ${g.nations[g.rogue.giant].name}의 도읍은 ${c.name}`, sub: '이곳을 점령하면 즉시 승리', go: () => pingTile(c.tile) }); }
     if (earlyOk(g)) out.push({ id: 'early', sev: 'tip', icon: '⏳', title: '결전 앞당기기 가능', sub: `목표 ${g.rogue.goal}곳 달성 — 8턴만 버티면 즉시 승리`, act: { label: '보기', fn: () => setHudOpen(true) } });
     if (g.affair) out.push({ id: 'affair', sev: 'todo', icon: AFFAIRS[g.affair.id].icon, title: `사건: ${AFFAIRS[g.affair.id].name}`, sub: '이번 턴 안에 선택해야 합니다', go: () => setAffairOpen(true) });
@@ -1760,7 +1760,7 @@ ${what}
     if (!playing && g.sites?.some((x) => siteOpen(g, x))) {
       const key = `${g.turn}.${g.day}.${g.units.length}.${g.sites.filter((x) => siteOpen(g, x)).length}`;
       if (siteC.current?.key !== key) { const far = (x) => Math.min(...mine.map((c) => grid.dist(c.tile, x.tile)), ...g.units.filter((u) => u.nation === pid).map((u) => grid.dist(u.tile, x.tile))); siteC.current = { key, v: g.sites.filter((x) => siteOpen(g, x) && !g.units.some((u) => u.nation === pid && u.order?.kind === 'tile' && u.order.id === x.tile)).sort((a, b) => far(a) - far(b)).slice(0, 2).map((x) => ({ x, P: sitePlan(g, grid, x) })).filter((q) => q.P && q.P.days <= 20).sort((a, b) => a.P.days - b.P.days)[0] || null }; }
-      const q = siteC.current.v; if (q) out.push({ id: 'site', sev: 'tip', icon: '✨', title: `기연 「${SITES[q.x.k].name}」 — ${q.P.days}일 거리`, sub: `보상: ${SITES[q.x.k].gift}`, go: () => { setSel({ type: 'site', id: q.x.k }); setSheet(true); focusTile(q.x.tile); }, act: { label: '파견', tip: `${q.P.name} 부대를 보냅니다`, fn: () => act((s) => sendToSite(s, grid, q.x.k)) } });
+      const q = siteC.current.v; if (q && q.P.days <= 14) out.push({ id: 'site', sev: 'tip', icon: '✨', title: `기연 「${SITES[q.x.k].name}」 — ${q.P.days}일 거리`, sub: `보상: ${SITES[q.x.k].gift}`, go: () => { setSel({ type: 'site', id: q.x.k }); setSheet(true); focusTile(q.x.tile); }, act: { label: '파견', tip: `${q.P.name} 부대를 보냅니다`, fn: () => act((s) => sendToSite(s, grid, q.x.k)) } });
     }
     // 할 일: 곧 끝나는 약조 — 외교 탭을 찾아가지 않고 바로 연장
     for (const p of g.pacts || []) {
@@ -1801,7 +1801,15 @@ ${what}
     // 귀띔: 지금 나가면 승산이 좋은 가까운 적 성 하나 (할 일 수에는 넣지 않음)
     if (!playing) {
       const key = `${g.turn}.${g.day}.${g.units.length}.${mine.reduce((a, c) => a + Math.round(c.troops / 500), 0)}`; if (tipC.current?.key !== key) tipC.current = { key, v: strikeTip(g, grid) };
-      const x = tipC.current.v; if (x && mine.some((c) => c.id === x.m.id)) out.push({ id: 'tip', sev: 'tip', icon: '⚔️', title: `${x.fall ? '♛ ' : ''}${x.c.name} — 공격 적기`, sub: `${x.m.name}에서 ${x.days}일 · 병사 ${fmtTroops(x.n)}· 약 ${x.od.days}일 만에 점령${x.fall ? ` · 도읍 함락 시 성 ${x.fall}곳 함께 항복` : ''}`, go: () => goTo(x.c), act: { label: '출진', tip: '목표가 지정된 출진 창을 엽니다', fn: () => { strikeGo(x, 'castle', x.c.id); if (isPhone()) setTodoOpen(false); } } });
+      // 권하는 차례: 한 부대로 「유리」 → 두세 성이 힘을 모으면 「유리」(합동 공격) → 한 부대로 「해볼 만」. 옥새 쟁탈·패왕 타도에서는 이겨야 하는 성을 늘 한 줄로 보여 줌
+      const x = tipC.current.v && mine.some((c) => c.id === tipC.current.v.m.id) ? tipC.current.v : null, sure = x?.od.g === 'good', F = g.rogue?.field, M = F === 'seal' || F === 'giant' ? g.castles[g.rogue.mark] : null;
+      const want = M && M.owner !== pid && !g.units.some((u) => u.nation === pid && u.order?.kind === 'castle' && u.order.id === M.id) && !out.some((q) => q.id === 'seal');
+      if ((want || !sure) && markC.current?.key !== key) markC.current = { key, v: teamTip(g, grid) };
+      const T = want || !sure ? markC.current.v : null, J = want && T && T[0].id === M.id ? T : null, markTip = x?.mark && (sure || !J);
+      const by = (L) => `${L.map((r) => g.castles[r.from].name).join('·')} 합동 공격 시 유리 · 병사 ${fmtTroops(L.reduce((a, r) => a + r.n, 0))}`, hit = (L) => ({ label: '합동 공격', tip: '여러 성에서 동시에 출진합니다', fn: () => act((s) => assaultGo(s, grid, L, false)) });
+      if (want && !markTip) out.unshift({ id: 'mark', sev: 'tip', icon: FIELDS[F].icon, title: `${F === 'seal' ? '옥새의 성' : '패왕의 도읍'} ${M.name}`, sub: J ? by(J) : '지금은 점령 어려움 — 징병하거나 가까운 성부터 점령하세요', go: () => pingTile(M.tile), act: J ? hit(J) : undefined });
+      if (T && !J && !sure) out.push({ id: 'team', sev: 'tip', icon: '⚔️', title: `${g.castles[T[0].id].name} — 합동 공격 적기`, sub: by(T), go: () => goTo(g.castles[T[0].id]), act: hit(T) });
+      if (x && (sure || !T) && !(x.mark && J && !sure)) out.push({ id: 'tip', sev: 'tip', icon: '⚔️', title: `${x.mark ? FIELDS[F].icon + ' ' : x.fall ? '♛ ' : ''}${x.c.name} — ${sure ? '공격 적기' : '공격 가능'}`, sub: `${x.m.name}에서 ${x.days}일 · 병사 ${fmtTroops(x.n)} · ${sure ? `약 ${x.od.days}일 만에 점령` : `승산 해볼 만 · 예상 손실 ${fmtTroops(x.od.loss)}`}${x.mark ? ` · ${F === 'seal' ? '옥새 획득' : '함락 시 승리'}` : x.fall ? ` · 도읍 함락 시 성 ${x.fall}곳 함께 항복` : ''}`, go: () => goTo(x.c), act: { label: '출진', tip: '목표가 지정된 출진 창을 엽니다', fn: () => { strikeGo(x, 'castle', x.c.id); if (isPhone()) setTodoOpen(false); } } });
       if (x && mine.length >= 5) out.push({ id: 'assault', sev: 'tip', icon: '🔥', title: '총공격', sub: '승산 있는 적 성마다 부대를 편성해 일제히 출진', act: { label: '보기', tip: '출진 전에 목표와 병력을 확인할 수 있습니다', fn: () => { if (isPhone()) setTodoOpen(false); setAssaultOpen(true); } } });
     }
     return out;
@@ -2518,7 +2526,7 @@ ${what}
               <button className="sm" disabled={playing || nDays >= DAYS} title="진행할 날 수 늘리기 (최대 10일)" onClick={() => setNDays((v) => Math.min(DAYS, v + 1))}>＋</button>
             </div>
           </div>
-          {toastMsg && createPortal(<div className={'map-toast' + (sheet ? ' sheet' : news.length ? ' news' : '')} role="status" style={{ '--sheet-h': `${sheetH}vh` }}><div className="toast" key={toastMsg} onClick={() => setToast(null)}>{toastMsg}</div></div>, document.body)}
+          {toastMsg && createPortal(<div className={'map-toast' + (sheet ? ' sheet' : news.length ? ' news' : '')} role="status" style={{ '--sheet-h': `${sheetH}vh`, '--news-h': `${76 + 60 * news.length + 14}px` }}><div className="toast" key={toastMsg} onClick={() => setToast(null)}>{toastMsg}</div></div>, document.body)}
           {thinking && playing && (() => {
             const n = game.nations[thinking.nid], g = Object.values(game.generals).find((x) => x.nation === thinking.nid && x.ruler);
             // 얼굴 하나: 군주가 없으면 나라 색 동그라미에 나라 이름 첫 글자

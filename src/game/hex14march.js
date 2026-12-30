@@ -150,6 +150,15 @@ export function assaultPlan(s, grid, max = 16) {
   const rest = from.filter(([m]) => !used.has(m.id)); if (rest.length >= 2) for (const c of foes.filter((x) => !busy.has(x.id)).map((x) => [x, Math.min(...rest.map(([m]) => grid.dist(m.tile, x.tile)))]).filter(([, d]) => d <= 10 * k).sort((a, b) => a[1] - b[1]).slice(0, 5).map(([x]) => x)) if (from.filter(([m]) => !used.has(m.id)).length >= 2) team(c, 3);
   return out.sort((a, b) => a.days - b.days);
 }
+// 한 성의 병력으로는 모자랄 때: 두세 성이 힘을 모으면 「유리」해지는 적 성 하나의 편성 (할 일 목록이 권함). 옥새 쟁탈·패왕 타도에서는 이겨야 하는 성부터 봄
+export function teamTip(s, grid) {
+  const pid = s.playerId, k = grid.k || 1, sight = fogOn(s) || troopsHidden(s) ? sightOf(s, grid) : null, lead = staffed(s, pid), mark = ['seal', 'giant'].includes(s.rogue?.field) ? s.rogue.mark : -1;
+  const from = s.castles.filter((m) => m.owner === pid && m.troops >= 6000 && lead.has(m.id) && !pressed(s, grid, m, (t) => !sight || !!sight[t])); if (from.length < 2) return null;
+  const busy = new Set(s.units.filter((u) => u.nation === pid && u.order?.kind === 'castle').map((u) => u.order.id)), far = (c) => from.map((m) => grid.dist(m.tile, c.tile)).sort((a, b) => a - b)[1]; // 두 번째로 가까운 내 성까지: 둘은 모여야 하니까
+  const foes = s.castles.filter((c) => c.owner !== pid && enemy(s, pid, c.owner) && !busy.has(c.id)).map((c) => [c, c.id === mark ? 0 : far(c)]).filter(([c, d]) => d <= 10 * k && knownGuard(s, grid, c, pid)).sort((a, b) => a[1] - b[1]).slice(0, 5);
+  for (const [c] of foes) { const g = joint(s, grid, c, from, 3, (q) => c.dur > 300 && engines(s, q)); if (g) return g; }
+  return null;
+}
 export function assaultGo(s, grid, rows, march = true) {
   let n = 0, sum = 0, one = '';
   for (const r of rows) {

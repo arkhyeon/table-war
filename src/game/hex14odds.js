@@ -188,17 +188,19 @@ export function bestStrike(s, grid, kind, id, pid = s.playerId, roomy = false) {
   return out.sort((a, b) => RANK[b.od.g] - RANK[a.od.g] || a.days - b.days)[0] || null;
 }
 // 칠 만한 성 추천: 장수가 쉬고 있고 둘레에 적이 없는 성에서, 지킬 병력은 남기고 나가도 승산이 좋은 가까운 적 성 하나
-export function strikeTip(s, grid, pid = s.playerId) {
+export function strikeTip(s, grid, pid = s.playerId, loose = true) { // loose: 「유리」한 곳이 없으면 병력의 절반 넘게 남는 「해볼 만」한 곳이라도 권함 (유리한 곳만 권하면 할 일이 없는 턴이 이어져 판이 멈춤)
   const sight = fogOn(s) || troopsHidden(s) ? sightOf(s, grid) : null, see = (t) => !sight || !!sight[t], k = grid.k || 1; let best = null;
+  // 옥새 쟁탈·패왕 타도: 이기려면 빼앗아야 하는 그 성을 먼저 권함
+  const mark = s.rogue && (s.rogue.field === 'seal' || s.rogue.field === 'giant') ? s.rogue.mark : -1;
   const busy = new Set(s.units.filter((u) => u.nation === pid && u.order?.kind === 'castle').map((u) => u.order.id));
   const foes = s.castles.filter((c) => c.owner !== pid && enemy(s, pid, c.owner) && !busy.has(c.id) && knownGuard(s, grid, c, pid));
   const from = s.castles.filter((m) => m.owner === pid && m.troops >= 5000 && !s.units.some((u) => enemy(s, pid, u.nation) && see(u.tile) && grid.dist(u.tile, m.tile) <= 6)).sort((a, b) => b.troops - a.troops).slice(0, 4);
   for (const m of from) {
     const keep = Math.max(2000, roomyKeep(s, grid, m));
     const near = foes.map((x) => [x, grid.dist(x.tile, m.tile)]).filter(([, d]) => d <= 18 * k).sort((a, b) => a[1] - b[1]), fall = (c) => (s.rogue?.world && c.capital && c.owner !== null ? fallsWith(s, grid, c.owner, c).length : 0); // fall: 세계 정복에서는 도읍을 빼앗으면 딸려 오는 성
-    for (const c of near.filter(([x], i) => i < 3 || fall(x)).slice(0, 6).map(([x]) => x)) {
-      const x = strikeFrom(s, grid, m, 'castle', c.id, keep); if (!x || x.od.g !== 'good' || x.days > 20) continue;
-      const v = 40 - x.days - x.od.days * 0.5 - x.od.loss / 1500 + fall(c) * 5; if (!best || v > best.v) best = { ...x, c, v, fall: fall(c) };
+    for (const c of near.filter(([x], i) => i < 3 || fall(x) || x.id === mark).slice(0, 6).map(([x]) => x)) {
+      const x = strikeFrom(s, grid, m, 'castle', c.id, keep), good = x?.od.g === 'good'; if (!x || x.days > 20 || (!good && !(loose && x.od.g === 'fair' && x.od.left >= x.od.start * 0.5))) continue;
+      const v = 40 - x.days - x.od.days * 0.5 - x.od.loss / 1500 + fall(c) * 5 + (c.id === mark ? 40 : 0) - (good ? 0 : 200); if (!best || v > best.v) best = { ...x, c, v, fall: fall(c), mark: c.id === mark };
     }
   }
   return best;

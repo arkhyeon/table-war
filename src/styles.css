@@ -912,7 +912,7 @@ button { touch-action: manipulation; }
   .h14-todo { right: 64px; }
   /* 알림: 창이 열렸으면 그 위쪽, 닫혔으면 진행 막대 위 (할 일·부대 안내를 가리지 않게), 소식 카드가 있으면 그 위로 */
   .map-toast { bottom: calc(76px + var(--sab)); }
-  .map-toast.news { bottom: calc(150px + var(--sab)); }
+  .map-toast.news { bottom: calc(var(--news-h, 150px) + var(--sab)); } /* 소식 줄이 몇이든 그 위에 */
   .map-toast.sheet { bottom: calc(var(--sheet-h) + 12px); }
   .modal { padding-bottom: calc(18px + var(--sab)); max-height: calc(92vh - var(--sat)); }
   .modal.cmodal { padding-bottom: 0; max-height: calc(88vh - var(--sat)); }
