@@ -14,10 +14,10 @@ export const SITE_N = 8, FAR = new Set(['troy', 'chichen', 'star']); // FAR: 도
 const mine = (s) => s.castles.filter((c) => c.owner === s.playerId), towns = (s) => mine(s).filter((c) => c.kind !== 'pass');
 const home = (s) => mine(s).find((c) => c.capital) || mine(s).sort((a, b) => b.troops - a.troops)[0];
 const NAME = { war: '무력', lead: '통솔', intel: '지력', pol: '정치' };
-// 장수단의 능력치를 올림: 장수단은 판이 끝나도 남고(g.up), 장수단 없이 하는 판이면 그 판의 우리 장수 모두
+// 장수단의 능력치를 올림: 장수단은 판이 끝나도 남고(g.gift), 장수단 없이 하는 판이면 그 판의 우리 장수 모두
 function teach(s, k) {
-  const band = s.rogue?.band?.ids, L = Object.values(s.generals).filter((g) => (band ? band.includes(g.id) : g.nation === s.playerId && g.status === 'active')), v = band ? 1 : 2;
-  for (const g of L) { if (g[k] >= 100) continue; g[k] = Math.min(100, g[k] + v); if (band) { g.up ||= {}; g.up[k] = (g.up[k] || 0) + v; } }
+  const band = s.band?.ids, L = Object.values(s.generals).filter((g) => (band ? band.includes(g.id) : g.nation === s.playerId && g.status === 'active')), v = band ? 1 : 2;
+  for (const g of L) { if (g[k] >= 100) continue; g[k] = Math.min(100, g[k] + v); if (band) { g.gift ||= {}; g.gift[k] = (g.gift[k] || 0) + v; } }
   return band ? `${L.map((g) => g.name).join('·')}의 ${NAME[k]}이(가) 1 올랐습니다. 이 판이 끝나도 남습니다.` : `우리 장수 모두 ${NAME[k]}이(가) ${v} 올랐습니다.`;
 }
 const lesson = (k) => ({ gift: `장수단 ${NAME[k]} +1 (계속 남음)`, run: (s) => teach(s, k) });

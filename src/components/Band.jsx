@@ -58,7 +58,7 @@ const lab = { war: '무력', lead: '통솔', intel: '지력', pol: '정치' };
 const stop = (i, j) => 460 + i * 170 + j * 120, END = (n) => stop(n - 1, 3) + 260; // 주사위가 멈추는 때
 
 // ── 만들기: 나와 동료 둘. 얼굴·이름을 고르고 능력치는 주사위로 ──
-export function BandMake({ top, onDone, onClose }) {
+export function BandMake({ top, onDone, onClose, back = '← 처음으로', done = '이 셋으로 시작 ▶' }) {
   const fresh = (i, old, not = []) => { const face = old?.face || pickFace(not.map((m) => m.face.n)); return { ...rollMan(rnd, i === 0), me: i === 0 || undefined, face, name: old?.name || nameFor(face, not.map((m) => m.name)), named: old?.named }; };
   const [men, setMen] = useState(() => { let L; for (let n = 0; n < 40; n++) { L = []; for (let i = 0; i < START_MEN; i++) L.push(fresh(i, null, L)); if (new Set(L.map(kindOf)).size === START_MEN) break; } return L; }); // 첫 셋은 저마다 다른 재주로
   const [run, setRun] = useState(null), [t, setT] = useState(1e6), [pick, setPick] = useState(null), raf = useRef(0), heard = useRef(0); // run: 굴리는 사람들 · t: 굴린 지 얼마나 됐나
@@ -73,7 +73,7 @@ export function BandMake({ top, onDone, onClose }) {
   const go = () => { const b = newBand(); for (const { dice, star, named, ...m } of men) addMan(b, m); saveBand(b); sfx('join'); onDone(b); };
   return (
     <div className="rogue-setup bd-make">
-      <div className="row setup-top"><h2>내 장수단</h2><button onClick={onClose}>← 처음으로</button></div>
+      <div className="row setup-top"><h2>내 장수단</h2><button onClick={onClose}>{back}</button></div>
       {top}
       <p className="bd-say">어느 나라를 고르든 이 셋이 함께 갑니다. 판이 끝나도 자란 만큼 그대로 남아요.</p>
       {men.map((m, i) => {
@@ -91,7 +91,7 @@ export function BandMake({ top, onDone, onClose }) {
             </div>
           </div>);
       })}
-      <div className="bd-btns bd-foot"><button disabled={busy} onClick={() => roll([0, 1, 2])}>🎲 셋 다 굴리기</button><button className="primary" disabled={busy} onClick={go}>이 셋으로 시작 ▶</button></div>
+      <div className="bd-btns bd-foot"><button disabled={busy} onClick={() => roll([0, 1, 2])}>🎲 셋 다 굴리기</button><button className="primary" disabled={busy} onClick={go}>{done}</button></div>
       <small className="muted bd-hint">주사위는 몇 번이든 굴려도 돼요. 눈의 합은 거의 같으니, 어디가 뛰어난 사람을 데려갈지 고르는 거예요. 셋이 저마다 다르면 서로 모자란 데를 채워 줍니다.</small>
       {pick?.k === 'face' && <FacePick now={men[pick.i].face} onClose={() => setPick(null)} onPick={(f) => { const face = { n: f.n, p: f.p, w: f.w, i: f.i }, m = men[pick.i]; edit(pick.i, { face, ...(m.named ? {} : { name: nameFor(face, men.filter((q) => q !== m).map((q) => q.name)) }) }); setPick(null); }} />}
       {pick?.k === 'name' && <NamePick man={men[pick.i]} not={men.filter((_, k) => k !== pick.i).map((q) => q.name)} onClose={() => setPick(null)} onSave={(name) => { edit(pick.i, { name, named: true }); setPick(null); }} />}
@@ -106,12 +106,12 @@ const best = (m) => STATS.reduce((a, k) => (m[k] > m[a] ? k : a), 'war');
 export function useRest(band) { const [, tick] = useState(0), on = band?.men.some((m) => restLeft(m) > 0); useEffect(() => { if (!on) return; const id = setInterval(() => tick((v) => v + 1), 1000); return () => clearInterval(id); }, [on]); return on; }
 export const mmss = (ms) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-// ── 난세 고르기 화면의 장수단 칸 ──
-export function BandPanel({ band, setBand, onReset }) {
+// ── 고르기 화면의 장수단 칸 ── slim: 새 게임 옵션 안에 넣을 때 (제목 없이)
+export function BandPanel({ band, setBand, onReset, slim = false }) {
   const [open, setOpen] = useState(false), L = outMen(band), hurt = band.men.filter((m) => restLeft(m) > 0), rest = band.men.length - L.length - hurt.length; useRest(band);
   return (
     <>
-      <div className="row bd-head"><h4>내 장수단</h4><small className="muted">{band.runs ? `${band.runs}판을 함께함` : '첫 싸움을 기다림'}</small><button className="sm" onClick={() => setOpen(true)}>꾸리기{rest > 0 ? ` · 쉬는 ${rest}명` : ''}</button></div>
+      <div className="row bd-head">{!slim && <h4>내 장수단</h4>}<small className="muted">{slim ? `${L.length}명이 함께 감` : band.runs ? `${band.runs}판을 함께함` : '첫 싸움을 기다림'}</small><button className="sm" onClick={() => setOpen(true)}>꾸리기{rest > 0 ? ` · 쉬는 ${rest}명` : ''}</button></div>
       <button className="bd-out" onClick={() => setOpen(true)} aria-label="장수단 자세히">
         {L.map((m) => <span key={m.k}><img src={portraitURL(m, m.me ? '#ffcf5a' : '#c8a45c')} alt="" width={64} height={64} /><b>{m.me ? '♛' : ''}{m.name}</b><small>{lab[best(m)]} {m[best(m)]}</small><Grow m={m} /></span>)}
         {hurt.map((m) => <span key={m.k} className="hurt"><img src={portraitURL(m, '#6d655a')} alt="" width={64} height={64} /><b>{m.me ? '♛' : ''}{m.name}</b><small>🩹 {mmss(restLeft(m))}</small></span>)}

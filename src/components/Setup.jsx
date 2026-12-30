@@ -18,6 +18,12 @@ import { createGame } from '../game/setup.js';
 import { createHex14 } from '../game/hex14.js';
 import { CIVS } from '../game/civs.js';
 import { loadHistory, loadSlot, lastSlot, loadBand, ROGUE, SLOT_COUNT } from '../storage.js';
+import { joinBand } from '../game/hex14band.js';
+import { outMen, menOf } from '../game/band.js';
+import { fmtTroops } from '../game/format.js';
+import { pref, setPref } from '../prefs.js';
+import { BandMake, BandPanel, useRest } from './Band.jsx';
+import Chest from './Chest.jsx';
 import { runEnd } from '../game/hex14rogue.js';
 import { ACHIEVEMENTS, loadAchievements, loadMeta } from '../game/achievements.js';
 import { CardIcon } from './RogueHud.jsx';
@@ -43,7 +49,7 @@ const Pick = ({ name, list, v, set, off }) => { const now = list.find(([k]) => k
 const randomSeed = () => Math.random().toString(36).slice(2, 8);
 
 export default function Setup({ onStart, onResume, hasSave, openRogue }) {
-  const [view, setView] = useState(openRogue ? 'rogue' : 'home'); // home 제목 화면 · new 새 게임 고르기 · rogue 난세 도전 고르기
+  const [view, setView] = useState(openRogue ? 'rogue' : 'home'); // home 제목 화면 · new 새 게임 고르기 · rogue 난세 도전 고르기 · band 장수단 만들기 (새 게임에서)
   const go = (v) => { setView(v); document.querySelector('.setup')?.scrollTo(0, 0); };
   const [scnId, setScnId] = useState('threekingdoms200');
   const [seed, setSeed] = useState(randomSeed);
@@ -61,7 +67,8 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
   const achieved = useMemo(loadAchievements, []), meta = useMemo(loadMeta, []);
   const played = tourSeen() || !!hasSave || cloudHas || meta.runs > 0 || Object.keys(achieved).length > 0; // 한 판이라도 해 봤으면 튜토리얼은 맨 아래 작은 단추로
   const last = useMemo(lastSlot, [box]); // eslint-disable-line react-hooks/exhaustive-deps -- 가장 최근에 하던 판 (불러오기 창에서 지웠을 수 있어 닫을 때 다시 봄)
-  const band = useMemo(loadBand, [view]); // 내 장수단
+  const [bandN, setBandN] = useState(0), band = useMemo(loadBand, [view, bandN]), reBand = () => setBandN((v) => v + 1); // 내 장수단 (바뀌면 다시 읽음)
+  const [withBand, setWithBand] = useState(() => pref('histBand', false)), going = withBand && band?.men?.length ? outMen(band) : []; useRest(band); // 역사 판에 데려갈지 · 함께 갈 사람들
   const run = useMemo(() => { const d = last?.k === ROGUE ? last.d : loadSlot(ROGUE); return d?.state && !d.state.over ? d : null; }, [last]); // 하던 난세 도전
   const baseScn = SCENARIOS.find((s) => s.id === scnId);
   const scn = scope === 'world' && canWorld(baseScn) ? worldVariant(baseScn) : baseScn;
@@ -114,7 +121,8 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
     setTimeout(() => {
       try {
         const state = createGame(world, scn, seed, pid, { ...opts, finalWar: rules.finalWar, revealMap: !rules.fog, revealTroops: !rules.fog, rememberExplored: true, names, spectator, detail }, loadHistory());
-        onStart(world, scn, createHex14(world, state));
+        const h = createHex14(world, state); if (!spectator && going.length) joinBand(h, band, { solo: false });
+        onStart(world, scn, h);
       } catch (e) { console.error(e); setStarting(false); }
     }, 60);
   };
@@ -185,6 +193,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
         </div>
       )}
       {view === 'rogue' && <div className="setup-inner"><RogueSetup onStart={onStart} onClose={() => go('home')} setBusy={setStarting} run={run} onResume={() => open(run, '하던 난세 도전을 불러올 수 없습니다.')} /></div>}
+      {view === 'band' && <div className="setup-inner"><BandMake back="← 새 게임" done="이 셋으로 정하기" onDone={() => { setPref('histBand', true); setWithBand(true); go('new'); }} onClose={() => go('new')} /></div>}
       {view === 'new' && <div className="setup-inner">
         <div className="row setup-top"><h2>🗺️ 새 게임</h2><button onClick={() => go('home')}>← 처음으로</button></div>
         {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
@@ -221,6 +230,8 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
         </div>
         <h3>2. 게임 옵션</h3>
         <div className="opt-rows">
+          <Pick name="내 장수단" list={[[false, '안 데려감', band?.men?.length ? '고른 나라의 장수들로만 겨뤄요' : ''], [true, '데려감', going.length ? `고른 나라의 도읍에서 병사 ${fmtTroops(going.reduce((a, m) => a + menOf(m), 0))}과 함께 시작해요. 쌓은 공적은 판을 끝내지 않아도 남아요` : '지금은 모두 크게 다쳐 쉬고 있어요']]} v={withBand && !!band?.men?.length} off={!band?.men?.length} set={(v) => { setWithBand(v); setPref('histBand', v); }} />
+          {!band?.men?.length ? <div className="opt-band none"><small className="muted">판을 넘어 함께 자라는 나만의 장수들이에요</small><button className="sm" onClick={() => go('band')}>장수단 만들기</button></div> : withBand && <div className="opt-band"><BandPanel slim band={band} setBand={reBand} onReset={reBand} /></div>}
           {canWorld(baseScn) && <Pick name="무대" list={SCOPES} v={scope} set={(v) => { setScope(v); setPlayer(0); }} />}
           <Pick name="지도 크기" list={DETAILS} v={detail} set={setDetail} />
           {scn.procedural && <div className="opt-row"><b>나라 {nationCount}곳</b><input type="range" min={4} max={14} value={nationCount} onChange={(e) => setNationCount(+e.target.value)} /></div>}
@@ -275,7 +286,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
         </div>
         <div className="row start-bar">
           <span className="muted start-sel" key={`${scn.id}:${pid}:${hexCount ? 1 : 0}`}>
-            {scn.name} · <b style={{ color: 'var(--text)' }}>{preview && nameOf(preview.nations[pid])}</b>{preview && castlesOf(pid) !== null && <> · 🏯 {castlesOf(pid)}성</>}{preview && rankOf(pid) && <> · <b style={{ color: rankOf(pid).color }}>{rankOf(pid).name}</b></>}
+            {scn.name} · <b style={{ color: 'var(--text)' }}>{preview && nameOf(preview.nations[pid])}</b>{preview && castlesOf(pid) !== null && <> · 🏯 {castlesOf(pid)}성</>}{preview && rankOf(pid) && <> · <b style={{ color: rankOf(pid).color }}>{rankOf(pid).name}</b></>}{going.length > 0 && <> · 🚩 {going.length}명</>}
           </span>
           <button disabled={!ready} onClick={() => start(true)} title="모든 나라를 컴퓨터가 진행">
             👁️ 관전으로 시작
@@ -285,6 +296,7 @@ export default function Setup({ onStart, onResume, hasSave, openRogue }) {
           </button>
         </div>
       </div>}
+      {view === 'new' && withBand && band?.chest && <Chest band={band} setBand={reBand} onClose={() => {}} />}
       <CModal open={box === 'saves'} title="📂 불러오기" onClose={() => setBox(null)}><SaveSlots onLoad={(d) => open(d, OLD)} /></CModal>
       <CModal open={box === 'medals'} title={`🏅 업적 ${medals}/${ACHIEVEMENTS.length}`} onClose={() => setBox(null)}>
         <div className="medals">{ACHIEVEMENTS.map((a) => { const g = achieved[a.id]; return <div key={a.id} className={'cd-row' + (g ? ' on' : '')}><CardIcon c={a} bg={g ? '#5b3f8c' : '#3a342d'} /><span><b>{a.name}</b><small>{a.desc}{g ? ` — ${g.nation}, ${g.turn}순` : ''}</small></span></div>; })}</div>

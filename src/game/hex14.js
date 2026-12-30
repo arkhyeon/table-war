@@ -22,7 +22,7 @@ import { randomTraits } from './histtraits.js';
 import { t14, castleGens, castleStats } from './hex14traits.js';
 import { rm } from './hex14mod.js';
 import { rogueTurn, rogueDay, cardDay, fixRogue, runEnd } from './hex14rogue.js';
-import { bandDay } from './hex14band.js';
+import { bandDay, fixBand } from './hex14band.js';
 import { siteDay } from './hex14sites.js';
 import { affairTurn } from './hex14affairs.js';
 import { marchDay } from './hex14march.js';
@@ -40,7 +40,7 @@ export function normalizeHex14(s, grid = null) {
   if (s.district && !(s.district instanceof Int16Array)) s.district = Int16Array.from(s.district, (v) => (v === null || v === undefined ? -1 : v));
   if (grid && s.district && s.castles && !s.trimD) { s.district = Int16Array.from(trimDistricts(grid, s.district, s.castles)); s.trimD = 1; } // 예전 저장: 길쭉이 뻗은 관할을 한 번 다듬음
   if (s.seen && !(s.seen instanceof Uint8Array)) s.seen = Uint8Array.from(s.seen);
-  fixRogue(s);
+  fixRogue(s); fixBand(s);
   if (s.inbox) s.inbox = s.inbox.filter((x) => x.type !== 'ransom'); // 몸값 사신은 없어짐 (인재 창에서 냄)
   // 야전 시설은 없어짐: 지어 둔 것과 그리로 가던 명령을 지움
   delete s.forts; delete s.nextFort;
@@ -1698,7 +1698,7 @@ export function checkRulers(s) {
       continue;
     }
     const old = gens.find((g) => g.ruler);
-    if (s.rogue?.band && n.id === s.playerId && old.status === 'prisoner' && !gens.some((g) => g.status === 'active')) continue; // 내 장수단이 모두 사로잡혀도 곧 빠져나오니 나라가 바로 무너지지는 않음
+    if (s.band && n.id === s.playerId && old.status === 'prisoner' && !gens.some((g) => g.status === 'active')) continue; // 내 장수단이 모두 사로잡혀도 곧 빠져나오니 나라가 바로 무너지지는 않음
     old.ruler = false;
     old.exRuler = true;
     old.exOf = n.id; old.exAt = s.logN || 0;

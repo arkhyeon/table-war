@@ -621,7 +621,7 @@ function people(s, rng) {
     const gens = Object.values(s.generals).filter((g) => g.nation === n.id && g.status === 'active');
     if (ai) for (const g of Object.values(s.generals)) if (g.status === 'free' && s.castles[g.castle]?.owner === n.id && rng() < 0.4) recruit(s, g.id, n.id, rng);
     // 새 인재: 나라 크기에 견줘 장수가 모자라면 이름 있는 사람이 벼슬길에 나섬 (처형·부상이 이어져도 장수가 마르지 않게). 많이 모자랄수록 자주
-    const want = s.rogue?.band && !ai ? Math.ceil(mine.length / 3) + 1 : Math.ceil(mine.length * 0.9) + 2, lack = want - gens.length; if (!mine.length || lack <= 0 || n.outlaw) continue; // 난세는 내 장수단이 주인공이라 조금만
+    const want = s.band?.solo && !ai ? Math.ceil(mine.length / 3) + 1 : Math.ceil(mine.length * 0.9) + 2, lack = want - gens.length; if (!mine.length || lack <= 0 || n.outlaw) continue; // 난세·세계 정복은 내 장수단이 주인공이라 조금만
     for (let k = 0; k < Math.min(3, Math.ceil(lack / 4)); k++) if ((!ai && !gens.length && !k) || rng() < Math.min(0.6, 0.15 + lack / want)) { // 내 장수가 하나도 안 남았으면 꼭 한 사람은 나섬
       const g = hire(s, n.id, rng.pick(mine), rng, { lo: 52, span: 32, free: 0.5 });
       if (!ai) log(s, `⭐ ${g.name}이(가) ${s.castles[g.castle].name}에서 벼슬길에 나섰습니다.`, 'info', [n.id]);

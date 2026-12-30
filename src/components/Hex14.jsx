@@ -1912,7 +1912,7 @@ ${what}
   // 장수 카드: 1줄 이름(+담당), 2줄 능력치, 3줄 특성·전법
   const GenCard = ({ g, pick = false, use = null }) => { const tn = tacticName(g); return (
     <div className="gen-main">
-      <div className="gen-top"><b data-tip={pick ? undefined : `${g.name} · 공적 ${fmtTroops(g.merit || 0)}${nextMerit(g) ? ` — ${fmtTroops(nextMerit(g))}이면 특성을 하나 익히거나 올림 (적 병사를 쓰러뜨리거나 내정을 맡으면 쌓임)` : ' — 더 익힐 수 없음'}`}>{g.ruler ? '♛ ' : ''}{g.name}</b><Job g={g} />{game.handGens && (game.traitOffers || []).some((o) => o.gid === g.id) && (pick ? <span className="offer-dot" title="새 특성을 익힐 수 있어요">✨</span> : <button className="xs offer-badge" title="새 특성을 익힐 수 있어요" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOfferPick(null); setOfferGid(g.id); }}>✨ 새 특성</button>)}</div>
+      <div className="gen-top"><b data-tip={pick ? undefined : `${g.name} · 공적 ${fmtTroops(g.merit || 0)}${nextMerit(g) ? ` — ${fmtTroops(nextMerit(g))}이면 특성을 하나 익히거나 올림 (적 병사를 쓰러뜨리거나 내정을 맡으면 쌓임)` : ' — 더 익힐 수 없음'}`}>{g.ruler ? '♛ ' : ''}{g.name}</b>{g.band && !game.band?.solo && <small className="bd-tag">내 장수단</small>}<Job g={g} />{game.handGens && (game.traitOffers || []).some((o) => o.gid === g.id) && (pick ? <span className="offer-dot" title="새 특성을 익힐 수 있어요">✨</span> : <button className="xs offer-badge" title="새 특성을 익힐 수 있어요" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOfferPick(null); setOfferGid(g.id); }}>✨ 새 특성</button>)}</div>
       <div className="gen-line"><Stats g={g} traits={false} use={use} tip={!pick} /></div>
       <div className="gen-line"><Traits g={g} />{tn && <span className="tac" data-tip={tacticTip(g)} role="button" tabIndex={0}>「{tn}」</span>}{ITEMS[g.item] && <span className="it-chip" data-tip={`보물 「${itemName(game, g.item)}」 — ${itemText(g.item)}`} role="button" tabIndex={0}>{ITEMS[g.item].icon} {itemName(game, g.item)}</span>}{g.bro && brosOf(game, g).some((x) => x.nation === g.nation) && <span className="bro-chip" data-tip={`의형제 ${brosOf(game, g).filter((x) => x.nation === g.nation).map((x) => x.name).join('·')} — 같은 부대에 있으면 공격·방어 +8%`} role="button" tabIndex={0}>🤝 의형제</span>}</div>
     </div>); };
@@ -2363,7 +2363,7 @@ ${what}
                 </div>); })()}
               {!game.spectator && <button className={'qa gen-auto' + (game.handGens ? '' : ' on')} disabled={playing} title="장수가 공적을 쌓으면 저마다 어울리는 특성을 익히고, 보물은 순마다 가장 잘 쓸 장수에게 갑니다" onClick={() => { setPref('handGens', !game.handGens); act((s) => { s.handGens = !s.handGens; if (!s.handGens) { answerAll(s); tidyItems(s); } return { ok: true, msg: s.handGens ? '이제 새 특성과 보물 임자를 직접 고릅니다' : '이제 장수들이 특성과 보물을 알아서 챙깁니다' }; }); }}>{game.handGens ? '⚙️' : '✅'} 알아서 키우기<small>{game.handGens ? '꺼짐 — 새 특성은 할 일에서 직접 고름' : '켜짐 — 특성도 보물도 알맞게, 손댈 것 없음'}</small></button>}
               {(() => {
-                const mine = Object.values(game.generals).filter((g) => g.nation === pid && g.status === 'active').sort((a, b) => gsortKey(gsort)(b) - gsortKey(gsort)(a));
+                const mine = Object.values(game.generals).filter((g) => g.nation === pid && g.status === 'active').sort((a, b) => (b.band ? 1 : 0) - (a.band ? 1 : 0) || gsortKey(gsort)(b) - gsortKey(gsort)(a)); // 내 장수단이 맨 앞
                 const list = peopleAll ? mine : mine.slice(0, 8);
                 return (
                   <details className="my-gens" open={myGensOpen} onToggle={(e) => setMyGensOpen(e.currentTarget.open)}>
@@ -2619,7 +2619,7 @@ ${what}
             return (
               <div className="h14-over" style={{ fontSize: 15, fontWeight: 'normal' }}>
                 <div className={'card event-card' + (cr ? ' crisis' : '')}>
-                  {ev.site ? <img className="ev-post" src={`art:site|${ev.site}|l`} width={760} height={400} alt="" /> : <div className="ev-art" style={cr ? { background: '#8e2016' } : ev.item ? { background: '#7a5a1e' } : undefined}>
+                  {ev.site ? <img className="ev-post" src={`art:site|${ev.site}|l`} width={760} height={400} alt="" /> : <div className={'ev-art' + (ev.faces?.length > 3 ? ' many' : '')} style={cr ? { background: '#8e2016' } : ev.item ? { background: '#7a5a1e' } : undefined}>
                     {ev.item && <span className="ev-ic">{ITEMS[ev.item]?.icon}</span>}
                     {ev.faces?.length > 0 ? ev.faces.map((nm) => { const gg = Object.values(game.generals).find((x) => x.name === nm) || { name: nm, war: 60, lead: 60, intel: 60, pol: 60 }; return <span key={nm} className="ev-face"><img src={portraitURL(gg, gg.nation !== null && gg.nation !== undefined ? game.nations[gg.nation]?.color : '#fff')} alt="" width={64} height={64} /><small>{nm}</small></span>; }) : !ev.item && <span className="ev-ic">{ic}</span>}
                   </div>}

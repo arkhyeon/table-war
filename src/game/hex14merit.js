@@ -141,10 +141,10 @@ function learn(s, g, opts) {
   applyPick(g, q[0], q[1]); log(s, `✨ ${g.name}이(가) ${old ? `「${traitName(old)}」 대신 ` : ''}「${traitName(q[0])}」을(를) 익혔습니다`, 'info', [g.nation]); return true;
 }
 // 내 장수의 밀린 제안을 모두 알아서
-export function answerAll(s) {
-  let n = 0;
-  for (const o of s.traitOffers || []) { const g = s.generals[o.gid]; if (g && g.status === 'active' && g.nation === s.playerId && learn(s, g, offerOpts(o))) n++; }
-  s.traitOffers = [];
+export function answerAll(s, only = null) { // only: 이 장수들 것만
+  let n = 0; const L = (s.traitOffers || []).filter((o) => !only || only.includes(o.gid));
+  for (const o of L) { const g = s.generals[o.gid]; if (g && g.status === 'active' && g.nation === s.playerId && learn(s, g, offerOpts(o))) n++; }
+  s.traitOffers = (s.traitOffers || []).filter((o) => !L.includes(o));
   return { ok: true, msg: n ? `장수들이 특성 ${n}개를 알아서 익혔습니다` : '더 나은 특성이 없어 그대로 두었습니다' };
 }
 

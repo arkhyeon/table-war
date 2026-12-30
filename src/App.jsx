@@ -6,7 +6,8 @@ import { generateWorld } from './game/mapgen.js';
 import { normalizeHex14 } from './game/hex14.js';
 import { getScenario } from './game/scenarios.js';
 import { buildGrid } from './game/hex14.js';
-import { loadSave, loadSlot, deleteSlot, ROGUE, writeSave, writeHistory, hasSave, backupPending } from './storage.js';
+import { loadSave, loadSlot, deleteSlot, ROGUE, writeSave, writeHistory, hasSave, backupPending, loadBand, saveBand } from './storage.js';
+import { creditBand } from './game/hex14band.js';
 import { cloudSave } from './cloud.js';
 import { describe } from './components/SaveSlots.jsx';
 
@@ -68,6 +69,8 @@ function App() {
     clearTimeout(saveT.current);
     const now = () => { if (latest.current === data) { writeSave(data); latest.current = null; } };
     if (game.day === 0 || game.over) now(); else saveT.current = setTimeout(now, 1500);
+    // 내 장수단이 이 순에 쌓은 공적과 자란 능력은 바로 장수단에 적음 (긴 판을 끝내지 않고 나가도 남게)
+    if (game.band && game.day === 0 && !game.spectator) { const b = loadBand(); if (b?.men && creditBand(game, b)) saveBand(b); }
     writeHistory(game.appearHistory);
     // 클라우드 자동 저장은 턴이 바뀔 때만 (하루마다 쓰면 너무 잦음)
     const key = `${game.turn}:${game.over ? 1 : 0}`;

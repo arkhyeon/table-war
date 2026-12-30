@@ -82,8 +82,8 @@ export function settle(s) {
     meta.done = [...meta.done, id].slice(-60);
     save(META, meta);
   }
-  // 내 장수단: 자란 만큼 적고 상자를 꾸림 (판마다 한 번)
-  let band = null; if (!again && s.rogue?.band) { const b = loadBand(); if (b?.men?.length) { band = leaveBand(s, b, w ? 'win' : s.over.held ? 'held' : 'lost'); saveBand(b); } }
+  // 내 장수단: 마저 적고 상자를 꾸림 (판마다 한 번)
+  let band = null; if (!again && s.band && !s.spectator) { const b = loadBand(); if (b?.men?.length) { band = leaveBand(s, b, w ? 'win' : s.over.held ? 'held' : 'lost'); saveBand(b); } }
   const heroes = Object.values(s.generals).filter((g) => (g.nation === s.playerId || g.exOf === s.playerId) && g.merit > (g.meritAt || 0)).sort((a, b) => b.merit - (b.meritAt || 0) - a.merit + (a.meritAt || 0)).slice(0, 3).map((g) => g.id);
   return { ...sc, win: w, fame: [f0, f0 + gain], unlocks: UNLOCKS.filter((u) => u.fame > f0 && u.fame <= f0 + gain).map((u) => [u.icon, u.name, u.kind, u.desc]), news: news.map((a) => a.id), record, best: old?.score || 0, heroes, band };
 }
