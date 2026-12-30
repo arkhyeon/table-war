@@ -1,5 +1,5 @@
 import { document, window, createPortal } from '../gl/host.js';
-import { capturesFx, startFx, crisisFx, bossFx, itemFx, siteFx, cardFx, endFx } from './scenes.js';
+import { capturesFx, startFx, crisisFx, bossFx, itemFx, siteFx, cardFx, setFx, endFx } from './scenes.js';
 import { stage, off, jolting, heldBy, ghosts, blazes, meleeLive, resetMelee } from './melee.js';
 import DuelView, { duelMs } from './DuelView.jsx';
 import Roles, { usedBy, abilityTip } from './Roles.jsx';
@@ -31,7 +31,7 @@ import SettingsPanel from './SettingsPanel.jsx';
 import { T } from '../game/rules.js';
 import { lordOf, vassalChance, protectChance, surrenderChance, demandVassal, askProtection, urgeSurrender, surrWait, VASSAL_WAIT, WARY, fresh, declareIndependence, vassalInboxText } from '../game/hex14vassal.js';
 import { guardOk, guardsOf } from '../game/hex14guard.js';
-import { pactFull, pactMax, pactCost, ROLES, jobGen, volOf, foodIn, goldOf, popGold, harvestOf, foodUse, foodEat, feedCost, isHarvest, relOf, pactOf, PACT, acceptChance, gift, propose, renewPact, renewChance, RENEW_WINDOW, answerInbox, recruit, recruitChance, release, execute, powerOf, HARVEST_MONTH, trade, MARKET, isRuler, envoyOf, giftSizes, giftGain, bordering } from '../game/hex14gov.js';
+import { pactFull, pactMax, pactCost, ROLES, jobGen, volOf, foodIn, goldOf, popGold, harvestOf, foodUse, foodEat, cardGold, feedCost, isHarvest, relOf, pactOf, PACT, acceptChance, gift, propose, renewPact, renewChance, RENEW_WINDOW, answerInbox, recruit, recruitChance, release, execute, powerOf, HARVEST_MONTH, trade, MARKET, isRuler, envoyOf, giftSizes, giftGain, bordering } from '../game/hex14gov.js';
 import { tlabel, tdesc, TIER_NAME, T14, castleStats } from '../game/hex14traits.js';
 import { pixelToCell } from '../game/hex.js';
 import { getScenario } from '../game/scenarios.js';
@@ -1646,7 +1646,7 @@ ${what}
   const inc = useMemo(
     () =>
       game.castles.filter((c) => c.owner === pid).reduce((a, c) => a + castleIncome(game, grid, c), 0) -
-      Object.values(game.generals).filter((g) => g.nation === pid && g.status === 'active').length * 200 * (hasPolicy(game, pid, 'talent') ? 0.6 : 1) - policyKeep(game, pid) - feedCost(game, pid),
+      Object.values(game.generals).filter((g) => g.nation === pid && g.status === 'active').length * 200 * (hasPolicy(game, pid, 'talent') ? 0.6 : 1) - policyKeep(game, pid) - feedCost(game, pid) + cardGold(game, pid),
     [calmGame, grid, pid], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // 위급한가: 이대로면 열흘 남짓에 무너지거나, 노리는 적이 수비보다 확실히 많을 때 (예전엔 수비의 60%만 넘어도 빨갛게 떠서 늘 위급해 보였음)
@@ -2490,7 +2490,7 @@ ${what}
                 <li>🤝 의형제: 한 부대에서 오래 함께 싸운 장수들은 의형제가 됩니다(셋까지). 같은 부대면 공격·방어 +8%.</li>
                 <li>📜 사건: 떠돌이 의원, 유민, 옛 무덤 같은 일이 가끔 찾아옵니다. 그 순이 끝나기 전에 고르세요. 미뤄 두면 할 일 목록에 남고, 끝까지 고르지 않으면 그냥 지나갑니다. 얻은 효과가 얼마나 남았는지는 세력 창에 나와요.</li>
                 <li>🌍 세계 정복: 세계지도에서 성 하나를 골라 장수단과 함께 시작합니다. 몇 순 안에 끝내야 한다는 제한은 없어요. 적의 <b>도읍</b>(♛)을 빼앗으면 그 나라의 남은 성도 장수들과 함께 항복하니(큰 나라는 가까운 절반) 도읍부터 노리세요. 우리 도읍은 빼앗겨도 나라가 무너지지 않습니다.</li>
-                <li>🃏 난세 도전과 세계 정복의 카드는 풍·림·화·산 네 갈래입니다. 같은 갈래가 두 장, 넉 장 모이면 덤이 붙어요. 목표를 채운 뒤에는 위쪽 난세 줄을 눌러 마지막 결전을 앞당겨 부를 수 있습니다.</li>
+                <li>🃏 난세 도전과 세계 정복의 카드는 풍·림·화·산 네 갈래입니다. 같은 갈래가 두 장, 넉 장, 여섯 장 모일 때마다 덤이 붙어요. 목표를 채운 뒤에는 위쪽 난세 줄을 눌러 마지막 결전을 앞당겨 부를 수 있습니다.</li>
                 <li>🎲 난세의 장수단: 주사위로 만든 셋이 판을 넘어 함께 갑니다. 공적이 쌓이면 능력치가 오르고, 사로잡히면 몸값을 내고 데려오고, 크게 다치면 그 판에서는 빠졌다가 판이 끝난 뒤 5분 쉬고 돌아와요(판이 긴 세계 정복에서는 한 해, 36순만 쉬고 돌아옵니다). 판에서 얻은 장수는 그 판에서만 함께 싸우고, 판이 끝나면 상자에서 그 가운데 누군가가 장수단에 들어올 수 있습니다. 뛰어난 사람일수록 드물게 나와요.</li>
                 <li>✨ 기연: 난세의 땅에는 세계유산 여덟 곳이 숨어 있습니다. 부대가 닿으면 저마다 다른 힘을 얻어요. 세계 정복에서는 그 시대에 서 있던 것들이 지도 위 진짜 자리에 있습니다. 안개 속 금빛 「?」나 그림을 누르면 부대를 보낼 수 있습니다.</li>
                 <li>👑 군주가 사로잡히거나 크게 다치면 통솔+정치가 가장 높은 장수가 잇고 사기가 꺾입니다. 이을 사람이 없으면 나라가 무너집니다.</li>
@@ -2502,7 +2502,7 @@ ${what}
                 <li>👑 외교: 훨씬 약한 나라에 <b>속국 요구</b>(서로 안 싸우고 순마다 금 수입 15% 조공, 우리 전쟁을 도움. 새 속국을 얻으면 여섯 순 동안은 이웃들이 경계해 다음 요구가 잘 안 통함), 아주 약한 나라나 1년 넘은 속국에는 <b>항복 권유</b>(통째로 흡수). 반대로 우리가 약하면 강한 나라의 <b>속국이 되어</b> 살아남을 수 있고, 나중에 독립 선언도 가능.</li>
                 <li>👥 성에 머무는 장수 가운데 정치 높은 사람이 농업·상업을, 통솔 높은 사람이 징병을 저절로 맡아 일하고 공적을 쌓습니다. 장수 카드의 ➡️로 다른 성에 보낼 수 있어요.</li>
                 <li>🗡️ 넓은 변방 도시는 수비가 얇으면 도적이 땅을 휩쓸고, 조선소 없는 항구는 해적에게 털립니다.</li>
-                <li>🔥 도시 15개 넘게 커진 나라는 도읍에서 먼, 장수 없고 수비 얇은 변방 도시가 가끔 반란으로 떨어져 나가거나 이웃에 귀순합니다(장수가 있거나 수비 2만 넘으면 안전).</li>
+                <li>🔥 나라가 온 도시의 5분의 1 가까이로 커지면, 도읍에서 먼 장수 없는 성이 가끔 흔들립니다. 세금을 덜어 주거나 군사를 보낼지 먼저 물어보고, 장수가 있거나 병사 2만이 넘는 성은 안 흔들려요. 난세 도전에는 없습니다.</li>
                 <li>🕊️ 외교: 정치가 가장 높은 장수가 사신이 되어 제안 성공률(최대 +20%)과 친선 효과를 높입니다. 친선은 1만에 우호 +10, 3만에 +30 (나라 크기와 상관없음).</li>
                 <li>🧠 컴퓨터 나라는 확장·속공·내실·편승·반패권·수성·사방 방어 중 형편에 맞는 전략을 고릅니다(외교 탭에서 확인).</li>
                 <li>⚖️ 밸런스 기준: 병사 1명 = 금 10 = 공격력 1(병사 1명이 내는 힘) = 병량 1.5. 정책·시설·특성은 모두 이 환율로 「한 순에 금 몇 어치」인지 따져 맞춥니다.</li>
@@ -2865,7 +2865,7 @@ ${what}
           {tourOn && <HexTour steps={tourSteps} paused={!playing && !game.over && !!(game.inbox?.length || game.eventsQ?.length || (report && reportOpen))} onClose={() => { setTourOn(false); setSel(null); setTab('home'); if (game.tutorial) { setGame((g) => ({ ...g, tutorial: false })); toast('튜토리얼 끝! 이 판은 연습용이라 자동 저장되지 않아요. 🚪 나가서 원하는 나라로 새로 시작하세요.'); } }} />}
           {game.over && game.result && <Result game={game} onExit={onExit} onContinue={() => act((s) => { s.keepPlaying = { ...s.over, turn: s.turn }; s.over = null; s.famed = true; s.result = null; return { ok: true, msg: '계속 진행합니다 — 남은 나라를 모두 꺾으면 완전한 통일!' }; })} />}
           {game.affair && !game.over && affairOpen && !playing && !duel && !game.duelAsk && !tourOn && !game.eventsQ?.length && !game.inbox?.length && <AffairCard key={game.affair.turn} game={game} onPick={(i) => act((s) => answerAffair(s, i, grid))} onClose={() => setAffairOpen(false)} />}
-          {game.rogue && !game.over && cardOpen && !playing && !duel && !game.duelAsk && !game.eventsQ?.length && !game.inbox?.length && <CardPick key={`${game.turn}.${game.rogue.offers.length}`} game={game} onFx={cardFx} onPick={(i) => act((s) => pickCard(s, i, grid))} onReroll={() => act((s) => rerollCard(s))} onClose={() => setCardOpen(false)} />}
+          {game.rogue && !game.over && cardOpen && !playing && !duel && !game.duelAsk && !game.eventsQ?.length && !game.inbox?.length && <CardPick key={`${game.turn}.${game.rogue.offers.length}`} game={game} grid={grid} onFx={cardFx} onSet={setFx} onPick={(i) => act((s) => pickCard(s, i, grid))} onReroll={() => act((s) => rerollCard(s))} onClose={() => setCardOpen(false)} />}
         </div>
         {!booted && <div className="boot-loading"><div className="spinner" /><b>지도를 그리는 중…</b><small className="muted">바다·지형·영토를 그리고 있어요 (큰 지도는 몇 초 걸려요)</small></div>}
         <div ref={panelRef} className={'h14-panel' + (sheet ? ' open' : '') + (sel ? ' has-sel' : '')} style={{ '--sheet-h': `${sheetH}vh` }}>

@@ -1,6 +1,6 @@
 // 싸우기 전에 어림하기: 성을 치면 어떻게 될지(승산·며칠·잃을 병사), 포위된 성이 며칠 버틸지, 들판 싸움이 어떨지.
 // 실제 싸움(hex14.js stepDay)과 같은 식을 운(±10%·일기토) 없이, 전법과 계략은 하루 평균으로 쳐서 하루씩 돌려 봄. 판은 바꾸지 않음
-import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, siegeCost, dragOf, DEF14, ARROW } from './hex14.js';
+import { unitStats, gensOf, fogOn, troopsHidden, sightOf, enemy, commandCap, findPath, cardHit, mazeOn, MAZE, siegeCost, dragOf, DEF14, ARROW } from './hex14.js';
 import { weatherAt, groundAt, fireMult, tacMean, tacRate, seeRate, plotPow, ace, lineUp, PLOT, DIG } from './hex14extra.js';
 import { isOutlaw } from './hex14outlaw.js';
 import { pathDays } from './hex14reach.js';
@@ -36,8 +36,8 @@ export function siegeSim(s, grid, us, c, K, max = 45) {
   // 성을 지키는 장수의 능력: 통솔 = 수비병 · 무력 = 화살 · 지력 = 계략 막기와 야습 (못 본 성은 장수가 없다고 침)
   const cg = K.sure ? castleGens(s, c) : [], cs = castleStats(cg), sage = ace(cg, 'intel'), guardT = (1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0) + stand(s, c)) * cs.def, iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall'), under = rm(s, c.owner, 'under');
   const every = (p) => (p > 0 ? 1 / (2 + 1 / Math.min(1, p)) : 0), f0 = fireMult(s, grid, c.tile); // 하루 평균 몇 번 (한 번 쓰면 사흘을 쉼)
-  const wet = weatherAt(s, grid, c.tile) === 'rain', L = us.map((u) => { const gs = gensOf(s, u.gens), st = unitStats(s, u), g = ace(gs, 'intel'), veil = rm(s, u.nation, 'veil'), hot = rm(s, u.nation, 'fire'), see = veil || !sage ? 0 : seeRate(sage.intel, g?.intel || 0), p = tacRate(g?.intel || 0) * (1 + rm(s, u.nation, 'tac')), pow = plotPow(st.wit, cs.wit);
-    return { n: u.troops, a: (st.atk / 100) * afloat(s, grid, u), w: (st.ram / 100) * afloat(s, grid, u) * (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: (1 - t14(gs, '노련')) * cs.atk * (110 / st.def), from: u.from || 0,
+  const wet = weatherAt(s, grid, c.tile) === 'rain', lost = mazeOn(s, us[0], c.tile) ? MAZE : 1, L = us.map((u) => { const gs = gensOf(s, u.gens), st = unitStats(s, u), g = ace(gs, 'intel'), veil = rm(s, u.nation, 'veil'), hot = rm(s, u.nation, 'fire'), see = veil || !sage ? 0 : seeRate(sage.intel, g?.intel || 0), p = tacRate(g?.intel || 0) * (1 + rm(s, u.nation, 'tac')), pow = plotPow(st.wit, cs.wit);
+    return { n: u.troops, a: (st.atk / 100) * afloat(s, grid, u) * lost, w: (st.ram / 100) * afloat(s, grid, u) * lost * (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: (1 - t14(gs, '노련')) * cs.atk * (110 / st.def), from: u.from || 0,
       dig: every(p) * (1 - see) * DIG * pow * c.maxDur, burn: every(p * (hot ? 1.5 : 1)) * (1 - see) * PLOT * 1.6 * pow * (hot ? Math.max(1, f0) * (1 + hot) : f0), raid: sage ? every(tacRate(sage.intel) * (1 + rm(s, c.owner, 'tac'))) * (1 - seeRate(g?.intel || 0, sage.intel)) * PLOT * 1.6 * plotPow(cs.wit, st.wit) : 0 }; });
   const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
   while (day < max && T0 > 0) {
@@ -98,7 +98,7 @@ export function holdDays(s, grid, c, foes) {
 export function fieldOdds(s, grid, u, t, pals = []) {
   const one = (x, y) => {
     const a = unitStats(s, x), d = unitStats(s, y), g = gensOf(s, x.gens), yg = gensOf(s, y.gens), tr = grid.terrain[y.tile];
-    const tb = (big) => (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(g, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(g, '산악') : 0) + (big ? t14(g, '추격') : t14(g, '돌격') + rm(s, x.nation, 'under')) + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, y.tile).snow >= 0.5 ? t14(g, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(g, '화공') : 0) + (weatherAt(s, grid, y.tile) !== 'clear' ? t14(g, '천기') : 0) + cardHit(s, grid, x, y)) * (mazeOn(s, x, x.tile) ? 0.8 : 1) / (1 - t14(g, '위압')) / (1 + t14(yg, '매복'));
+    const tb = (big) => (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(g, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(g, '산악') : 0) + (big ? t14(g, '추격') : t14(g, '돌격') + rm(s, x.nation, 'under')) + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, y.tile).snow >= 0.5 ? t14(g, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(g, '화공') : 0) + (weatherAt(s, grid, y.tile) !== 'clear' ? t14(g, '천기') : 0) + cardHit(s, grid, x, y)) * (mazeOn(s, x, x.tile) ? MAZE : 1) / (1 - t14(g, '위압')) / (1 + t14(yg, '매복'));
     return { k: ((x.siege ? 1 - 0.2 * dragOf(s, x) : 1) * 0.03 * (a.atk / d.def) * afloat(s, grid, x) * (x.atkB || 1) * (y.siege ? 1 + 0.35 * dragOf(s, y) : 1)) / (DEF14[tr] || 1) / afloat(s, grid, y), tb, tac: tacMean(s, grid, x, y, a, d), back: 0.012 * (d.atk / a.def) * (1 - t14(g, '노련')) / (1 + t14(g, '매복')), calm: 1 - t14(yg, '고무') };
   };
   const U = [u, ...pals].map((x) => ({ u: x, A: one(x, t), B: one(t, x), n: x.troops, m: x.morale, from: x.from || 0 })), start = U.reduce((q, x) => q + x.n, 0); let b = t.troops, mb = t.outlaw ? 100 : t.morale, day = 0;

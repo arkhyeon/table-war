@@ -5,7 +5,7 @@
 //   s.debts  = [{ turn, gold, name }] — 나중에 들어오거나 나갈 돈
 import { log } from './hex14.js';
 import { pactOf, pactFull, makePact, bordering, relOf, addRel, isRuler } from './hex14gov.js';
-import { monthOf } from './hex14extra.js';
+import { monthOf, shaky, held, breakAway } from './hex14extra.js';
 import { makeRng } from './rng.js';
 import { fmtTroops, fmtGold } from './format.js';
 import { ITEMS, freshItem, giveItem, itemName, itemText } from './hex14items.js';
@@ -29,8 +29,10 @@ const cheer = (s, v) => { for (const u of s.units) if (u.nation === s.playerId) 
 const nice = (s, grid, v) => { for (const n of near(s, grid)) addRel(s, s.playerId, n.id, v); };
 export function boon(s, k, v, turns, name) { (s.boons ||= []).push({ k, v, till: s.turn + turns, name }); sum(s); }
 const sum = (s) => { s.bm = {}; for (const b of s.boons || []) s.bm[b.k] = (s.bm[b.k] || 0) + b.v; };
-export const BOON = { atk: (v) => `주는 피해 +${Math.round(v * 100)}%`, def: (v) => `부대 방어 +${Math.round(v * 100)}%`, speed: (v) => `이동 속도 +${Math.round(v * 100)}%`, gold: (v) => `금 수입 +${Math.round(v * 100)}%`, heal: (v) => `싸워 잃은 병사의 ${Math.round(v * 100)}%가 돌아옴`, tac: (v) => `전법이 ${(1 + v).toFixed(1)}배 자주 나옴`, morale: (v) => `출진 사기 +${v}` };
+export const BOON = { atk: (v) => `주는 피해 +${Math.round(v * 100)}%`, def: (v) => `부대 방어 +${Math.round(v * 100)}%`, speed: (v) => `이동 속도 +${Math.round(v * 100)}%`, gold: (v) => `금 수입 +${Math.round(v * 100)}%`, heal: (v) => `싸워 잃은 병사의 ${Math.round(v * 100)}%가 돌아옴`, tac: (v) => `전법이 ${(1 + v).toFixed(1)}배 자주 나옴`, morale: (v) => `출진 사기 +${v}`, calm: () => '어느 성도 흔들리지 않음' };
 
+const seat = (s) => s.castles.find((c) => c.owner === s.playerId && c.capital) || mine(s)[0];
+const guard = (s, x) => (seat(s).id === x.c ? 0 : h1(Math.min(8000, seat(s).troops * 0.4)));
 const king = (s, n) => Object.values(s.generals).filter((g) => g.nation === n && g.status === 'active').sort((a, b) => (b.ruler ? 1 : 0) - (a.ruler ? 1 : 0))[0]?.id;
 // who: 창에 얼굴을 보일 장수들. 보기: { t 이름, cost(x) → {gold, food}, gain(s,x) → 얻는 것, luck 결과를 창으로 보여 줌, run(s,x,rng,grid) → 결과 글 }
 export const AFFAIRS = {
@@ -185,6 +187,15 @@ export const AFFAIRS = {
       { t: '약재를 산다', cost: (x) => ({ gold: x.W * 0.7 }), gain: () => '모든 부대가 줄어든 병력의 40%를 바로 되찾음', run: (s) => { let v = 0; for (const u of s.units) if (u.nation === s.playerId && u.max > u.troops) { const q = Math.round((u.max - u.troops) * 0.4); u.troops += q; v += q; } return v ? `다친 병사 ${fmtTroops(v)}이 일어났습니다.` : '다친 병사가 없어 약재를 쌓아 두었습니다.'; } },
       { t: '그냥 보낸다' },
     ] },
+  // 너무 커진 나라의 장수 없는 변방이 흔들림 (affairTurn이 때를 보아 부름 — 아무 때나 뽑히지 않음)
+  unrest: { icon: '🔥', name: '흔들리는 변방',
+    when: () => null,
+    text: (s, x) => `나라가 커지면서 손길이 닿지 않던 ${s.castles[x.c].name}에 흉흉한 소문이 돕니다. 지키는 장수도 없어, 이대로 두면 등을 돌릴 것입니다.`,
+    opts: [
+      { t: '세금을 덜어 준다', cost: (x) => ({ gold: x.W * 0.8 }), gain: () => '12순 동안 어느 성도 흔들리지 않음', run: (s, x) => { boon(s, 'calm', 1, 12, '덜어 준 세금'); return `${s.castles[x.c].name}의 장터에 다시 웃음이 돕니다.`; } },
+      { t: '도읍의 군사를 보낸다', gain: (s, x) => `도읍 병사 ${fmtTroops(guard(s, x))}이 ${s.castles[x.c].name}(으)로 감 · 5순 동안 잠잠함`, run: (s, x) => { const v = guard(s, x); seat(s).troops -= v; s.castles[x.c].troops += v; boon(s, 'calm', 1, 5, '변방에 간 군사'); return `병사 ${fmtTroops(v)}이 ${s.castles[x.c].name}에 닿자 소문이 가라앉았습니다.`; } },
+      { t: '내버려 둔다', gain: (s, x) => `${s.castles[x.c].name}이(가) 떨어져 나감 (그 전에 장수를 보내면 가라앉음)`, bad: true, tell: true, run: (s, x, rng, grid) => { const c = s.castles[x.c]; return c.owner !== s.playerId ? '' : held(s, c) ? `지키는 이가 생기자 ${c.name}의 소문이 가라앉았습니다.` : breakAway(s, grid, me(s), c, rng); } },
+    ] },
   // 천하에서 가장 센 나라를 함께 치자고 이웃들이 찾아옴 (hex14boss.js가 때를 보아 부름 — 아무 때나 뽑히지 않음)
   boss: { icon: '⚔️', name: '천하의 갈림길', who: (s, x) => [x.boss, ...x.allies.slice(0, 2)].map((n) => king(s, n)),
     when: () => null,
@@ -209,14 +220,16 @@ export function answerAffair(s, i, grid, auto = false) {
   const msg = fixJosa(o.run?.(s, f.x, makeRng(`affair!:${s.seed}:${f.turn}:${i}`), grid) || '');
   s.affair = null; s.affairAt = s.turn;
   log(s, `${A.icon} ${A.name}: ${auto ? '답을 미루는 사이 ' : ''}「${name}」${msg ? ` — ${msg}` : ''}`, 'info', [s.playerId]);
-  if (o.luck && msg && !auto) (s.eventsQ ||= []).push({ title: `${A.icon} ${name}`, text: msg, nations: [s.playerId] });
-  return { ok: true, msg: o.luck ? '' : msg };
+  if (msg && (o.tell || (o.luck && !auto))) (s.eventsQ ||= []).push({ title: `${A.icon} ${o.tell ? A.name : name}`, text: msg, nations: [s.playerId] });
+  return { ok: true, msg: o.luck || o.tell ? '' : msg };
 }
 
+// 나라 크기에 맞춘 값의 크기
+const scale = (s) => { const n = mine(s).length; return { W: Math.round(3 + 1.6 * Math.min(20, n) + 0.8 * Math.max(0, n - 20)) * 1000, few: Math.max(1, Math.min(8, Math.round(n / 5))) }; };
 // 새 사건 하나 (없으면 null). 요즘 본 것은 빼고 고름
 export function rollAffair(s, grid, rng, only = null) {
-  const n = mine(s).length; if (!n) return null;
-  const W = Math.round(3 + 1.6 * Math.min(20, n) + 0.8 * Math.max(0, n - 20)) * 1000, base = { W, few: Math.max(1, Math.min(8, Math.round(n / 5))) };
+  if (!mine(s).length) return null;
+  const base = scale(s);
   const L = only ? [only] : pick(rng, Object.keys(AFFAIRS).filter((id) => !(s.afSeen || []).includes(id)), 99);
   for (const id of L) { const x = AFFAIRS[id].when(s, rng, grid, base); if (x) return { id, turn: s.turn, x: { ...base, ...x } }; }
   return null;
@@ -231,10 +244,13 @@ export function affairTurn(s, grid) {
   if (s.debts) s.debts = s.debts.filter((q) => q.turn > s.turn);
   if (s.affair && s.affair.turn < s.turn) answerAffair(s, AFFAIRS[s.affair.id].opts.length - 1, grid, true);
   if (s.affair) return; // 이번 순에 온 천하의 갈림길
-  const rng = makeRng(`affair:${s.seed}:${s.turn}`);
-  if (s.turn < 3 || s.turn - (s.affairAt || 0) < GAP || rng() > RATE) return;
   if ((s.eventsQ || []).some((e) => e.big)) return; // 천하 결전을 알리는 순에는 쉼
   if (s.rogue && (s.rogue.offers.length || (nextCrisis(s)?.in ?? 9) <= 1)) return; // 카드·고비와 겹치지 않게
+  // 너무 커진 나라의 변방: 난세는 성 수가 곧 승패라 안 일어남
+  const c = (s.rogue && !s.rogue.world) || s.bm?.calm || s.turn - (s.affairAt || 0) < 2 ? null : shaky(s, grid, me(s), makeRng(`unrest:${s.seed}:${s.turn}`));
+  if (c) { s.affair = { id: 'unrest', turn: s.turn, x: { ...scale(s), c: c.id } }; s.affairAt = s.turn; return; }
+  const rng = makeRng(`affair:${s.seed}:${s.turn}`);
+  if (s.turn < 3 || s.turn - (s.affairAt || 0) < GAP || rng() > RATE) return;
   const f = rollAffair(s, grid, rng); if (!f) return;
   s.affair = f; s.affairAt = s.turn; s.afSeen = [...(s.afSeen || []), f.id].slice(-KEEP);
 }

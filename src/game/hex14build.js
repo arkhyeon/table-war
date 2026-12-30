@@ -92,6 +92,9 @@ export function razeOne(s, cid, k) {
   const back = Math.round(BUILDINGS[k].cost * 0.3); s.nations[c.owner].gold += back;
   return { ok: true, msg: `${c.name}의 ${BUILDINGS[k].name}을(를) 한 단계 헐었습니다 (금 ${fmtGold(back)} 돌려받음).` };
 }
+const raise = (c, k) => { c.bld = { ...(c.bld || {}), [k]: lv(c, k) + 1 }; if (k === 'wall') { const add = wallAdd(c); c.maxDur += add; c.dur += add; } };
+// 카드 「장인 길드」: 도시마다 지금 가장 이로운 시설이 바로 한 단계 섬 (자리가 다 찬 도시와 관문은 빼고)
+export const raiseAll = (s, grid, nid) => { const L = buildPlan(s, grid, nid).filter((p) => p.c.kind !== 'pass'); for (const p of L) raise(p.c, p.k); return L; };
 const wallAdd = (c) => Math.round((c.kind === 'pass' ? 6000 : 3000) * 0.4 * (c.perk === 'wall' ? 1.5 : 1));
 
 // 한 턴마다: 공사 진행 (옛 저장의 새 도시가 완공되면 관할 다시 나눔)
@@ -114,9 +117,8 @@ export function buildTurn(s, grid, redistrict) {
     c.build.left -= 1;
     if (c.build.left > 0) continue;
     const k = c.build.type;
-    c.bld = { ...(c.bld || {}), [k]: lv(c, k) + 1 };
     c.build = null;
-    if (k === 'wall') { const add = wallAdd(c); c.maxDur += add; c.dur += add; }
+    raise(c, k);
     log(s, `${BUILDINGS[k].icon} ${c.name}의 ${BUILDINGS[k].name}이(가) 완공되었습니다 (${lv(c, k)}단계${topOf(c, k) ? ` · ${BUILDINGS[k].top.split(' — ')[0]}` : ''}).`, 'info', [c.owner]);
   }
   if (regrid) redistrict(s, grid);

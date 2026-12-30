@@ -20,7 +20,7 @@ export function cueOf(a, b, pid, msg = '') {
   if ((b.pacts || []).length > (a.pacts || []).length) return 'pact';
   if ((b.inbox || []).length < (a.inbox || []).length || (b.pacts || []).length < (a.pacts || []).length) return 'stamp';
   if ((nb.policies || []).length !== (na.policies || []).length) return 'stamp';
-  if (a.rogue && JSON.stringify(a.rogue.cards) !== JSON.stringify(b.rogue?.cards)) return 'card';
+  if (a.rogue && JSON.stringify(a.rogue.cards) !== JSON.stringify(b.rogue?.cards)) return b.rogue?.set?.[1] >= 6 ? 'boss' : 'card'; // 같은 갈래 여섯 장은 크게 울림
   if (a.rogue && (b.rogue?.reroll || 0) < (a.rogue.reroll || 0)) return 'flip';
   if ((b.convoys || []).length > (a.convoys || []).length) return 'march';
   for (const id in b.generals) { const x = a.generals[id], y = b.generals[id]; if (!x || (x.status === y.status && x.nation === y.nation)) continue; return y.nation === pid && y.status === 'active' ? 'join' : y.status === 'gone' ? 'exec' : 'free'; }

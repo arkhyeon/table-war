@@ -42,7 +42,7 @@ export function normalizeHex14(s, grid = null) {
   if (grid && s.district && s.castles && !s.trimD) { s.district = Int16Array.from(trimDistricts(grid, s.district, s.castles)); s.trimD = 1; } // 예전 저장: 길쭉이 뻗은 관할을 한 번 다듬음
   if (s.seen && !(s.seen instanceof Uint8Array)) s.seen = Uint8Array.from(s.seen);
   fixRogue(s); fixBand(s);
-  if (s.inbox) s.inbox = s.inbox.filter((x) => x.type !== 'ransom'); // 몸값 사신은 없어짐 (인재 창에서 냄)
+  if (s.inbox) { s.inbox = s.inbox.filter((x) => x.type !== 'ransom'); dropEnvoys(s); } // 몸값 사신은 없어짐 (인재 창에서 냄)
   // 야전 시설은 없어짐: 지어 둔 것과 그리로 가던 명령을 지움
   delete s.forts; delete s.nextFort;
   for (const n of s.nations || []) delete n.draftPlan;
@@ -912,8 +912,9 @@ export const moveCost = (grid, from, to, s, u) => {
 // 길을 고를 때의 값 (카드 「축지법」이면 어디든 평지 값)
 export const wayCost = (s, nation, grid, from, to) => (s.rogue && nation === s.playerId && s.rogue.m?.glide ? 1 : moveCost(grid, from, to));
 // 카드 덕에 이 상대에게 더 주는 피해 (더하는 값): 추격령·매복·천문
-export const cardHit = (s, grid, u, t) => { const m = s.rogue && u.nation === s.playerId ? s.rogue.m : null; if (!m) return 0; const tr = grid.terrain[t.tile]; return (m.chase && (t.routed || t.morale < 60) ? m.chase : 0) + (m.wood && (s.owner[t.tile] === u.nation || tr === T.FOREST || tr === T.HILLS || tr === T.MOUNTAIN) ? m.wood : 0) + (m.sky && (weatherAt(s, grid, t.tile) === 'rain' || weatherAt(s, grid, t.tile) === 'snow') ? m.sky : 0); };
+export const cardHit = (s, grid, u, t) => { const m = s.rogue && u.nation === s.playerId ? s.rogue.m : null; if (!m) return 0; const tr = grid.terrain[t.tile]; return (m.field || 0) + (m.chase && (t.routed || t.morale < 60) ? m.chase : 0) + (m.wood && (s.owner[t.tile] === u.nation || tr === T.FOREST || tr === T.HILLS || tr === T.MOUNTAIN) ? m.wood : 0) + (m.sky && (weatherAt(s, grid, t.tile) === 'rain' || weatherAt(s, grid, t.tile) === 'snow') ? m.sky : 0); };
 // 카드 「팔진도」: 우리 도시 땅에 들어온 적은 헤매며 약해짐
+export const MAZE = 0.75; // 헤매는 적이 주는 피해
 export const mazeOn = (s, u, tile) => !!(s.rogue?.m?.maze && !s.spectator && u.nation !== s.playerId && s.castles[s.district?.[tile]]?.owner === s.playerId && enemy(s, u.nation, s.playerId));
 // 땅, 얕은 바다(뭍에서 3칸)는 누구나 · 깊은 바다는 항구에서 나온 부대만
 const canGo = (grid, t, navy) => grid.passable(t) || grid.water[t] || (navy && grid.sea[t]);
@@ -1339,7 +1340,7 @@ export function stepDay(s, grid) {
     const tg = gensOf(s, tgt.gens);
     const tb = (1 + (tr === T.PLAINS || tr === T.DESERT || tr === T.TUNDRA ? t14(ug, '기마') : 0) + (tr === T.MOUNTAIN || tr === T.HILLS ? t14(ug, '산악') : 0)
       + (u.troops < tgt.troops ? t14(ug, '돌격') + rm(s, u.nation, 'under') : u.troops > tgt.troops ? t14(ug, '추격') : 0) /* 돌격: 열세일 때 · 추격: 우세할 때 몰아붙임 */ + (tr === T.DESERT || tr === T.TUNDRA || groundAt(s, grid, tgt.tile).snow >= 0.5 ? t14(ug, '풍토') : 0) + (tr === T.FOREST || tr === T.HILLS ? t14(ug, '화공') : 0)
-      + (grid.river[tgt.tile] ? t14(ug, '도하') / 2 : 0) + (weatherAt(s, grid, tgt.tile) !== 'clear' ? t14(ug, '천기') : 0) + cardHit(s, grid, u, tgt)) * (mazeOn(s, u, u.tile) ? 0.8 : 1) / (1 - t14(ug, '위압')) / (1 + t14(tg, '매복'));
+      + (grid.river[tgt.tile] ? t14(ug, '도하') / 2 : 0) + (weatherAt(s, grid, tgt.tile) !== 'clear' ? t14(ug, '천기') : 0) + cardHit(s, grid, u, tgt)) * (mazeOn(s, u, u.tile) ? MAZE : 1) / (1 - t14(ug, '위압')) / (1 + t14(tg, '매복'));
     let dmg = tb * (u.siege ? 1 - 0.2 * dragOf(s, u) : 1) * u.troops * 0.03 * (a.atk / d.def) * (0.6 + u.morale / 250) / (DEF14[grid.terrain[tgt.tile]] || 1) * rng.range(0.9, 1.1) * sea(u) / sea(tgt) * (u.atkB || 1);
     // 일기토
     maybeDuel(s, u, tgt, rng);
@@ -1413,7 +1414,7 @@ export function stepDay(s, grid) {
     const walled = c.dur > 0;
     // 물 위에서 치면 약함 (수군 장수·조선소·수군 육성이 있으면 괜찮음)
     const sea = grid.sea[u.tile] ? (has14(s, u, '수군') ? 1 + t14(gensOf(s, u.gens), '수군') + 0.15 * Math.max(0, (+u.ships || 1) - 1) : u.ships || hasPolicy(s, u.nation, 'navy') ? 1 + 0.15 * Math.max(0, (+u.ships || 1) - 1) : 0.75) : 1;
-    const hard = sea * (mazeOn(s, u, u.tile) ? 0.8 : 1); a.atk *= hard; a.ram *= hard;
+    const hard = sea * (mazeOn(s, u, u.tile) ? MAZE : 1); a.atk *= hard; a.ram *= hard;
     // 공성병기: 성벽을 5배로 깎음 (평원 싸움에선 짐이라 −10%)
     const ug = gensOf(s, u.gens);
     // 성을 지키는 장수의 특성: 수성·궁술 방어↑, 철벽 피해↓, 축성 성벽↑ / 공격 쪽 공성은 성벽을 더 깎음
@@ -1520,6 +1521,7 @@ export function stepDay(s, grid) {
   }
   s.units = s.units.filter((u) => !u.dead);
   if (s.duelAsk && !duelCase(s)) s.duelAsk = null; // 일기토를 청해 온 날 그 부대가 무너졌으면 묻지 않음
+  dropEnvoys(s);
   for (const u of s.units) delete u.moot;
   cardDay(s, grid); itemsDay(s);
   advanceQueues(s, grid);
@@ -1728,6 +1730,9 @@ export function checkRulers(s) {
   }
 }
 
+// 사신을 보내 놓고 그 순에 망한 나라의 사신은 돌려보냄 (병력도 성도 없는 나라가 속국이 되겠다고 청했음)
+function dropEnvoys(s) { if (s.inbox?.length) s.inbox = s.inbox.filter((x) => s.nations[x.from]?.alive); }
+
 function checkFall(s, grid, nid) {
   if (nid === null || nid === -1 || nid === undefined) return;
   const n = s.nations[nid];
@@ -1795,6 +1800,7 @@ export function endTurn14(s, grid) {
   affairTurn(s, grid);
   recordTurn(s);
   if (!s.spectator) checkFall(s, grid, s.playerId); // 성이 하나도 없으면 여기서라도 끝냄 (0성으로 계속 이어지지 않게)
+  dropEnvoys(s);
   const alive = s.nations.filter((n) => n.alive && !n.horde);
   const cities = s.castles.filter((c) => c.kind !== 'pass');
   // 속국의 도시는 종주국 몫으로 셈 (속국만 남으면 천하통일)

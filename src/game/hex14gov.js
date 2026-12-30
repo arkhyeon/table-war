@@ -414,6 +414,8 @@ const traitGold = (s, c) => { const g = castleGens(s, c); return 1 + t14(g, '정
 const traitDraft = (s, c) => { const g = castleGens(s, c); return t14(g, '모병') + Math.round(t14(g, '인덕') * 300); }; // 인덕: 사람이 모여듦 (등급마다 +15·30·51명/순)
 // 인구와 금: 처음 인구 그대로면 100%, 징병으로 인구가 바닥나면 절반 (사이는 비례) — 처음보다 늘면 그대로 100%
 export const popGold = (c) => { const ref = c.pop0 || (c.popMax ? c.popMax / 1.2 : c.pop) || 1; return 0.5 + 0.5 * Math.max(0, Math.min(1, (c.pop || 0) / ref)); };
+// 카드로 순마다 들고 나는 금: 「천하의 유세객」(약조한 나라마다) − 「용병단」 삯
+export const cardGold = (s, nid) => rm(s, nid, 'gift') * (s.pacts || []).filter((p) => p.until > s.turn && (p.a === nid || p.b === nid)).length - rm(s, nid, 'pay');
 export const goldOf = (s, c) => (c.kind === 'pass' || c.owner === null ? 0 : Math.round((1 + rm(s, c.owner, 'gold')) * traitGold(s, c) * (1200 + c.trade * 5 * (0.4 + 0.6 * landShare(s, c))) * (hasPolicy(s, c.owner, 'commerce') ? 1.2 : 1) * (1 + 0.2 * bl(c, 'market')) * popGold(c) * (1 + (jobGen(s, c, 'trade')?.pol || 0) * 0.005) * (c.founding ? 0.3 : 1) + marketGold(c))); // 상업 담당: 맡고 있는 동안 금 +정치×0.5%
 export const harvestOf = (s, c) => (c.kind === 'pass' || c.owner === null ? 0 : Math.round((1 + (jobGen(s, c, 'farm') ? t14([jobGen(s, c, 'farm')], '농정') + jobGen(s, c, 'farm').pol * 0.005 : 0)) * c.farm * 48 * (0.4 + 0.6 * landShare(s, c)) * (hasPolicy(s, c.owner, 'farming') ? 1.5 : 1) * (1 + 0.5 * bl(c, 'farmland')) * sprawlOf(s, c.owner) * (c.founding ? 0.3 : 1)));
 export const foodUse = (s, nid) => Math.round(powerOf(s, nid) * FOOD_PER * (hasPolicy(s, nid, 'farming') ? 0.5 : 1) * (1 + rm(s, nid, 'eat')));
@@ -455,7 +457,7 @@ export function govTurn(s, grid) {
     // 난이도: 컴퓨터 나라의 금·병량 수입 보정 (쉬움 −15%, 어려움 +20%)
     if ((n.id !== s.playerId || s.spectator) && !n.outlaw) { const tx = DIFFICULTY[s.opts?.difficulty]?.tax || 0; gold *= 1 + tx; food *= 1 + tx; }
     else if (!n.outlaw) { const me = DIFFICULTY[s.opts?.difficulty]?.me; if (me) { gold = gold * (1 + me.tax) + me.aid; food = food * (1 + me.tax) + me.aid; } } // 쉬움: 플레이어를 직접 도움
-    n.gold = Math.round(n.gold + gold - gens * SALARY * (hasPolicy(s, n.id, 'talent') ? 0.6 : 1) - policyKeep(s, n.id) - rm(s, n.id, 'pay'));
+    n.gold = Math.round(n.gold + gold - gens * SALARY * (hasPolicy(s, n.id, 'talent') ? 0.6 : 1) - policyKeep(s, n.id) + cardGold(s, n.id));
     n.food = Math.round(n.food + food - foodUse(s, n.id));
     if (harvest && n.id === s.playerId) log(s, `🌾 가을 수확! 병량 +${fmtTroops(food)}`, 'info', [n.id]);
     if (n.gold < 0) n.gold = 0;

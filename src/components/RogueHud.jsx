@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { document, window, createPortal } from '../gl/host.js';
 import { fogOn, sightOf } from '../game/hex14.js';
 import { fmtTroops } from '../game/format.js';
 import { finalState } from '../game/hex14final.js';
 import { CARDS, TRIALS, CRISES, ORIGINS, SCHOOLS, RARE, RUN, LAST_LEN, uniNeed, CARD_EVERY, cityN, nextCrisis, schoolN, runEnd, earlyOk, earlyBonus } from '../game/hex14rogue.js';
+import { cardHint } from '../game/cardHint.js';
 import { UNLOCKS } from '../game/achievements.js';
 import { SITES, siteKnown } from '../game/hex14sites.js';
 
 // 카드 갈래(풍·림·화·산)마다 다른 빛깔 (그림 자리 바탕)
 export const CardIcon = ({ c, bg }) => <span className={'cd-ic' + (c.rare > 1 && !bg ? ` r${c.rare}` : '')} style={{ background: bg || SCHOOLS[c.sch]?.color || '#7d6036' }}>{c.icon}</span>;
 export const CardKind = ({ c }) => <small className="cd-k">{SCHOOLS[c.sch]?.name}{c.rare > 1 && <u className={`r${c.rare}`}>{RARE[c.rare]}</u>}</small>;
-// 갈래마다 몇 장 모았는지: 두 장·넉 장에 덤
-export const SchoolBar = ({ r }) => <div className="sc-bar">{Object.entries(SCHOOLS).map(([k, S]) => { const n = schoolN(r, k); return <span key={k} className={n ? '' : 'off'}><b style={{ background: S.color }}>{S.name}</b><span className="pips">{[1, 2, 3, 4].map((i) => <i key={i} className={i <= n ? 'on' : ''} />)}</span></span>; })}</div>;
+// 갈래마다 몇 장 모았는지: 두 칸이 한 묶음, 묶음이 찰 때마다(두 장·넉 장·여섯 장) 덤
+export const SchoolBar = ({ r }) => <div className="sc-bar">{Object.entries(SCHOOLS).map(([k, S]) => { const n = schoolN(r, k); return <span key={k} className={n ? '' : 'off'}><b style={{ background: S.color }}>{S.name}</b><span className="pips">{[1, 2, 3, 4, 5, 6].map((i) => <i key={i} className={i > n ? '' : i + (i % 2) <= n ? 'on set' : 'on'} />)}</span></span>; })}</div>;
 const SchoolList = ({ r }) => <div className="sc-list">{Object.entries(SCHOOLS).map(([k, S]) => { const n = schoolN(r, k); return <div key={k}><b style={{ background: S.color }}>{S.name}</b><span><b>{S.say} <small>{n}장</small></b>{S.sets.map(([q, nm, ds]) => <small key={q} className={n >= q ? 'on' : ''}>{n >= q ? '✨ ' : ''}{q}장 「{nm}」 {ds}</small>)}</span></div>; })}</div>;
 // 명성 막대: 다음에 풀리는 카드·출신까지 얼마나 왔는지 (a → b 만큼 늘었으면 그 몫을 밝게)
 export function Fame({ a, b = a }) {
@@ -55,7 +56,7 @@ export function RogueHud({ game, grid, Modal, open, setOpen, onCards, onFocus, o
         </div>
         {game.sites?.length > 0 && <><div className="rg-h">✨ 기연 <small className="muted">{game.sites.filter((x) => x.by).length}/{game.sites.length}곳 · {W ? '지도 위 진짜 그 자리에 있어요' : '부대가 닿으면 힘을 얻어요'}</small></div>
           <div className="rg-sites">{game.sites.map((x) => { const kn = W || siteKnown(game, x); return <button key={x.k} className={x.by ? 'got' : ''} onClick={() => { setOpen(false); onFocus(x.tile); }}><img src={`art:site|${x.k}|${kn ? 's' : 's0'}`} width={300} height={200} alt="" /><b>{x.by ? '✓ ' : ''}{kn ? SITES[x.k].name : '?'}</b><small>{!kn ? '안개 속' : SITES[x.as || x.k].gift.replace(/ \(.*\)/, '')}</small>{W && !x.by && <small className="at">{SITES[x.k].at.split(' · ')[0]}</small>}</button>; })}</div></>}
-        <div className="rg-h">갈래 모으기 <small className="muted">같은 갈래 두 장·넉 장이면 덤이 붙어요</small></div>
+        <div className="rg-h">갈래 모으기 <small className="muted">같은 갈래 두 장·넉 장·여섯 장에 덤이 붙어요</small></div>
         <SchoolList r={r} />
       </Modal>
     </>
@@ -63,32 +64,36 @@ export function RogueHud({ game, grid, Modal, open, setOpen, onCards, onFocus, o
 }
 
 // 천명 카드 고르기: 화면 가운데에 카드를 세워 펼침. 누르면 그 카드가 떠오르고 나머지는 물러남
-export function CardPick({ game, onPick, onReroll, onClose, onFx }) {
+// 이 카드를 집으면 막 붙는 갈래 덤
+const newSet = (r, id) => { const k = CARDS[id].sch, n = schoolN(r, k) + 1; return SCHOOLS[k].sets.find(([q]) => q === n); };
+export function CardPick({ game, grid, onPick, onReroll, onClose, onFx, onSet }) {
   const r = game.rogue, o = r.offers[0], [sel, setSel] = useState(null), born = useRef(0), tm = useRef(null), key = o?.opts.join();
   useEffect(() => { born.current = performance.now(); setSel(null); }, [key]);
   useEffect(() => {
     const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
     window.addEventListener('keydown', k, true); return () => { window.removeEventListener('keydown', k, true); clearTimeout(tm.current); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const hint = useMemo(() => (o?.opts || []).map((id) => cardHint(game, grid, id)), [key]); // eslint-disable-line react-hooks/exhaustive-deps -- 「지금 판에서는」 얼마나 되는지 한 줄
   if (!o) return null;
   const nx = nextCrisis(game);
-  const choose = (i, e) => { if (sel !== null || performance.now() - born.current < 350) return; setSel(i); onFx?.(e?.clientX, e?.clientY); tm.current = setTimeout(() => onPick(i), 520); }; // 펼쳐지는 동안의 헛누름은 무시
+  const choose = (i, e) => { if (sel !== null || performance.now() - born.current < 350) return; setSel(i); onFx?.(e?.clientX, e?.clientY); const x = newSet(r, o.opts[i]), S = SCHOOLS[CARDS[o.opts[i]].sch]; if (x) onSet?.(x[1], `${S.name} 갈래 ${{ 2: '두', 4: '넉', 6: '여섯' }[x[0]] || x[0]} 장을 모았습니다`, S.color, x[0] >= 6); tm.current = setTimeout(() => onPick(i), 520); }; // 펼쳐지는 동안의 헛누름은 무시
   return createPortal(
     <div className="modal-bg cp-bg" role="dialog" aria-modal="true" aria-label="천명 카드">
       <div className="cp-top"><h2>천명 카드</h2><span>{o.why}</span></div>
       {game.turn === 1 && <div className="cp-tip">{r.world ? <>🏳️ <b>도읍</b>을 빼앗으면 그 나라의 나머지 성도 따라 항복해요. 성 {r.goal}곳을 모으면 천하 결전!</> : r.unify ? <>👑 {runEnd(game)}순 안에 <b>천하통일</b>하면 승리! 성 {r.goal}곳을 모으면 천하 결전이 와요.</> : <>⏳ {RUN}순 뒤 성 <b>{r.goal}곳</b>이면 승리! 카드는 {CARD_EVERY}순마다 와요.</>}{fogOn(game) ? ' 어두운 곳은 부대를 보내면 밝아져요.' : ''}</div>}
       <div className={'cp-cards n' + o.opts.length + (sel !== null ? ' done' : '')}>
-        {o.opts.map((id, i) => { const c = CARDS[id], k = r.cards[id] || 0, S = SCHOOLS[c.sch], n = schoolN(r, c.sch) + 1, set = S.sets.find(([q]) => q === n); return (
+        {o.opts.map((id, i) => { const c = CARDS[id], k = r.cards[id] || 0, S = SCHOOLS[c.sch], set = newSet(r, id); return (
           <button key={id} className={`cp-card r${c.rare || 1}` + (sel === i ? ' on' : sel !== null ? ' off' : '')} onClick={(e) => choose(i, e)}>
             <span className="cp-art" style={{ background: S.color }}><em style={{ background: S.color }}>{S.name}</em>{c.rare > 1 && <u>{RARE[c.rare]}</u>}<i>{c.icon}</i></span>
             <b>{c.name}</b>
             {k > 0 && <span className="cp-k">×{k} → ×{k + 1}</span>}
             <span className="cp-d">{c.desc.split(', ').map((x) => <span key={x}>{x}</span>)}</span>
-            {set && <span className="cp-set"><b>✨ {S.name} {n}장 「{set[1]}」</b><span>{set[2]}</span></span>}
+            {hint[i] && <span className="cp-now">{hint[i]}</span>}
+            {set && <span className="cp-set"><b>✨ {S.name} {set[0]}장 「{set[1]}」</b><span>{set[2]}</span></span>}
           </button>); })}
       </div>
       <SchoolBar r={r} />
-      {Object.keys(r.cards).length < 3 && <small className="sc-tip">같은 갈래를 두 장·넉 장 모으면 덤이 붙어요</small>}
+      {Object.keys(r.cards).length < 3 && <small className="sc-tip">같은 갈래를 두 장·넉 장·여섯 장 모을 때마다 덤이 붙어요</small>}
       {nx && <div className="cp-nx">{nx.icon} {nx.in}순 뒤 고비 <b>{nx.name}</b></div>}
       <div className="cp-btns">
         <button disabled={r.reroll <= 0 || sel !== null} onClick={onReroll}>🎲 다시 뽑기 {r.reroll}</button>

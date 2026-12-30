@@ -985,7 +985,7 @@ button { touch-action: manipulation; }
 .cd-row .cd-k { margin-left: 7px; font-size: 12px; font-weight: 400; color: var(--muted); }
 .cd-ic { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 9px; display: grid; place-items: center; font-size: 21px; }
 /* 천명 카드 고르기 */
-.modal-bg.cp-bg { z-index: 40; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 12px; background: rgba(7, 6, 9, 0.86); overflow: auto; }
+.modal-bg.cp-bg { z-index: 40; flex-direction: column; align-items: center; justify-content: flex-start; gap: 12px; padding: 12px; background: rgba(7, 6, 9, 0.86); overflow: auto; } .cp-top { margin-top: auto; } .cp-btns { margin-bottom: auto; } /* 자리가 남으면 가운데, 넘치면 맨 위부터 (위가 잘리지 않게) */
 .cp-top { text-align: center; display: flex; flex-direction: column; gap: 2px; }
 .cp-top h2 { margin: 0; font-size: 30px; color: #ffe2a0; text-shadow: 0 2px 0 #3a1c06, 0 0 22px #ffb54a88; }
 .cp-top span { font-size: 14.5px; color: #cdbfa3; }
@@ -1002,7 +1002,7 @@ button { touch-action: manipulation; }
 .cp-card.r3 .cp-art u { color: #3a1c00; background: #ffd257; }
 .cp-set { width: 100%; margin-top: auto; padding: 6px 4px; border-radius: 8px; display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; line-height: 1.35; word-break: keep-all; color: #ffeec2; background: rgba(232, 183, 90, 0.17); }
 .cp-set b { font-size: 13px; color: #ffd98a; }
-.sc-bar { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; } .sc-bar > span { display: flex; align-items: center; } .sc-bar .off { opacity: 0.45; } .sc-bar .pips { margin-left: 6px; }
+.sc-bar { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; } .sc-bar > span { display: flex; align-items: center; } .sc-bar .off { opacity: 0.45; } .sc-bar .pips { margin-left: 6px; gap: 1px; } .sc-bar .pips i { width: 6px; height: 11px; border-radius: 1px; } .sc-bar .pips i:nth-child(2n) { margin-right: 3px; } .sc-bar .pips i.on { background: #a97f3a; } .sc-bar .pips i.set { background: #ffcf62; }
 .sc-bar b, .sc-list > div > b, .sc-head > b { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 6px; font-size: 14.5px; line-height: 26px; text-align: center; color: #fff0cf; }
 .sc-tip { font-size: 13px; color: #cbbd9f; text-align: center; }
 .sc-list { display: grid; gap: 6px; } .sc-list > div { display: flex; gap: 11px; padding: 8px 10px; border-radius: 10px; background: var(--panel); } .sc-list > div > span, .sc-head > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -1010,20 +1010,27 @@ button { touch-action: manipulation; }
 .cd-k u { margin-left: 6px; text-decoration: none; font-weight: 700; } .cd-k u.r2 { color: #9ccbff; } .cd-k u.r3 { color: #ffd257; }
 .cd-ic.r2 { box-shadow: 0 0 0 1.5px #8fc0f5; } .cd-ic.r3 { box-shadow: 0 0 0 1.5px #ffd257, 0 0 10px #ffb02c88; }
 .cp-card > b { font-size: 19px; line-height: 1.2; color: #ffe2a0; }
+.cp-now { width: 100%; margin-top: auto; padding: 5px 3px; border-radius: 7px; font-size: 12.5px; line-height: 1.35; word-break: keep-all; color: #bfe6c4; background: rgba(120, 200, 130, 0.13); } .cp-now + .cp-set { margin-top: 0; } /* 지금 판에서는 얼마나 되는지 */
 .cp-k { font-size: 12.5px; font-weight: 700; padding: 1px 9px; border-radius: 9px; color: #2a1804; background: #e8b75a; }
 .cp-d { display: flex; flex-direction: column; gap: 3px; font-size: 14px; line-height: 1.4; color: #eadfc8; word-break: keep-all; }
 body:has(.cp-bg) .rg-hud .rg-card, body:has(.cp-bg) .h14-todo { display: none; } /* 카드를 고르는 동안 할 일 창이 뒤로 비치지 않게 */
 .cp-nx { font-size: 14px; color: #cdbfa3; } .cp-nx b { color: #ffb39a; margin-left: 2px; }
 .cp-btns { display: flex; gap: 10px; } .cp-btns button { min-height: 46px; padding: 0 16px; font-size: 15px; }
 @media (max-width: 760px) {
-  .modal-bg.cp-bg { align-items: center; padding: calc(10px + var(--sat)) 10px calc(10px + var(--sab)); }
+  .modal-bg.cp-bg { align-items: center; padding: calc(50px + var(--sat)) 10px calc(10px + var(--sab)); } /* 위쪽 나라 줄에 가리지 않게 */
   .cp-cards { gap: 8px; }
   .cp-card { padding: 6px 6px 12px; gap: 7px; }
   .cp-art { height: 104px; } .cp-art i { font-size: 46px; }
   .cp-card > b { font-size: 16.5px; } .cp-d { font-size: 13.5px; }
-  .cp-cards.n4 { flex-wrap: wrap; } .cp-cards.n4 .cp-card { flex: 0 0 calc(50% - 4px); max-width: none; } .cp-cards.n4 .cp-art { height: 84px; } .cp-cards.n4 .cp-art i { font-size: 38px; }
+  .cp-cards.n4 { flex-wrap: wrap; } .cp-cards.n4 .cp-card { flex: 0 0 calc(50% - 4px); max-width: none; } .cp-cards.n4 .cp-card { gap: 5px; padding-bottom: 14px; } .cp-cards.n4 .cp-art { height: 50px; } .cp-cards.n4 .cp-art i { font-size: 28px; }
+  .cp-bg:has(.n4) { gap: 8px; } .cp-bg:has(.n4) .cp-top { flex-direction: row; align-items: baseline; gap: 10px; } .cp-bg:has(.n4) .cp-top h2 { font-size: 24px; } /* 넉 장이어도 한 화면에 */
 }
-@media (max-width: 380px) { .sc-bar { gap: 8px; } .sc-bar .pips { margin-left: 4px; } .cp-card { padding-bottom: 20px; } } /* 폭이 좁은 폰: 갈래 넷이 한 줄에, 글이 모서리 무늬에 닿지 않게 */
+@media (max-width: 380px) { .sc-bar { gap: 8px; } .sc-bar .pips { margin-left: 4px; } .sc-bar .pips i { width: 5px; } .cp-card { padding-bottom: 20px; } } /* 폭이 좁은 폰: 갈래 넷이 한 줄에, 글이 모서리 무늬에 닿지 않게 */
+@media (max-width: 599px) and (max-height: 720px) { /* 키가 작은 폰: 제목부터 단추까지 한 화면에 */
+  .modal-bg.cp-bg { gap: 8px; } .cp-top { flex-direction: row; align-items: baseline; gap: 10px; } .cp-top h2 { font-size: 24px; } .cp-tip { font-size: 13px; line-height: 1.4; } .sc-tip { display: none; }
+  .cp-card { padding-bottom: 14px; gap: 5px; } .cp-art { height: 72px; } .cp-art i { font-size: 36px; } .cp-d { font-size: 13px; line-height: 1.35; gap: 2px; } .cp-now, .cp-set { padding: 4px 3px; font-size: 12px; } .cp-set b { font-size: 12.5px; } .cp-btns button { min-height: 42px; }
+  .cp-cards.n4 .cp-art { height: 46px; } .cp-cards.n4 .cp-art i { font-size: 26px; } .cp-cards.n4 .cp-art em { left: 4px; top: 4px; }
+}
 /* 눕힌 폰: 카드 화면은 납작하게, 출진 창은 장수(왼쪽)와 목표·병력·단추(오른쪽)를 나란히 */
 @media (max-height: 500px) and (min-width: 600px) {
   .modal-bg.cp-bg { z-index: 95; gap: 7px; padding: 8px 12px; background: rgba(7, 6, 9, 0.93); }

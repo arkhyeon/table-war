@@ -46,7 +46,7 @@ function Pick({ onStart, onClose, setBusy, top, band, setBand }) {
     setTimeout(() => { try { onStart(ch.world, ch.scn, startRogue(ch, ch.list[pick].id, { lv, origin, pool, fog, band })); } catch (e) { console.error(e); setBusy(false); } }, 60);
   };
   const uni = uniLv(lv), goal = ch ? (uni ? ch.uni : Math.max(3, ch.goal - (fog ? FOG_GOAL : 0))) : '…';
-  const sum = uni ? [['👑', '천하통일', `${lv}단계의 목표`], ['⏳', `${uniLen(lv)}순 안에`, lv < 10 ? '2년' : '2년 4개월'], ['🏯', `성 ${goal}곳`, '모으면 천하 결전이 옴'], ['🃏', '천명 카드', '6순마다 하나']] : [['🎯', `성 ${goal}곳`, '마지막 순의 목표'], ['⏳', `${RUN}순 한 판`, '약 1년 4개월'], ['🃏', '천명 카드', '6순마다 하나']];
+  const sum = uni ? [['👑', '천하통일', `${lv}단계의 목표`], ['⏳', `${uniLen(lv)}순 안에`, '2년'], ['🏯', `성 ${goal}곳`, '모으면 천하 결전이 옴'], ['🃏', '천명 카드', '6순마다 하나']] : [['🎯', `성 ${goal}곳`, '마지막 순의 목표'], ['⏳', `${RUN}순 한 판`, '약 1년 4개월'], ['🃏', '천명 카드', '6순마다 하나']];
   return (
     <div className="rogue-setup">
       <div className="row setup-top"><h2>🎲 난세 도전</h2><button onClick={onClose}>← 처음으로</button></div>

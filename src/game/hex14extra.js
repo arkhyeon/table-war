@@ -443,31 +443,35 @@ function outlaws(s, grid, rng) {
   }
 }
 
-// 반란: 너무 커진 나라는 도읍에서 먼 변방 도시가 가끔 떨어져 나감 (수비가 얇은 성부터, 장수가 지키면 안 일어남)
+// 반란: 너무 커진 나라는 도읍에서 먼 변방 도시가 가끔 떨어져 나감 (수비가 얇은 성부터. 장수나 병사 2만이 지키는 성과 「구휼」을 편 나라는 안 일어남)
+// 이번 순에 흔들리는 성 (없으면 null)
+export function shaky(s, grid, n, rng) {
+  if (!n?.alive || n.horde || n.policies?.includes('relief')) return null;
+  const total = s.castles.filter((c) => c.kind === 'city').length || 1, mine = s.castles.filter((c) => c.owner === n.id && c.kind === 'city'), share = mine.length / total;
+  if (mine.length < 15 || share < 0.18 || rng() > Math.min(0.1, (mine.length - 12) * 0.003 + (share - 0.12) * 0.25)) return null;
+  const cap = mine.find((c) => c.capital) || mine[0];
+  const c = mine.filter((x) => x !== cap && !manned(s, x) && !s.units.some((u) => u.nation !== n.id && grid.dist(u.tile, x.tile) <= 2))
+    .map((x) => [x, grid.dist(x.tile, cap.tile) / (1 + x.troops / 15000)]).sort((a, b) => b[1] - a[1])[0]?.[0];
+  return c && c.troops <= 20000 ? c : null; // 수비가 두터우면 반란이 못 일어남
+}
+const manned = (s, c) => Object.values(s.generals).some((g) => g.castle === c.id && g.status === 'active');
+export const held = (s, c) => c.troops > 20000 || manned(s, c);
+// 성이 떨어져 나감: 절반은 가까운 이웃 나라(약조 없는)로 귀순, 아니면 반란군(중립)
+export function breakAway(s, grid, n, c, rng) {
+  const near = s.castles.filter((x) => x.owner !== null && x.owner !== n.id && s.nations[x.owner]?.alive && !s.nations[x.owner].horde && enemy(s, n.id, x.owner) && grid.dist(x.tile, c.tile) <= 10 * grid.k).sort((a, b) => grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile))[0];
+  const to = near && rng() < 0.5 ? near.owner : null;
+  c.owner = to;
+  c.bandit = to === null ? '반란군' : null;
+  c.troops = Math.max(6000, Math.round(c.troops * 0.9));
+  for (const t of districtTiles(s)[c.id]) if (s.owner[t] === n.id) s.owner[t] = to === null ? -1 : to;
+  s.owner[c.tile] = to === null ? -1 : to;
+  return `나라가 너무 커져 변방이 흔들립니다. ${c.name}에서 반란이 일어나 ${to === null ? '떨어져 나갔습니다' : `${s.nations[to].name}에 귀순했습니다`}!`;
+}
+// 다른 나라의 반란. 내 나라는 먼저 「흔들리는 변방」 사건으로 물어봄 (hex14affairs.js)
 function revolts(s, grid, rng) {
-  const total = s.castles.filter((c) => c.kind === 'city').length || 1;
   for (const n of s.nations) {
-    if (!n.alive || n.horde || n.policies?.includes('relief')) continue;
-    const mine = s.castles.filter((c) => c.owner === n.id && c.kind === 'city');
-    const share = mine.length / total;
-    if (mine.length < 15 || share < 0.18 || rng() > Math.min(0.1, (mine.length - 12) * 0.003 + (share - 0.12) * 0.25)) continue;
-    const cap = s.castles.find((c) => c.owner === n.id && c.capital) || mine[0];
-    // 장수가 지키는 성은 반란이 안 일어남 (귀찮지 않게: 장수 없는 변방만)
-    const c = mine.filter((x) => x !== cap && !Object.values(s.generals).some((g) => g.castle === x.id && g.status === 'active') && !s.units.some((u) => u.nation !== n.id && grid.dist(u.tile, x.tile) <= 2))
-      .map((x) => [x, grid.dist(x.tile, cap.tile) / (1 + x.troops / 15000)]).sort((a, b) => b[1] - a[1])[0]?.[0];
-    if (!c || c.troops > 20000) continue; // 수비가 두터우면 반란이 못 일어남
-    // 장수는 도읍으로 피신, 성은 반란군(중립)이 차지
-    for (const g of Object.values(s.generals)) if (g.castle === c.id && g.status === 'active') g.castle = cap.id;
-    // 절반은 가까운 이웃 나라(약조 없는)로 귀순, 아니면 반란군(중립)
-    const near = s.castles.filter((x) => x.owner !== null && x.owner !== n.id && s.nations[x.owner]?.alive && !s.nations[x.owner].horde && enemy(s, n.id, x.owner) && grid.dist(x.tile, c.tile) <= 10 * grid.k).sort((a, b) => grid.dist(a.tile, c.tile) - grid.dist(b.tile, c.tile))[0];
-    const to = near && rng() < 0.5 ? near.owner : null;
-    c.owner = to;
-    c.bandit = to === null ? '반란군' : null;
-    c.troops = Math.max(6000, Math.round(c.troops * 0.9));
-    for (const t of districtTiles(s)[c.id]) if (s.owner[t] === n.id) s.owner[t] = to === null ? -1 : to;
-    s.owner[c.tile] = to === null ? -1 : to;
-    const text = `나라가 너무 커져 변방이 흔들립니다. ${c.name}에서 반란이 일어나 ${to === null ? '떨어져 나갔습니다' : `${s.nations[to].name}에 귀순했습니다`}!`;
-    if (n.id === s.playerId && !s.spectator) pushEvent(s, { title: '변방 반란', text, nations: [n.id] });
-    else log(s, `🔥 ${n.name}: ${text}`, 'bad', [n.id]);
+    if (n.id === s.playerId && !s.spectator) continue;
+    const c = shaky(s, grid, n, rng);
+    if (c) log(s, `🔥 ${n.name}: ${breakAway(s, grid, n, c, rng)}`, 'bad', [n.id]);
   }
 }
