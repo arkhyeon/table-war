@@ -21,7 +21,7 @@ export default function WorldSetup(props) {
   return <Pick {...props} top={on} band={band} setBand={setBand} />;
 }
 
-const RULES = [['🏯', '승리 조건', `세계의 성 ${Math.round(WORLD.city * 100)}%를 점령하면 남은 세력이 연합합니다. 맹주의 도읍을 함락하면 세계 통일!`], ['🏳️', '도읍 함락', '도읍을 잃은 세력은 남은 성과 장수까지 항복합니다. 대국은 절반씩 넘어옵니다'], ['🃏', '천명', `천명 카드(${CARD_EVERY}턴마다)·고비·기연 등장`], ['⏳', '플레이 시간', '턴 제한 없음 · 보통 80~120턴 · 자동 저장']];
+const RULES = [['🏯', '승리 조건', `세계의 성 ${Math.round(WORLD.city * 100)}%를 점령하면 남은 세력이 연합합니다. 맹주의 도읍을 함락하면 세계 통일!`], ['🏳️', '도읍 함락', '도읍을 잃은 세력은 남은 성과 장수까지 항복합니다. 대국은 절반씩 넘어옵니다'], ['🛡', '수호성', '도읍은 가장 가까운 성 3곳이 지킵니다. 수호성부터 함락하세요'], ['🃏', '천명', `천명 카드(${CARD_EVERY}턴마다)·고비·기연 등장`], ['⏳', '플레이 시간', '턴 제한 없음 · 보통 80~120턴 · 자동 저장']];
 const LV = { easy: ['🌱', '#4f7a34'], normal: ['⚔️', '#7d6036'], hard: ['🔥', '#8e2f1c'] };
 function Pick({ onStart, onClose, top, band, setBand, run }) {
   useRest(band); const none = !outMen(band).length;

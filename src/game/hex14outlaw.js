@@ -109,7 +109,7 @@ export function outlawDay(s, grid, rng) {
     const c0 = o?.kind === 'castle' ? s.castles[o.id] : null;
     if (c0 && c0.owner !== null && c0.owner >= 0 && !isOutlaw(s, c0.owner) && u.path.length) continue; // 성으로 가는 중
     // 난세 도전의 고비 무리: 우리 성을 찾아다님
-    if (u.hunt !== undefined) { const t = s.castles.filter((c) => c.owner === u.hunt).sort((a, b) => grid.dist(a.tile, u.tile) - grid.dist(b.tile, u.tile)).slice(0, 3).find((c) => order(s, grid, u, 'castle', c.id).ok); if (t) continue; }
+    if (u.hunt !== undefined) { const L = s.castles.filter((c) => c.owner === u.hunt).sort((a, b) => grid.dist(a.tile, u.tile) - grid.dist(b.tile, u.tile)).slice(0, 3), aim = s.castles[u.then]; if (aim?.owner === u.hunt) L.unshift(aim); if (L.find((c) => order(s, grid, u, 'castle', c.id).ok)) continue; } // then: 배수진의 별동대가 수호성을 깬 뒤 갈 도읍
     if (o?.kind === 'tile' && u.path.length) continue; // 떠도는 중
     bd = Infinity; best = null;
     for (const c of s.castles) { if (c.owner === null || c.owner < 0 || isOutlaw(s, c.owner)) continue; const d = grid.dist(c.tile, u.tile); if (d <= 6 && d < bd) { bd = d; best = ['castle', c.id]; } }

@@ -13,6 +13,7 @@ import { hire } from './hex14hire.js';
 import { makeRng } from './rng.js';
 import { fixJosa } from './josa.js';
 import { cityN, runEnd, crisisPow, tell, raid, RUN } from './hex14rogue.js';
+import { ringIds } from './hex14ring.js';
 
 export const FIELD_IDS = ['land', 'seal', 'giant', 'keep', 'three'];
 export const FIELDS = {
@@ -32,9 +33,9 @@ const L = {
   march: [0, 5, 6, 9, 13, 0, 17, 19, 21, 23], // 옥새 원정 한 부대 (천, 쥔 턴이 차오를수록 두 배까지)
   giant: [0, 1, 2, 3, 4, 0, 4, 5, 5, 5], // 패왕이 더 갖는 성
   gmen: [0, 1, 1.1, 1.4, 1.6, 0, 1.9, 2, 2.05, 2.1], // 패왕의 첫 병력
-  ghold: [0, 8, 12, 24, 27, 0, 48, 60, 49, 50], // 패왕이 도읍에 늘 남기는 병력 (천, 끝날 때는 1.4배)
-  ggrow: [0, 0.4, 0.6, 1.3, 1.6, 0, 2.5, 2.5, 2.8, 2.8], // 패왕의 도읍에 턴마다 모여드는 병력 (천)
-  keep: [0, 0.72, 0.92, 1.08, 1.16, 0, 1.2, 1.19, 1.16, 1.12], // 물결의 크기
+  ghold: [0, 5, 7, 13, 15, 0, 26, 30, 27, 26], // 패왕이 도읍에 늘 남기는 병력 (천, 끝날 때는 1.4배)
+  ggrow: [0, 0.2, 0.3, 0.7, 0.8, 0, 1.3, 1.3, 1.5, 1.5], // 패왕의 도읍에 턴마다 모여드는 병력 (천)
+  keep: [0, 0.85, 2, 2.4, 2.5, 0, 2, 2.2, 2.25, 2.3], // 물결의 크기
   three: [0, 0.42, 0.47, 0.49, 0.51, 0, 0.53, 0.55, 0.56, 0.58], // 목표 성 (온 성 가운데)
 };
 export const FIELD_LV = L;
@@ -151,9 +152,10 @@ export function waveOf(s, i = s.rogue.ci) {
   return { ...h, n, all, each: Math.max(3000, Math.round(all / n / 500) * 500) };
 }
 export function startWave(s, grid, rng, mark) {
-  const w = waveOf(s), at = s.castles[s.rogue.mark]; let n = 0, sum = 0;
-  for (let i = 0; i < w.n; i++) { const u = raid(s, grid, rng, at, w.each, { name: i ? `${w.band} 부장` : w.name, war: w.war - i * 6, lead: w.lead - i * 6, intel: w.intel, traits: w.traits }); if (u) { n++; sum += u.troops; u.band = w.band; mark(u, at); } }
-  return n ? `${w.name}의 ${w.band} ${n > 1 ? `${n}부대, 총 ` : ''}${sum.toLocaleString()}명이 ${at.name}(으)로 진격합니다! 도읍이 함락되면 패배합니다.` : `${w.band}이(가) 길을 찾지 못해 해산했습니다.`;
+  // 본대는 도읍으로, 뒤따르는 부대는 우리가 쥔 수호성부터 무너뜨리고 도읍으로 (모두 도읍만 치면 수호성이 막아 주는 힘에 통째로 눌림)
+  const w = waveOf(s), at = s.castles[s.rogue.mark], ring = ringIds(s, grid, at).map((i) => s.castles[i]).filter((c) => c.owner === s.playerId), side = []; let n = 0, sum = 0;
+  for (let i = 0; i < w.n; i++) { const to = i && ring.length ? ring[(i - 1) % ring.length] : at, u = raid(s, grid, rng, to, w.each, { name: i ? `${w.band} 부장` : w.name, war: w.war - i * 6, lead: w.lead - i * 6, intel: w.intel, traits: w.traits }); if (u) { n++; sum += u.troops; u.band = w.band; u.then = at.id; if (to !== at && !side.includes(to.name)) side.push(to.name); mark(u, to); } }
+  return n ? `${w.name}의 ${w.band} ${n > 1 ? `${n}부대, 총 ` : ''}${sum.toLocaleString()}명이 진격합니다! ${side.length ? `본대는 도읍 ${at.name}, 별동대는 수호성 ${side.join('·')}을(를) 노립니다.` : `목표는 도읍 ${at.name}입니다.`} 도읍이 함락되면 패배합니다.` : `${w.band}이(가) 길을 찾지 못해 해산했습니다.`;
 }
 
 // 지금 형편: 위 띠·정보 창·결과 화면이 같이 씀. have/need 채운 몫 · foe 가장 앞선 다른 나라 [번호, 몫]

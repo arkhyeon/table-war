@@ -177,17 +177,18 @@ export function acceptChance(s, a, b, type) {
   const rel = relOf(s, a, b);
   const env = envoyOf(s, a).bonus + rm(s, a, 'dip');
   const pa = powerOf(s, a), pb = powerOf(s, b);
+  const eager = !isMe(s, a) && b !== s.playerId && !s.aiPrev?.includes(b) && pressing(s, b, a) && pb > pa * 0.8 ? 0.45 : 0; // 컴퓨터끼리: 한창 치러 가는 중이고 밀리지 않으면 조약을 잘 안 받음 (나간 부대가 헛걸음하지 않게)
   if (type === 'ally') {
     // 가장 강한 나라를 함께 두려워하면 잘 받아줌
     const top = s.nations.filter((n) => n.alive).sort((x, y) => powerOf(s, y.id) - powerOf(s, x.id))[0];
     const heg = hegemonOf(s);
     const fear = heg !== null && heg !== a && heg !== b ? 0.35 : top && top.id !== a && top.id !== b ? 0.2 : -0.1;
-    return Math.max(0, Math.min(0.95, (rel - 35) / 60 + fear + env));
+    return Math.max(0, Math.min(0.95, (rel - 35) / 60 + fear + env - eager));
   }
   if (type === 'guard') {
     // 공동 방어: 둘 다 두려워할 센 이웃(b의 1.5배 넘는, 약조 없는 나라)이 있으면 잘 받아 줌
     const fear = s.nations.some((n) => n.alive && !n.outlaw && !n.horde && n.id !== a && n.id !== b && powerOf(s, n.id) > pb * 1.5 && !pactOf(s, b, n.id));
-    return Math.max(0, Math.min(0.9, (rel - 25) / 60 + (fear ? 0.35 : 0) + env));
+    return Math.max(0, Math.min(0.9, (rel - 25) / 60 + (fear ? 0.35 : 0) + env - eager));
   }
   // 정전: 약한 쪽이 더 바람. 지키는 전략(수성·사방 방어·내실)인 나라는 노리는 상대가 아니면 잘 받아 줌
   const nb = s.nations[b];
@@ -195,7 +196,7 @@ export function acceptChance(s, a, b, type) {
   // 패권국이 청하는 정전은 잘 받아 주지 않음 (그 나라 속국은 예외)
   const heg = hegemonOf(s);
   const hegPenalty = heg === a && !(s.pacts || []).some((p) => p.type === 'vassal' && p.a === a && p.b === b) ? 0.2 : 0;
-  return Math.max(0, Math.min(0.95, (rel - 25) / 70 + (pa > pb ? 0.2 : -0.1) + calm + env - hegPenalty - (isMe(s, a) ? (inLeague(s, b) ? 0.25 : 0) + (pressing(s, b, a) ? 0.1 : 0) : 0)));
+  return Math.max(0, Math.min(0.95, (rel - 25) / 70 + (pa > pb ? 0.2 : -0.1) + calm + env - eager - hegPenalty - (isMe(s, a) ? (inLeague(s, b) ? 0.25 : 0) + (pressing(s, b, a) ? 0.1 : 0) : 0)));
 }
 
 // 플레이어가 청하는 약조의 값: 순 수입에 맞춰, 상대가 셀수록·우리 성을 치고 있거나 연합 중이면 더 비쌈. 받아들일 때만 냄 (컴퓨터끼리는 예전대로 값 없음)
@@ -582,12 +583,12 @@ function diplomacyTurn(s, rng, grid) {
     // 가장 강한 나라를 견제할 동맹, 또는 밀리는 상대와 정전
     if (top && top.id !== n.id) {
       // 견제 동맹은 1등과 맞닿은 나라끼리, 서로 맞닿았거나 같은 적이 있을 때만
-      const cand = alive.filter((m) => m.id !== n.id && m.id !== top.id && !pactOf(s, n.id, m.id) && bordering(s, grid, n.id, top.id) && bordering(s, grid, m.id, top.id) && (bordering(s, grid, n.id, m.id) || commonFoe(s, grid, n.id, m.id)));
+      const cand = alive.filter((m) => m.id !== n.id && m.id !== top.id && !pactOf(s, n.id, m.id) && !pressing(s, n.id, m.id) && bordering(s, grid, n.id, top.id) && bordering(s, grid, m.id, top.id) && (bordering(s, grid, n.id, m.id) || commonFoe(s, grid, n.id, m.id)));
       const m = cand.length ? rng.pick(cand) : null;
       if (m) propose(s, n.id, m.id, 'ally', rng);
     }
     if (n.gold > 80000 && rng() < 0.3) { const m = rng.pick(alive.filter((x) => x.id !== n.id && bordering(s, grid, n.id, x.id))); const amt = 10000; if (m && n.gold > amt * 4) gift(s, n.id, m.id, amt); }
-    const foe = ranked.find((m) => m.id !== n.id && !pactOf(s, n.id, m.id) && powerOf(s, m.id) > powerOf(s, n.id) * 1.8 && bordering(s, grid, n.id, m.id)); // 맞닿은 강국과만 정전
+    const foe = ranked.find((m) => m.id !== n.id && !pactOf(s, n.id, m.id) && !pressing(s, n.id, m.id) && powerOf(s, m.id) > powerOf(s, n.id) * 1.8 && bordering(s, grid, n.id, m.id)); // 맞닿은 강국과만 정전
     if (foe && rng() < 0.4) propose(s, n.id, foe.id, 'truce', rng);
   }
   // 약한 나라는 훨씬 센 플레이어에게 먼저 조공(금)을 바치고 약조를 청함

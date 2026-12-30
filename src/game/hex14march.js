@@ -5,6 +5,7 @@ import { unitStrike, strikeFrom, roomyKeep, holdBack, bestGens, knownGuard, sieg
 import { pathDays } from './hex14reach.js';
 import { stages, roads, finalLeft } from './hex14final.js';
 import { might } from './hex14extra.js';
+import { ringHeld } from './hex14ring.js';
 import { fmtTroops } from './format.js';
 
 const nameOf = (s, u) => gensOf(s, u.gens)[0]?.name || '';
@@ -133,7 +134,7 @@ export function assaultPlan(s, grid, max = 16) {
   const foes = s.castles.filter((c) => c.owner !== pid && enemy(s, pid, c.owner) && !busy.has(c.id) && knownGuard(s, grid, c, pid));
   const lead = staffed(s, pid), from = s.castles.filter((m) => m.owner === pid && m.troops >= 5000 && lead.has(m.id)).map((m) => [m, Math.min(99, ...foes.map((c) => grid.dist(c.tile, m.tile)))]).filter(([m, d]) => d <= 12 * k && !pressed(s, grid, m, see)).sort((a, b) => Math.max(6 * k, a[1]) - Math.max(6 * k, b[1]) || b[0].troops - a[0].troops).slice(0, max); // 전선(6칸 안)부터, 그 안에서는 병력이 많은 성부터
   const used = new Set(), team = (c, n, L = null) => { const g = joint(s, grid, c, (L || from.map(([m]) => m)).filter((m) => !used.has(m.id)), n, (q) => c.dur > 300 && engines(s, eng + q), !!L); if (!g) return; busy.add(c.id); for (const r of g) { used.add(r.from); if (r.eng) eng++; out.push(r); } };
-  const F = s.final?.stage === 'war' ? s.castles[s.final.cap] : null, S = F ? stages(s, grid) : []; if (F && foes.includes(F)) team(F, 8, s.castles.filter((m) => m.owner === pid && m.troops >= 8000 && lead.has(m.id) && !besieged(s, grid, m))); // 결전이면 맹주의 도읍부터
+  const F = s.final?.stage === 'war' ? s.castles[s.final.cap] : null, S = F ? stages(s, grid) : []; if (F && foes.includes(F)) { const L = s.castles.filter((m) => m.owner === pid && m.troops >= 8000 && lead.has(m.id) && !besieged(s, grid, m)); team(F, 8, L); if (!busy.has(F.id)) for (const id of ringHeld(s, grid, F)) if (foes.includes(s.castles[id])) team(s.castles[id], 5, L); } // 결전이면 맹주의 도읍부터, 아직 버거우면 그 수호성부터
   for (const [m] of from) {
     if (used.has(m.id)) continue;
     const gs = bestGens(s, m, 3); if (!gs.length) continue; const keep = Math.max(2000, roomyKeep(s, grid, m)); let best = null;
@@ -152,10 +153,10 @@ export function assaultPlan(s, grid, max = 16) {
 }
 // 한 성의 병력으로는 모자랄 때: 두세 성이 힘을 모으면 「유리」해지는 적 성 하나의 편성 (할 일 목록이 권함). 옥새 쟁탈·패왕 타도에서는 이겨야 하는 성부터 봄
 export function teamTip(s, grid) {
-  const pid = s.playerId, k = grid.k || 1, sight = fogOn(s) || troopsHidden(s) ? sightOf(s, grid) : null, lead = staffed(s, pid), mark = ['seal', 'giant'].includes(s.rogue?.field) ? s.rogue.mark : -1;
+  const pid = s.playerId, k = grid.k || 1, sight = fogOn(s) || troopsHidden(s) ? sightOf(s, grid) : null, lead = staffed(s, pid), mark = ['seal', 'giant'].includes(s.rogue?.field) ? s.rogue.mark : -1, guard = mark >= 0 ? ringHeld(s, grid, s.castles[mark]) : [];
   const from = s.castles.filter((m) => m.owner === pid && m.troops >= 6000 && lead.has(m.id) && !pressed(s, grid, m, (t) => !sight || !!sight[t])); if (from.length < 2) return null;
   const busy = new Set(s.units.filter((u) => u.nation === pid && u.order?.kind === 'castle').map((u) => u.order.id)), far = (c) => from.map((m) => grid.dist(m.tile, c.tile)).sort((a, b) => a - b)[1]; // 두 번째로 가까운 내 성까지: 둘은 모여야 하니까
-  const foes = s.castles.filter((c) => c.owner !== pid && enemy(s, pid, c.owner) && !busy.has(c.id)).map((c) => [c, c.id === mark ? 0 : far(c)]).filter(([c, d]) => d <= 10 * k && knownGuard(s, grid, c, pid)).sort((a, b) => a[1] - b[1]).slice(0, 5);
+  const foes = s.castles.filter((c) => c.owner !== pid && enemy(s, pid, c.owner) && !busy.has(c.id)).map((c) => [c, c.id === mark ? 0 : far(c) * (guard.includes(c.id) ? 0.5 : 1)]).filter(([c, d]) => d <= 10 * k && knownGuard(s, grid, c, pid)).sort((a, b) => a[1] - b[1]).slice(0, 5);
   for (const [c] of foes) { const g = joint(s, grid, c, from, 3, (q) => c.dur > 300 && engines(s, q)); if (g) return g; }
   return null;
 }

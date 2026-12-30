@@ -3,12 +3,13 @@ import { document, window, createPortal } from '../gl/host.js';
 import { fogOn, sightOf } from '../game/hex14.js';
 import { fmtTroops } from '../game/format.js';
 import { finalState } from '../game/hex14final.js';
-import { CARDS, TRIALS, CRISES, ORIGINS, SCHOOLS, RUN, LAST_LEN, uniNeed, CARD_EVERY, cityN, nextCrisis, schoolN, runEnd, earlyOk, earlyBonus } from '../game/hex14rogue.js';
+import { CARDS, TRIALS, CRISES, ORIGINS, SCHOOLS, RUN, LAST_LEN, uniNeed, CARD_EVERY, cityN, nextCrisis, schoolN, runEnd, earlyOk, earlyBonus, foeEvery, foeCards } from '../game/hex14rogue.js';
 import { cardHint } from '../game/cardHint.js';
 import { Lit, heat } from './Num.jsx';
 import { UNLOCKS } from '../game/achievements.js';
 import { SITES, siteKnown } from '../game/hex14sites.js';
 import { FIELDS, aim, winText, byCities, marchIn } from '../game/hex14field.js';
+import { powerOf } from '../game/hex14gov.js';
 
 // 카드 갈래(풍·림·화·산)마다 다른 빛깔 (그림 자리 바탕)
 export const CardIcon = ({ c, bg }) => <span className={'cd-ic' + (c.rare > 1 && !bg ? ` r${c.rare}` : '')} style={{ background: bg || SCHOOLS[c.sch]?.color || '#7d6036' }}>{c.icon}</span>;
@@ -20,6 +21,17 @@ const SchoolList = ({ r }) => <div className="sc-list">{Object.entries(SCHOOLS).
 export function Fame({ a, b = a }) {
   const next = UNLOCKS.find((u) => u.fame > b), lo = Math.max(0, ...UNLOCKS.filter((u) => u.fame <= a).map((u) => u.fame)), hi = next?.fame || b || 1, W = (v) => Math.max(0, Math.min(100, ((v - lo) / Math.max(1, hi - lo)) * 100));
   return <div className="res-fame"><div><span>✨ 명성 <b>{b}</b>{b > a && <em> +{b - a}</em>}</span><small>{next ? `${next.kind} 「${next.name}」까지 ${next.fame - b} 남음` : '모두 해금'}</small></div><div className="rf-bar"><i style={{ width: `${W(a)}%` }} />{b > a && <u style={{ left: `${W(a)}%`, width: `${Math.max(2, W(b) - W(a))}%` }} />}</div></div>;
+}
+
+// 적 세력이 뽑은 천명 카드: 센 순서로. 누르면 효과가 펼쳐짐. 멸망시키면 한 장을 이어받음
+function FoeCards({ game }) {
+  const [on, setOn] = useState(null), r = game.rogue, met = fogOn(game) ? new Set(game.met || []) : null, [first, gap] = foeEvery(r.lv);
+  const L = game.nations.filter((n) => n.alive && n.id !== game.playerId && (!met || met.has(n.id)) && foeCards(game, n.id).length).sort((a, b) => powerOf(game, b.id) - powerOf(game, a.id));
+  return <><div className="rg-h">적의 카드 <small className="muted">{first}턴부터 {gap}턴마다 1장 · 멸망시키면 1장 획득</small></div>
+    {L.length ? <div className="foe-l">{L.map((n) => { const C = foeCards(game, n.id), sets = Object.entries(SCHOOLS).flatMap(([k, S]) => S.sets.filter(([q]) => schoolN({ cards: Object.fromEntries(C) }, k) >= q).map((x) => [S, x])); return <button key={n.id} className={on === n.id ? 'on' : ''} aria-expanded={on === n.id} onClick={() => setOn(on === n.id ? null : n.id)}>
+      <span className="foe-t"><i style={{ background: n.color }} /><b>{n.name}</b><span className="foe-i">{C.flatMap(([id, k]) => Array.from({ length: k }, (_, j) => <em key={id + j} style={{ background: SCHOOLS[CARDS[id].sch].color }}>{CARDS[id].icon}</em>))}</span></span>
+      {on === n.id && <span className="foe-d">{C.map(([id, k]) => <small key={id}><b>{CARDS[id].name}{k > 1 ? ` ×${k}` : ''}</b> {CARDS[id].desc}</small>)}{sets.map(([S, [q, nm, ds]]) => <small key={S.name + q} className="set"><b>✨ {S.name} {q}장 「{nm}」</b> {ds}</small>)}</span>}
+    </button>; })}</div> : <div className="muted" style={{ fontSize: 13 }}>{game.turn < first ? `아직 카드를 뽑은 세력이 없습니다 (${first}턴부터)` : '확인된 카드가 없습니다'}</div>}</>;
 }
 
 // 난세 도전 상태 줄: 지난 턴 · 목표 · 다음 고비. 누르면 자세히
@@ -47,7 +59,7 @@ export function RogueHud({ game, grid, Modal, open, setOpen, onCards, onFocus, o
         {uni ? <div className="rg-uni"><b>{W ? '🌍 세계를 통일하면 승리' : `👑 ${end}턴 안에 천하통일 시 승리`}</b>
           <span className={n >= r.goal ? 'ok' : ''}><i>{n >= r.goal ? '✓' : '1'}</i>성 {r.goal}곳 점령 <small>지금 {n}곳</small></span>
           <span className={have >= need ? 'ok' : ''}><i>{have >= need ? '✓' : '2'}</i>병력이 남은 세력 총합의 {need}% <small>지금 {have}%</small></span>
-          <span className={game.final ? 'ok' : ''}><i>3</i>천하 결전에서 맹주의 도읍 함락{game.final ? <small>진행 중!</small> : null}</span>{W && <small className="rg-tip">🏳️ 도읍을 점령하면 그 세력의 남은 성과 장수가 모두 항복합니다. 도읍(♛)을 먼저 노리세요.</small>}</div>
+          <span className={game.final ? 'ok' : ''}><i>3</i>천하 결전에서 맹주의 도읍 함락{game.final ? <small>진행 중!</small> : null}</span>{W && <small className="rg-tip">🏳️ 도읍(♛)을 점령하면 그 세력의 남은 성과 장수가 모두 항복합니다. 도읍을 지키는 수호성(🛡)부터 함락하세요.</small>}</div>
           : !city ? <div className="rg-aim"><b>{fd.icon} {winText(game)}</b>
             {A.f === 'seal' && <><div className="ra-hold">{[game.playerId, ...Object.keys(r.hold).map(Number).filter((id) => id !== game.playerId)].map((id) => [id, days(id)]).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id, v]) => <span key={id} className={id === game.playerId ? 'me' : ''}><i style={{ background: game.nations[id].color }} /><small>{id === game.playerId ? '우리' : game.nations[id].name}{A.owner === id ? ' · 보유 중' : ''}</small><u><s style={{ width: `${Math.min(100, (v / (id === game.playerId ? A.need : r.foeNeed)) * 100)}%`, background: game.nations[id].color }} /></u><b>{v}/{id === game.playerId ? A.need : r.foeNeed}턴</b></span>)}</div>{A.owner !== null && marchIn(game) !== null && <small className={A.owner === game.playerId ? 'hot' : ''}>🚩 {marchIn(game) ? `${marchIn(game)}턴 뒤` : '이번 턴'} {A.owner === game.playerId ? '옥새 원정대 습격 — 병력을 모으세요' : `다른 세력이 ${game.nations[A.owner].name}의 옥새를 공격합니다`}</small>}<small>다른 세력이 {r.foeNeed}턴을 먼저 채우거나 {end}턴이 지나면 패배. 보유 턴은 빼앗겨도 유지. 옥새를 얻으면 기존 조약이 모두 깨지고 4턴마다 원정대가 습격합니다.</small></>}
             {A.f === 'giant' && <small>지금 패왕은 {game.nations[A.owner].name} — 성 {A.n}곳. 매 턴 병력 증가. 다른 세력이 먼저 도읍을 점령하면 도읍을 옮깁니다. 패왕과는 조약 체결 불가.</small>}
@@ -65,6 +77,7 @@ export function RogueHud({ game, grid, Modal, open, setOpen, onCards, onFocus, o
           <div className="cd-row"><CardIcon c={ORIGINS[r.origin]} /><span><b>{ORIGINS[r.origin].name}<small className="cd-k">출신</small></b><small>{ORIGINS[r.origin].desc}</small></span></div>
           {Object.entries(r.cards).map(([id, k]) => { const c = CARDS[id], off = c.when && !c.when(game); return <div key={id} className={'cd-row' + (off ? ' off' : '')}><CardIcon c={c} /><span><b>{c.name}{k > 1 ? ` ×${k}` : ''}<CardKind c={c} /></b><small>{k > 1 && c.m ? '1장당 ' : ''}<Lit t={c.desc} k={heat(c.rare)} />{off ? ' (조건 미달)' : ''}</small></span></div>; })}
         </div>
+        <FoeCards game={game} />
         {game.sites?.length > 0 && <><div className="rg-h">✨ 기연 <small className="muted">{game.sites.filter((x) => x.by).length}/{game.sites.length}곳 · {W ? '실제 위치에 배치' : '부대가 도착하면 보상 획득'}</small></div>
           <div className="rg-sites">{game.sites.map((x) => { const kn = W || siteKnown(game, x); return <button key={x.k} className={x.by ? 'got' : ''} onClick={() => { setOpen(false); onFocus(x.tile); }}><img src={`art:site|${x.k}|${kn ? 's' : 's0'}`} width={300} height={200} alt="" /><b>{x.by ? '✓ ' : ''}{kn ? SITES[x.k].name : '?'}</b><small>{!kn ? '안개 속' : SITES[x.as || x.k].gift.replace(/ \(.*\)/, '')}</small>{W && !x.by && <small className="at">{SITES[x.k].at.split(' · ')[0]}</small>}</button>; })}</div></>}
         <div className="rg-h">세트 효과 <small className="muted">같은 계열 2·4·6장마다 세트 효과</small></div>
@@ -107,7 +120,7 @@ export function CardPick({ game, grid, onPick, onReroll, onClose, onFx, onSet })
       {Object.keys(r.cards).length < 3 && <small className="sc-tip">같은 계열 2·4·6장마다 세트 효과 발동</small>}
       {nx && <div className="cp-nx">{nx.icon} {nx.in}턴 뒤 고비 <b>{nx.name}</b></div>}
       <div className="cp-btns">
-        <button disabled={r.reroll <= 0 || sel !== null} onClick={onReroll}>🎲 다시 뽑기 {r.reroll}</button>
+        {!o.take && <button disabled={r.reroll <= 0 || sel !== null} onClick={onReroll}>🎲 다시 뽑기 {r.reroll}</button>}
         <button disabled={sel !== null} onClick={onClose}>지도 먼저 보기</button>
       </div>
     </div>,

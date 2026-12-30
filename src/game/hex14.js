@@ -21,7 +21,8 @@ import { meritCredit, meritCreditCastle, meritTurn, mapTraitWeights } from './he
 import { randomTraits } from './histtraits.js';
 import { t14, castleGens, castleStats } from './hex14traits.js';
 import { rm } from './hex14mod.js';
-import { rogueTurn, rogueDay, cardDay, fixRogue, runEnd } from './hex14rogue.js';
+import { rogueTurn, rogueDay, cardDay, fixRogue, runEnd, heirCard } from './hex14rogue.js';
+import { ringCut } from './hex14ring.js';
 import { collapse } from './hex14world.js';
 import { bandDay, fixBand } from './hex14band.js';
 import { siteDay } from './hex14sites.js';
@@ -913,7 +914,7 @@ export const moveCost = (grid, from, to, s, u) => {
 // 길을 고를 때의 값 (카드 「축지법」이면 어디든 평지 값)
 export const wayCost = (s, nation, grid, from, to) => (s.rogue && nation === s.playerId && s.rogue.m?.glide ? 1 : moveCost(grid, from, to));
 // 카드 덕에 이 상대에게 더 주는 피해 (더하는 값): 추격령·매복·천문
-export const cardHit = (s, grid, u, t) => { const m = s.rogue && u.nation === s.playerId ? s.rogue.m : null; if (!m) return 0; const tr = grid.terrain[t.tile]; return (m.field || 0) + (m.chase && (t.routed || t.morale < 60) ? m.chase : 0) + (m.wood && (s.owner[t.tile] === u.nation || tr === T.FOREST || tr === T.HILLS || tr === T.MOUNTAIN) ? m.wood : 0) + (m.sky && (weatherAt(s, grid, t.tile) === 'rain' || weatherAt(s, grid, t.tile) === 'snow') ? m.sky : 0); };
+export const cardHit = (s, grid, u, t) => { const m = s.rogue && (u.nation === s.playerId ? s.rogue.m : s.rogue.foe?.[u.nation]?.m); if (!m) return 0; const tr = grid.terrain[t.tile]; return (m.field || 0) + (m.chase && (t.routed || t.morale < 60) ? m.chase : 0) + (m.wood && (s.owner[t.tile] === u.nation || tr === T.FOREST || tr === T.HILLS || tr === T.MOUNTAIN) ? m.wood : 0) + (m.sky && (weatherAt(s, grid, t.tile) === 'rain' || weatherAt(s, grid, t.tile) === 'snow') ? m.sky : 0); };
 // 카드 「팔진도」: 우리 도시 땅에 들어온 적은 헤매며 약해짐
 export const MAZE = 0.75; // 헤매는 적이 주는 피해
 export const mazeOn = (s, u, tile) => !!(s.rogue?.m?.maze && !s.spectator && u.nation !== s.playerId && s.castles[s.district?.[tile]]?.owner === s.playerId && enemy(s, u.nation, s.playerId));
@@ -1436,10 +1437,11 @@ export function stepDay(s, grid) {
     // 성을 지키는 장수의 특성: 수성·궁술 방어↑, 철벽 피해↓, 축성 성벽↑ / 공격 쪽 공성은 성벽을 더 깎음
     const cg = castleGens(s, c), cs = castleStats(cg); // 성을 지키는 장수의 능력: 무력 = 화살 · 통솔 = 수비병 · 지력 = 계략 막기
     const guardT = 1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0) + stand(s, c);
+    const ring = ringCut(s, grid, c); // 도읍: 수호성이 버티는 동안 피해가 줄어듦
     // 성벽은 통솔(병사들을 부려 무너뜨림), 수비병은 무력(칼로 쓰러뜨림)
-    const wall = u.troops * 0.004 * (a.ram / 100) * (u.siege ? (weatherAt(s, grid, c.tile) === 'rain' ? 3.5 : 5) : 1) * (1 + t14(ug, '공성') + rm(s, u.nation, 'wall')) / (1 + t14(cg, '철벽'));
+    const wall = ring * u.troops * 0.004 * (a.ram / 100) * (u.siege ? (weatherAt(s, grid, c.tile) === 'rain' ? 3.5 : 5) : 1) * (1 + t14(ug, '공성') + rm(s, u.nation, 'wall')) / (1 + t14(cg, '철벽'));
     c.dur = Math.max(0, c.dur - wall);
-    let kill = u.troops * 0.012 * (a.atk / 100) * (walled ? 0.35 : 1.8) * rng.range(0.9, 1.1) / guardT / cs.def;
+    let kill = ring * u.troops * 0.012 * (a.atk / 100) * (walled ? 0.35 : 1.8) * rng.range(0.9, 1.1) / guardT / cs.def;
     // 공성 계략: 땅굴로 성벽을 무너뜨리거나 성안에 불을 지름. 성안에 지력 높은 장수가 있으면 간파하기도 함
     const pl = siegePlot(s, u, rng, grid, c); let dug = 0, burn = 0;
     if (pl) {
@@ -1447,7 +1449,7 @@ export function stepDay(s, grid) {
       if (!rm(s, u.nation, 'veil') && sage && rng() < seeRate(sage.intel, pl.g.intel)) { (u.cds ||= {}).intel = 2; s.fx.push({ type: 'tactic', tile: c.tile, text: `${sage.name} 간파!`, nation: c.owner }); if (mine) log(s, `🧠 ${c.name}의 ${sage.name}이(가) ${pl.g.name}의 「${pl.name}」을(를) 간파했습니다!`, 'battle', [u.nation, c.owner]); }
       else {
         (u.cds ||= {}).intel = 3; const hot = rm(s, u.nation, 'fire'), f = fireMult(s, grid, c.tile);
-        if (pl.wall) { dug = Math.min(c.dur, c.maxDur * DIG * pl.wall * pow); c.dur -= dug; } else kill += burn = plotDmg(u.troops, c.troops, pl.mult, pow) * (hot ? Math.max(1, f) * (1 + hot) : f) * (1 + t14([pl.g], '화공') / 2);
+        if (pl.wall) { dug = Math.min(c.dur, ring * c.maxDur * DIG * pl.wall * pow); c.dur -= dug; } else kill += burn = ring * plotDmg(u.troops, c.troops, pl.mult, pow) * (hot ? Math.max(1, f) * (1 + hot) : f) * (1 + t14([pl.g], '화공') / 2);
         s.fx.push({ type: 'tactic', tile: u.tile, to: c.tile, text: `${pl.g.name} 「${pl.name}」`, nation: u.nation, unique: !!pl.unique, kind: pl.kind });
         if (mine) log(s, `${TAC_ICON[pl.kind] || '🔥'} ${pl.g.name}의 「${pl.name}」! ${c.name} ${pl.wall ? `성벽 −${Math.max(1, Math.round((dug / c.maxDur) * 100))}%` : `수비병 ${fmtTroops(Math.round(burn))} 피해`}`, 'battle', [u.nation, c.owner]);
       }
@@ -1459,7 +1461,7 @@ export function stepDay(s, grid) {
     u.troops -= sback;
     wound(s, grid, u, sback);
     meritCreditCastle(cg, sback);
-    if (!s.spectator && (u.nation === s.playerId || c.owner === s.playerId)) { (s.btl ||= []).push({ turn: s.turn, day: s.day, siege: true, a: u.id, an: u.nation, al: leader(s, u)?.name, c: c.id, dn: c.owner, cn: c.name, walled, wall: Math.round(wall + dug), dmg: Math.round(kill), back: Math.round(sback), ratio: a.atk / 100, ram: a.ram / 100, guard: guardT, hold: cs.def, dug: Math.round((dug / c.maxDur) * 100), burn: Math.round(burn), plot: dug || burn ? pl.name : null, engine: !!u.siege }); if (s.btl.length > 120) s.btl.splice(0, s.btl.length - 120); }
+    if (!s.spectator && (u.nation === s.playerId || c.owner === s.playerId)) { (s.btl ||= []).push({ turn: s.turn, day: s.day, siege: true, a: u.id, an: u.nation, al: leader(s, u)?.name, c: c.id, dn: c.owner, cn: c.name, walled, wall: Math.round(wall + dug), dmg: Math.round(kill), back: Math.round(sback), ratio: a.atk / 100, ram: a.ram / 100, guard: guardT, hold: cs.def, ring, dug: Math.round((dug / c.maxDur) * 100), burn: Math.round(burn), plot: dug || burn ? pl.name : null, engine: !!u.siege }); if (s.btl.length > 120) s.btl.splice(0, s.btl.length - 120); }
     u.morale -= walled ? 0.5 : 0;
     s.fx.push({ type: 'clash', a: u.tile, b: c.tile }, { type: 'hit', tile: c.tile, amt: Math.round(kill), wall: walled, chip: Math.round(wall + dug) });
     if (c.troops <= 0) capture(s, grid, c, taker(s, sieges, c, u));
@@ -1680,7 +1682,8 @@ function capture(s, grid, c, u) {
   for (const t of tiles) if (s.owner[t] === oldO || s.owner[t] === -1) s.owner[t] = u.nation;
   s.owner[c.tile] = u.nation;
   if (s.final?.boss && u.nation === s.playerId && s.final.ids.includes(old)) s.final.took++; // 토벌 연합: 맹주가 앞장서 빼앗은 성
-  if (u.nation === s.playerId) { tallyUp(s, 'cap'); s.nations[u.nation].gold += rm(s, u.nation, 'loot'); u.troops += rm(s, u.nation, 'absorb'); if (rm(s, u.nation, 'zeal')) { u.morale = 100; u.troops += rm(s, u.nation, 'zeal'); u.rush = s.turn * DAYS + s.day + 5; } }
+  if (u.nation === s.playerId) tallyUp(s, 'cap');
+  s.nations[u.nation].gold += rm(s, u.nation, 'loot'); u.troops += rm(s, u.nation, 'absorb'); if (rm(s, u.nation, 'zeal')) { u.morale = 100; u.troops += rm(s, u.nation, 'zeal'); u.rush = s.turn * DAYS + s.day + 5; } // 카드 (적도 같음)
   s.fx.push({ type: 'capture', tile: c.tile, text: `${c.name} 함락` });
   for (const x of s.units) if (x.siege && x.nation === u.nation && grid.dist(x.tile, c.tile) <= 1) x.siege = undefined; // 공성병기는 함락하면 부서짐
   addRel(s, u.nation, old, -15);
@@ -1771,6 +1774,7 @@ function checkFall(s, grid, nid) {
     Object.assign(g, { status: 'free', nation: null, unit: null, castle: near?.id ?? 0 });
   }
   log(s, `☠️ ${n.name}이(가) 멸망했습니다.`, 'capture', [nid]);
+  heirCard(s, nid, n.slain);
 }
 
 // 성 하나의 한 턴 금 수입

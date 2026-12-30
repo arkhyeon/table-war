@@ -1,6 +1,7 @@
 // ───────── 육각 전장 모드: 속국·항복 권유·세력 흡수 ─────────
 // 속국: 종주국과 서로 칠 수 없고, 턴마다 금 수입의 15%를 바치며, 종주국이 싸우는 나라를 함께 침
 // 항복 권유: 아주 약한 나라(또는 오래된 속국)를 통째로 흡수 — 도시·장수·부대가 넘어옴
+import { heirCard } from './hex14rogue.js';
 import { fixJosa } from './josa.js';
 import { fmtGold } from './format.js';
 import { log, enemy } from './hex14.js';
@@ -76,6 +77,7 @@ export function absorb(s, a, b) {
   s.pacts = s.pacts.filter((p) => p.a !== b && p.b !== b);
   nb.alive = false;
   log(s, `🏳️ ${nb.name}이(가) ${s.nations[a].name}에 항복해 흡수되었습니다!`, 'capture', [a, b]);
+  heirCard(s, b, a);
 }
 
 // 플레이어(또는 누구든) 행동 — 플레이어에게 오는 것은 사신 창으로

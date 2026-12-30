@@ -4,7 +4,7 @@ import { fmtTroops } from '../game/format.js';
 import { fixJosa } from '../game/josa.js';
 
 // 천하 결전·토벌 연합 상태 줄: 남은 턴 · 빼앗을 성. 누르면 자세히 (난세 도전의 상태 줄과 같은 자리·같은 모양)
-export default function FinalHud({ game, Modal, open, setOpen, onFocus, onAssault }) {
+export default function FinalHud({ game, Modal, open, setOpen, onFocus, onAssault, ring = [] }) { // ring: 그 도읍을 아직 지키는 수호성
   const f = game.final, cap = game.castles[f.cap], head = game.nations[f.head], me = game.nations[game.playerId], war = f.stage === 'war', left = Math.max(0, f.until - game.turn), wait = Math.max(0, f.at - game.turn);
   const own = (id) => game.castles.filter((c) => c.owner === id && c.kind !== 'pass').length, B = !!f.boss, pals = B ? f.allies : [];
   const ours = open ? blocPower(game, bloc(game)) : 0, foes = open ? blocPower(game, f.ids) : 0, help = open ? blocPower(game, pals) : 0;
@@ -21,6 +21,7 @@ export default function FinalHud({ game, Modal, open, setOpen, onFocus, onAssaul
       <Modal open={open} title={fixJosa(`⚔️ ${name}`)} onClose={() => setOpen(false)}>
         {B ? <div className="rg-cr now"><b>👑 {fixJosa(`${cap.name}을(를) 점령하면 천하통일`)}</b><small>{fixJosa(`${f.hq ? `${head.name}이(가) 군사를 모은 본진입니다` : `${head.name}의 도읍입니다`}. 맹주인 우리가 직접 점령해야 합니다. 함락되면 ${head.name}이(가) 항복합니다.`)}</small></div>
           : <div className="rg-cr now"><b>👑 {fixJosa(`${cap.name}을(를) 점령하면 천하통일`)}</b><small>{fixJosa(`${f.hq ? `맹주 ${head.name}이(가) 연합군을 모은 본진입니다` : `맹주 ${head.name}의 도읍입니다`}. 함락되면 남은 세력이 모두 항복합니다.`)}</small></div>}
+        {ring.length > 0 && <div className="rg-line">🛡 수호성 <b>{ring.map((c) => c.name).join('·')}</b> — 도읍이 받는 공성 피해 <b>−{ring.length * 25}%</b>. 수호성부터 함락하세요.</div>}
         <div className="fin-vs">
           <span><small>우리{bloc(game).length > 1 ? '와 속국' : ''}</small><b>{fmtTroops(ours)}</b>{help > 0 && <small className="pal">연합 {fmtTroops(help)}</small>}</span>
           <i>{help > 0 ? <><u style={{ width: `${(ours / Math.max(1, ours + help + foes)) * 100}%`, background: me.color }} /><u className="pal" style={{ width: `${(help / Math.max(1, ours + help + foes)) * 100}%` }} /></> : <u style={{ width: `${(ours / Math.max(1, ours + foes)) * 100}%`, background: me.color }} />}</i>

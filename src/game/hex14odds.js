@@ -7,6 +7,7 @@ import { pathDays } from './hex14reach.js';
 import { t14, castleGens, castleStats } from './hex14traits.js';
 import { rm } from './hex14mod.js';
 import { stand } from './hex14final.js';
+import { ringCut } from './hex14ring.js';
 import { bl, lv, topOf } from './hex14build.js';
 import { ROLES, jobGen } from './hex14gov.js';
 import { hasPolicy } from './hex14policy.js';
@@ -34,11 +35,12 @@ export function knownGuard(s, grid, c, pid = s.playerId) {
 // 성 하나를 부대 여럿이 함께 칠 때: 하루씩 깎아 봄 → 빼앗는 데 걸리는 날(못 뺏으면 null)과 잃는 병사
 export function siegeSim(s, grid, us, c, K, max = 45) {
   // 성을 지키는 장수의 능력: 통솔 = 수비병 · 무력 = 화살 · 지력 = 계략 막기와 야습 (못 본 성은 장수가 없다고 침)
-  const cg = K.sure ? castleGens(s, c) : [], cs = castleStats(cg), sage = ace(cg, 'intel'), guardT = (1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0) + stand(s, c)) * cs.def, iron = 1 + t14(cg, '철벽'), bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall'), under = rm(s, c.owner, 'under');
+  const ring = ringCut(s, grid, c); // 도읍: 수호성이 버티는 동안 피해가 줄어듦
+  const cg = K.sure ? castleGens(s, c) : [], cs = castleStats(cg), sage = ace(cg, 'intel'), guardT = (1 + t14(cg, '수성') + rm(s, c.owner, 'guard') + (topOf(c, 'wall') ? 0.25 : 0) + (hasPolicy(s, c.owner, 'fortify') ? 0.1 : 0) + stand(s, c)) * cs.def / ring, iron = (1 + t14(cg, '철벽')) / ring, bow = 1 + t14(cg, '궁술') + 0.1 * bl(c, 'wall'), under = rm(s, c.owner, 'under');
   const every = (p) => (p > 0 ? 1 / (2 + 1 / Math.min(1, p)) : 0), f0 = fireMult(s, grid, c.tile); // 하루 평균 몇 번 (한 번 쓰면 사흘을 쉼)
   const wet = weatherAt(s, grid, c.tile) === 'rain', lost = mazeOn(s, us[0], c.tile) ? MAZE : 1, L = us.map((u) => { const gs = gensOf(s, u.gens), st = unitStats(s, u), g = ace(gs, 'intel'), veil = rm(s, u.nation, 'veil'), hot = rm(s, u.nation, 'fire'), see = veil || !sage ? 0 : seeRate(sage.intel, g?.intel || 0), p = tacRate(g?.intel || 0) * (1 + rm(s, u.nation, 'tac')), pow = plotPow(st.wit, cs.wit);
     return { n: u.troops, a: (st.atk / 100) * afloat(s, grid, u) * lost, w: (st.ram / 100) * afloat(s, grid, u) * lost * (u.siege ? (wet ? 3.5 : 5) : 1) * (1 + t14(gs, '공성') + rm(s, u.nation, 'wall')), k: (1 - t14(gs, '노련')) * cs.atk * (110 / st.def), from: u.from || 0,
-      dig: every(p) * (1 - see) * DIG * pow * c.maxDur, burn: every(p * (hot ? 1.5 : 1)) * (1 - see) * PLOT * 1.6 * pow * (hot ? Math.max(1, f0) * (1 + hot) : f0), raid: sage ? every(tacRate(sage.intel) * (1 + rm(s, c.owner, 'tac'))) * (1 - seeRate(g?.intel || 0, sage.intel)) * PLOT * 1.6 * plotPow(cs.wit, st.wit) : 0 }; });
+      dig: ring * every(p) * (1 - see) * DIG * pow * c.maxDur, burn: ring * every(p * (hot ? 1.5 : 1)) * (1 - see) * PLOT * 1.6 * pow * (hot ? Math.max(1, f0) * (1 + hot) : f0), raid: sage ? every(tacRate(sage.intel) * (1 + rm(s, c.owner, 'tac'))) * (1 - seeRate(g?.intel || 0, sage.intel)) * PLOT * 1.6 * plotPow(cs.wit, st.wit) : 0 }; });
   const start = L.reduce((a, x) => a + x.n, 0); let T0 = K.troops, dur = K.dur, day = 0, wallDay = dur > 0 ? null : 0;
   while (day < max && T0 > 0) {
     day++; if (K.far) for (const x of L) if (x.n > 0) x.n *= 1 - K.far; if (day % 10 === 5) { if (K.fix) dur = Math.min(c.maxDur, Math.max(0, dur) + K.fix); if (K.grow) T0 += K.grow; } // 턴이 바뀔 때마다 성벽을 고치고 병사를 새로 뽑음
@@ -78,6 +80,11 @@ export function siegeOdds(s, grid, us, c) {
   let g = gradeOf(r); if (near > r.start * 0.6 && g !== 'no') g = g === 'good' ? 'fair' : 'hard'; // 구하러 올 적이 가까우면 한 단계 낮춤
   if (hit && g !== 'no') g = 'hard'; // 옆의 센 적이 덮치러 나오면 성은 이겨도 부대를 잃음
   const n1 = g === 'good' ? 0 : needTroops(s, grid, us[0], c, K, us.slice(1)); return { ...r, g, near, hit, far: !!K.far, sure: K.sure, turn: K.turn, need: n1 && hit ? Math.max(n1, hit.need) : n1 };
+}
+// 컴퓨터가 치러 가기 전에 따져 보는 승산: 그 성의 진짜 수비로 며칠에 빼앗고 몇 할이 남는지 (keep). 사람에게 보여 줄 등급·필요 병력은 셈하지 않아 가벼움
+export function raidOdds(s, grid, us, c) {
+  const K = afar(s, grid, c, us[0].nation, mended(s, c, { troops: c.troops, dur: c.dur, sure: true })), r = siegeSim(s, grid, us, c, K, 30);
+  return { days: r.days, keep: r.days === null ? 0 : r.left / Math.max(1, r.start) };
 }
 // 이 장수(들)로 「유리」해지려면 병사가 얼마나 (천 단위, 10만까지 — 그래도 안 되면 null)
 export function needTroops(s, grid, u, c, K = afar(s, grid, c, u.nation, mended(s, c, knownGuard(s, grid, c))), pals = []) {
