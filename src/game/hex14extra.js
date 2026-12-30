@@ -267,7 +267,7 @@ function duel(s, u, t, a, b, rng) {
 // 묻는 중인 일기토: 두 부대와 장수 (그새 사라졌으면 null). me·foe는 내 쪽·적 쪽
 export function duelCase(s) {
   const q = s.duelAsk, u = q && s.units.find((x) => x.id === q.u && !x.dead), t = q && s.units.find((x) => x.id === q.t && !x.dead), a = q && s.generals[q.a], b = q && s.generals[q.b];
-  if (!u || !t || a?.unit !== u.id || b?.unit !== t.id) return null;
+  if (!u || !t || u.routed || t.routed || a?.unit !== u.id || b?.unit !== t.id) return null;
   const mine = u.nation === s.playerId; return { u, t, a, b, me: mine ? a : b, foe: mine ? b : a, mu: mine ? u : t, fu: mine ? t : u };
 }
 // 이길·비길·질 확률(%)과, 져서 장수를 잃을(사로잡히거나 크게 다칠) 확률(%)

@@ -1,12 +1,14 @@
 // 적장이 일기토를 청해 왔을 때: 승낙할지 거절할지 고르는 창 (싸우는 장면은 DuelView)
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { duelCase, duelOdds, REFUSE } from '../game/hex14extra.js';
 import { portraitURL } from '../game/portrait.js';
 import { fixJosa } from '../game/josa.js';
 import { setPref } from '../prefs.js';
 
 export default function DuelAsk({ game, onAnswer }) {
-  const q = useMemo(() => duelCase(game), [game]), o = useMemo(() => duelOdds(game), [game]), [auto, setAuto] = useState(false); if (!q) return null;
+  const q = useMemo(() => duelCase(game), [game]), o = useMemo(() => duelOdds(game), [game]), [auto, setAuto] = useState(false);
+  useEffect(() => { if (!q) onAnswer(false); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps -- 묻는 사이 부대가 사라졌으면 그냥 넘어감 (창은 안 뜨는데 대답을 기다리느라 판이 멈췄음)
+  if (!q) return null;
   const say = (yes) => { if (auto) setPref('duelAsk', false); onAnswer(yes); };
   const man = (g, nat, cls) => { const tr = (g.traits || []).filter(([t]) => t === '맹장' || t === '무쌍').map(([t, l]) => t + (t === '맹장' ? 'ⅠⅡⅢ'[l - 1] || '' : '')).join(' · '); return (
     <div className={'da-man ' + cls}><img src={portraitURL(g, nat?.color)} alt="" width={76} height={76} style={{ borderColor: nat?.color }} /><b>{g.name}</b><small>{nat?.name}{tr && ` · ${tr}`}</small><span className="da-war"><i>무력</i>{g.war}</span></div>); };

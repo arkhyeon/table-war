@@ -109,7 +109,7 @@ export function metNations(s, grid) {
   return m;
 }
 import { fall, rescue } from './hex14fate.js';
-import { rollWeather, groundAt, weatherAt, FROZEN, fireMult, tacticOf, siegePlot, TAC_ICON, ace, tacRate, seeRate, plotPow, plotDmg, GUARD, DIG, maybeDuel, answerDuel, eventsTurn, lineUp } from './hex14extra.js';
+import { rollWeather, groundAt, weatherAt, FROZEN, fireMult, tacticOf, siegePlot, TAC_ICON, ace, tacRate, seeRate, plotPow, plotDmg, GUARD, DIG, maybeDuel, answerDuel, duelCase, eventsTurn, lineUp } from './hex14extra.js';
 
 export const DAYS = 10;
 // 지형별 이동 비용(이동력 1 = 하루에 평지 1칸)과 수비 보정
@@ -1516,6 +1516,7 @@ export function stepDay(s, grid) {
     log(s, `💥 ${whose(s, u)}${gensOf(s, u.gens)[0]?.name} 부대가 전멸했습니다.`, 'battle', [u.nation]);
   }
   s.units = s.units.filter((u) => !u.dead);
+  if (s.duelAsk && !duelCase(s)) s.duelAsk = null; // 일기토를 청해 온 날 그 부대가 무너졌으면 묻지 않음
   for (const u of s.units) delete u.moot;
   cardDay(s, grid); itemsDay(s);
   advanceQueues(s, grid);
